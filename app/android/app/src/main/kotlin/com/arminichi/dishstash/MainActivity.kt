@@ -1,0 +1,127 @@
+package com.arminichi.dishstash
+
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.view.WindowManager
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+
+/**
+ * Hands links shared from other apps (Instagram, TikTok, Chrome) and dishstash:// links to the Flutter app,
+ * and gives it a few phone features: the share sheet, opening a link, and keeping the screen on while cooking.
+ */
+class MainActivity : FlutterActivity() {
+    private var channel: MethodChannel? = null
+    private var pendingShare: String? = null
+    private var pendingSignIn: MethodChannel.Result? = null
+
+    companion object {
+        private const val SIGN_IN_REQUEST = 4101
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        // Only a fresh launch carries a new share; a re-created screen would repeat the old one.
+        if (savedInstanceState == null) {
+            pendingShare = incomingText(intent)
+        }
+        super.onCreate(savedInstanceState)
+    }
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        val methodChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dishstash/native")
+        methodChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "takeShare" -> {
+                    val text = pendingShare
+                    pendingShare = null
+                    result.success(text)
+                }
+                "shareText" -> {
+                    val text = call.argument<String>("text") ?: ""
+                    val subject = call.argument<String>("subject")
+                    val send = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, text)
+                        if (subject != null) putExtra(Intent.EXTRA_SUBJECT, subject)
+                    }
+                    startActivity(Intent.createChooser(send, null))
+                    result.success(null)
+                }
+                "openUrl" -> {
+                    val url = call.argument<String>("url") ?: ""
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        result.success(true)
+                    } catch (e: ActivityNotFoundException) {
+                        result.success(false)
+                    }
+                }
+                "keepScreenOn" -> {
+                    val on = call.argument<Boolean>("on") ?: false
+                    if (on) {
+                        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    } else {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    }
+                    result.success(null)
+                }
+                "signIn" -> {
+                    // One sign-in page at a time; a second tap while one is open is ignored.
+                    if (pendingSignIn != null) {
+                        result.success(null)
+                    } else {
+                        pendingSignIn = result
+                        val open = Intent(this, LoginActivity::class.java)
+                            .putExtra(LoginActivity.EXTRA_PLATFORM, call.argument<String>("platform") ?: "")
+                        startActivityForResult(open, SIGN_IN_REQUEST)
+                    }
+                }
+                "forgetSignIns" -> {
+                    LoginActivity.forgetAll()
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
+        channel = methodChannel
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != SIGN_IN_REQUEST) return
+        val result = pendingSignIn ?: return
+        pendingSignIn = null
+        result.success(if (resultCode == RESULT_OK) data?.getStringExtra(LoginActivity.EXTRA_COOKIES) else null)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val text = incomingText(intent) ?: return
+        val methodChannel = channel
+        if (methodChannel != null) {
+            methodChannel.invokeMethod("shared", text)
+        } else {
+            pendingShare = text
+        }
+    }
+
+    private fun incomingText(intent: Intent?): String? {
+        if (intent == null) return null
+        // Reopening the app from Recents repeats the intent that first opened it; that share was already handled.
+        if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return null
+        return when (intent.action) {
+            Intent.ACTION_SEND -> {
+                val text = intent.getStringExtra(Intent.EXTRA_TEXT)
+                val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)
+                if (text.isNullOrBlank()) subject else text
+            }
+            Intent.ACTION_VIEW -> intent.dataString
+            else -> null
+        }
+    }
+}

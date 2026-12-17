@@ -1,0 +1,176 @@
+/// Scales the amount at the start of an ingredient line, e.g. "1 1/2 cups flour" × 2 → "3 cups flour".
+/// Mirrors the server's ingredients.py so the app and the grocery list agree.
+library;
+
+const _fractionGlyphs = {
+  '½': [1, 2],
+  '⅓': [1, 3],
+  '⅔': [2, 3],
+  '¼': [1, 4],
+  '¾': [3, 4],
+  '⅕': [1, 5],
+  '⅖': [2, 5],
+  '⅗': [3, 5],
+  '⅘': [4, 5],
+  '⅙': [1, 6],
+  '⅚': [5, 6],
+  '⅛': [1, 8],
+  '⅜': [3, 8],
+  '⅝': [5, 8],
+  '⅞': [7, 8],
+};
+
+const _metric = {'g', 'kg', 'mg', 'ml', 'l', 'cm'};
+
+const _unitWords = <String, String>{
+  'teaspoons': 'tsp', 'teaspoon': 'tsp', 'tsps': 'tsp', 'tsp': 'tsp',
+  'tablespoons': 'tbsp', 'tablespoon': 'tbsp', 'tbsps': 'tbsp', 'tbsp': 'tbsp', 'tbs': 'tbsp',
+  'cups': 'cup', 'cup': 'cup',
+  'grams': 'g', 'gram': 'g', 'gr': 'g', 'g': 'g',
+  'kilograms': 'kg', 'kilogram': 'kg', 'kilos': 'kg', 'kilo': 'kg', 'kgs': 'kg', 'kg': 'kg',
+  'milligrams': 'mg', 'mg': 'mg',
+  'millilitres': 'ml', 'milliliters': 'ml', 'millilitre': 'ml', 'milliliter': 'ml', 'mls': 'ml', 'ml': 'ml',
+  'litres': 'l', 'liters': 'l', 'litre': 'l', 'liter': 'l', 'l': 'l',
+  'ounces': 'oz', 'ounce': 'oz', 'oz': 'oz',
+  'pounds': 'lb', 'pound': 'lb', 'lbs': 'lb', 'lb': 'lb',
+  'cloves': 'clove', 'clove': 'clove',
+  'cans': 'can', 'can': 'can', 'tins': 'can', 'tin': 'can',
+  'pinches': 'pinch', 'pinch': 'pinch',
+  'slices': 'slice', 'slice': 'slice',
+  'bunches': 'bunch', 'bunch': 'bunch',
+  'handfuls': 'handful', 'handful': 'handful',
+  'sticks': 'stick', 'stick': 'stick',
+  'sprigs': 'sprig', 'sprig': 'sprig',
+  'pieces': 'piece', 'piece': 'piece',
+  'packets': 'packet', 'packet': 'packet', 'packs': 'packet', 'pack': 'packet',
+  'jars': 'jar', 'jar': 'jar',
+  'heads': 'head', 'head': 'head',
+  'cm': 'cm',
+};
+
+const _plural = {
+  'cup': 'cups',
+  'clove': 'cloves',
+  'can': 'cans',
+  'pinch': 'pinches',
+  'slice': 'slices',
+  'bunch': 'bunches',
+  'handful': 'handfuls',
+  'stick': 'sticks',
+  'sprig': 'sprigs',
+  'piece': 'pieces',
+  'packet': 'packets',
+  'jar': 'jars',
+  'head': 'heads',
+};
+
+const _number = r'(?:\d+\s+\d+/\d+|\d+/\d+|\d+(?:[.,]\d+)?\s*[½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞]|\d+(?:[.,]\d+)?|[½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞])';
+final _qty = RegExp('^\\s*($_number)(?:\\s*(?:-|–|—|to|or)\\s*($_number))?', caseSensitive: false);
+final _unitRe = RegExp(r'^\s*([A-Za-z]+)\.?(?=\s|$|\)|,)');
+
+double? parseNumber(String raw) {
+  var text = raw.trim();
+  if (text.isEmpty) return null;
+  var total = 0.0;
+  var found = false;
+  _fractionGlyphs.forEach((glyph, parts) {
+    if (text.contains(glyph)) {
+      total += parts[0] / parts[1];
+      text = text.replaceAll(glyph, ' ');
+      found = true;
+    }
+  });
+  for (final part in text.split(RegExp(r'\s+')).where((p) => p.isNotEmpty)) {
+    final cleaned = part.replaceAll(',', '.');
+    if (cleaned.contains('/')) {
+      final pieces = cleaned.split('/');
+      final top = double.tryParse(pieces[0]);
+      final bottom = double.tryParse(pieces.length > 1 ? pieces[1] : '');
+      if (top == null || bottom == null || bottom == 0) return null;
+      total += top / bottom;
+    } else {
+      final value = double.tryParse(cleaned);
+      if (value == null) return null;
+      total += value;
+    }
+    found = true;
+  }
+  return found ? total : null;
+}
+
+String _trim(double value, int places) {
+  var text = value.toStringAsFixed(places);
+  if (text.contains('.')) {
+    text = text.replaceFirst(RegExp(r'0+$'), '');
+    text = text.replaceFirst(RegExp(r'\.$'), '');
+  }
+  return text.isEmpty ? '0' : text;
+}
+
+String formatAmount(double value, String? unit) {
+  if (value <= 0) return '0';
+  if (unit != null && _metric.contains(unit)) {
+    if (unit == 'g' || unit == 'ml' || unit == 'mg') {
+      return value >= 10 ? value.round().toString() : _trim(value, 1);
+    }
+    return _trim(value, 2);
+  }
+  var whole = value.floor();
+  final rest = value - whole;
+  // [numerator, denominator] of the fractions a cook would write, with their glyphs below
+  const nice = [
+    [0, 1], [1, 8], [1, 4], [1, 3], [3, 8], [1, 2], [5, 8], [2, 3], [3, 4], [7, 8], [1, 1],
+  ];
+  const glyphs = ['', '⅛', '¼', '⅓', '⅜', '½', '⅝', '⅔', '¾', '⅞', ''];
+  var best = 0;
+  for (var i = 0; i < nice.length; i++) {
+    final candidate = nice[i][0] / nice[i][1];
+    final current = nice[best][0] / nice[best][1];
+    if ((candidate - rest).abs() < (current - rest).abs()) best = i;
+  }
+  final closest = nice[best][0] / nice[best][1];
+  if ((closest - rest).abs() > 1 / 16 && whole < 10) return _trim(value, 2);
+  if (best == nice.length - 1) {
+    whole += 1;
+    best = 0;
+  }
+  if (whole >= 10 && best != 0 && best != 5) return value.round().toString();
+  if (best == 0) return '$whole';
+  final glyph = glyphs[best];
+  return whole == 0 ? glyph : '$whole$glyph';
+}
+
+/// Returns the ingredient line with its leading amount multiplied by [factor].
+String scaleIngredient(String text, double factor) {
+  if ((factor - 1).abs() < 0.0001) return text;
+  final match = _qty.firstMatch(text);
+  if (match == null) return text;
+  final low = parseNumber(match.group(1) ?? '');
+  if (low == null) return text;
+  final high = match.group(2) != null ? parseNumber(match.group(2)!) : null;
+  var rest = text.substring(match.end);
+  String? unit;
+  String unitText = '';
+  final unitMatch = _unitRe.firstMatch(rest);
+  if (unitMatch != null) {
+    final word = unitMatch.group(1) ?? '';
+    final known = _unitWords[word.toLowerCase()];
+    if (known != null) {
+      unit = known;
+      unitText = word;
+    }
+  }
+  var amount = formatAmount(low * factor, unit);
+  if (high != null) amount = '$amount–${formatAmount(high * factor, unit)}';
+  if (unit != null && _plural.containsKey(unit) && unitText.isNotEmpty) {
+    final newQty = (high ?? low) * factor;
+    final lower = unitText.toLowerCase();
+    if (newQty > 1 && lower == unit) {
+      rest = rest.replaceFirst(unitText, _plural[unit]!);
+    } else if (newQty <= 1 && lower == _plural[unit]) {
+      rest = rest.replaceFirst(unitText, unit);
+    }
+  }
+  final leading = text.substring(0, text.length - text.trimLeft().length);
+  return '$leading$amount$rest';
+}

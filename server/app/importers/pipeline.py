@@ -1,0 +1,192 @@
+"""Decides how to import a link, some text or some photos, and returns a recipe ready to save."""
+
+from __future__ import annotations
+
+import logging
+import re
+
+from .. import ai, settings, videos
+from ..parts import SPOKEN_HEADING
+from ..text_parser import find_urls, has_recipe, parse_text
+from . import ImportFailed, ocr, social, web
+
+log = logging.getLogger("dishstash.import")
+
+PLATFORM_NAMES = {
+    "instagram": "Instagram",
+    "tiktok": "TikTok",
+    "youtube": "YouTube",
+    "facebook": "Facebook",
+    "pinterest": "Pinterest",
+}
+
+
+def _empty(recipe: dict | None) -> bool:
+    if not recipe:
+        return True
+    return not recipe.get("ingredients") and not recipe.get("steps")
+
+
+def _structure(text: str, hint: str = "", title_hint: str | None = None) -> dict | None:
+    """Use Ollama when it's set up; otherwise (or if it fails) read the text with simple rules."""
+    if ai.configured():
+        try:
+            recipe = ai.structure_recipe(text, hint=hint)
+            if not _empty(recipe):
+                return recipe
+        except ai.AIUnavailable as exc:
+            log.warning("Smart import unavailable, using basic reading: %s", exc)
+    parsed = parse_text(text, title_hint=title_hint)
+    return None if _empty(parsed) else parsed
+
+
+def clean_url(url: str) -> str:
+    url = url.strip().strip("<>\"'")
+    found = find_urls(url)
+    if found:
+        url = found[0]
+    url = url.rstrip(".,;)")
+    return url
+
+
+def import_url(url: str) -> dict:
+    url = clean_url(url)
+    if not re.match(r"^https?://", url):
+        raise ImportFailed("That doesn't look like a link.")
+    platform = social.platform_of(url)
+    if platform:
+        return import_social(url, platform)
+
+    final_url, html = web.fetch(url)
+    platform = social.platform_of(final_url)
+    if platform:
+        return import_social(final_url, platform)
+    return _import_page(final_url, html)
+
+
+def _import_page(url: str, html: str) -> dict:
+    recipe = web.from_html(html, url)
+    if recipe and recipe.get("ingredients"):
+        recipe.update(source_url=url, source_kind="web")
+        return recipe
+    meta = web.page_meta(html)
+    text = web.page_text(html)
+    if len(text) < 80 and not meta["description"]:
+        raise ImportFailed("That page doesn't have a recipe on it.")
+    structured = _structure(
+        text[:20000],
+        hint=f"Web page titled: {meta['title']}" if meta["title"] else "",
+        title_hint=meta["title"] or None,
+    )
+    if _empty(structured) or not structured.get("ingredients"):
+        raise ImportFailed("Couldn't find a recipe on that page.")
+    structured.update(
+        source_url=url,
+        source_kind="web",
+        image_url=(recipe or {}).get("image_url") or meta["image_url"],
+        author=structured.get("author") or meta["site"],
+    )
+    return structured
+
+
+def import_social(url: str, platform: str) -> dict:
+    post = social.fetch_post(url, platform)
+    # The video is saved so it plays in the app, and listened to for the steps said out loud.
+    video = videos.fetch(post.url, platform, post.video_url) if post.is_video else None
+    try:
+        recipe = _read_social(post, platform, video)
+    except BaseException:
+        videos.delete(video)
+        raise
+    recipe["video"] = video
+    return recipe
+
+
+def _read_social(post: social.Post, platform: str, video: str | None) -> dict:
+    platform_name = PLATFORM_NAMES.get(platform, platform.title())
+    caption = post.caption or ""
+    if post.title and post.title not in caption and platform in ("youtube", "pinterest"):
+        caption = f"{post.title}\n\n{caption}"
+
+    quick = parse_text(caption) if caption else None
+
+    # Pinterest pins and some captions point to the full recipe on a website.
+    candidates = []
+    if post.linked_url:
+        candidates.append(post.linked_url)
+    if not quick or not has_recipe(quick):
+        candidates.extend(u for u in find_urls(caption) if not social.platform_of(u))
+    for link in candidates[:2]:
+        try:
+            final_url, html = web.fetch(link)
+            linked = web.from_html(html, final_url)
+        except ImportFailed:
+            continue
+        if linked and linked.get("ingredients"):
+            linked.update(source_url=post.url, source_kind=platform)
+            linked["author"] = post.author or linked.get("author", "")
+            if not linked.get("image_url"):
+                linked["image_url"] = post.image_url
+            linked["notes"] = (linked.get("notes") or "") + (
+                f"\nFull recipe from {final_url}" if linked.get("notes") else f"Full recipe from {final_url}"
+            )
+            return linked
+
+    text = caption
+    spoken = ""
+    # A video is always listened to: the spoken steps often add what the caption leaves out.
+    if video and ai.configured() and settings.transcribe_enabled():
+        spoken = social.transcribe(videos.path(video))
+        if spoken:
+            text = f"{caption}\n\n{SPOKEN_HEADING}\n{spoken}" if caption else f"{SPOKEN_HEADING}\n{spoken}"
+
+    if not text.strip():
+        raise ImportFailed(
+            f"That {platform_name} post has no caption to read the recipe from."
+        )
+
+    title_hint = post.title if platform in ("youtube", "pinterest") and post.title else None
+    recipe = _structure(text, hint=f"This is a {platform_name} post by {post.author}." if post.author else "", title_hint=title_hint)
+    if _empty(recipe):
+        raise ImportFailed(
+            f"That {platform_name} post doesn't include the recipe in its caption"
+            + (" or video." if spoken else ".")
+        )
+    recipe.update(
+        source_url=post.url,
+        source_kind=platform,
+        author=post.author,
+        image_url=post.image_url,
+    )
+    return recipe
+
+
+def import_text(text: str) -> dict:
+    text = (text or "").strip()
+    if not text:
+        raise ImportFailed("Paste some recipe text first.")
+    only_urls = find_urls(text)
+    if only_urls and len(text) - len(only_urls[0]) < 40:
+        return import_url(only_urls[0])
+    recipe = _structure(text)
+    if _empty(recipe):
+        raise ImportFailed("Couldn't find a recipe in that text.")
+    recipe.update(source_url="", source_kind="text")
+    return recipe
+
+
+def import_photos(photos: list[bytes]) -> dict:
+    if not photos:
+        raise ImportFailed("Add a photo of the recipe first.")
+    pages = []
+    for data in photos[:6]:
+        text = ocr.image_to_text(data)
+        if text:
+            pages.append(text)
+    if not pages:
+        raise ImportFailed("Couldn't read any text in that photo. Try a sharper, brighter photo.")
+    recipe = _structure("\n\n".join(pages), hint="This text was read from a photo, so fix obvious reading mistakes.")
+    if _empty(recipe):
+        raise ImportFailed("Couldn't find a recipe in that photo.")
+    recipe.update(source_url="", source_kind="photo")
+    return recipe

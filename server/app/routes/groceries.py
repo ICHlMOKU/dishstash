@@ -1,0 +1,288 @@
+"""Grocery lists that can be shared, sorted into shop aisles."""
+
+from __future__ import annotations
+
+import json
+import re
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel
+
+from .. import auth, db, store
+from ..ingredients import CATEGORIES, categorize, merge_amounts, to_grocery
+from .invites import create_invite
+
+router = APIRouter(prefix="/api")
+
+
+class ListBody(BaseModel):
+    name: str
+
+
+class ItemBody(BaseModel):
+    text: str
+    category: str | None = None
+
+
+class ItemUpdate(BaseModel):
+    checked: bool | None = None
+    name: str | None = None
+    amount: str | None = None
+    category: str | None = None
+
+
+class RecipeToList(BaseModel):
+    recipe_id: int
+    factor: float = 1.0
+    indexes: list[int] | None = None
+
+
+class ClearBody(BaseModel):
+    which: str = "checked"
+
+
+def _key(name: str) -> str:
+    key = re.sub(r"[^a-z0-9 ]", "", name.lower()).strip()
+    key = re.sub(r"\s+", " ", key)
+    if key.endswith("oes") and len(key) > 5:
+        return key[:-2]
+    if key.endswith("ies") and len(key) > 5:
+        return key[:-3] + "y"
+    if key.endswith("es") and len(key) > 4 and key[-3] in "sxz":
+        return key[:-2]
+    if key.endswith("s") and not key.endswith("ss") and len(key) > 3:
+        return key[:-1]
+    return key
+
+
+def _list_name(value: str) -> str:
+    name = value.strip()[:80]
+    if not name:
+        raise HTTPException(400, "Give the list a name.")
+    return name
+
+
+def ensure_default_list(user_id: int) -> None:
+    exists = db.one(
+        "SELECT 1 FROM grocery_lists l WHERE l.owner_id = :uid OR EXISTS "
+        "(SELECT 1 FROM grocery_members m WHERE m.list_id = l.id AND m.user_id = :uid)",
+        {"uid": user_id},
+    )
+    if not exists:
+        stamp = db.now()
+        db.execute(
+            "INSERT INTO grocery_lists (owner_id, name, created_at, updated_at) VALUES (?, 'Groceries', ?, ?)",
+            (user_id, stamp, stamp),
+        )
+
+
+def add_item(list_id: int, user_id: int, text: str, recipe_id: int | None = None, recipe_title: str = "", factor: float = 1.0,
+             category: str | None = None) -> None:
+    line = to_grocery(text, factor)
+    if not line.name:
+        return
+    if category not in CATEGORIES:
+        category = categorize(line.name)
+    key = _key(line.name)
+    for item in db.all_rows("SELECT * FROM grocery_items WHERE list_id = ? AND checked = 0", (list_id,)):
+        if _key(item["name"]) != key:
+            continue
+        merged = merge_amounts(item["amount"], line)
+        if merged is not None or (not item["amount"] and not line.amount):
+            titles = [t for t in item["recipe_title"].split(", ") if t]
+            if recipe_title and recipe_title not in titles:
+                titles.append(recipe_title)
+            db.execute(
+                "UPDATE grocery_items SET amount = ?, recipe_title = ? WHERE id = ?",
+                (merged if merged is not None else item["amount"], ", ".join(titles)[:300], item["id"]),
+            )
+            return
+    db.execute(
+        "INSERT INTO grocery_items (list_id, name, amount, category, checked, recipe_id, recipe_title, added_by, created_at) "
+        "VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?)",
+        (list_id, line.name[:200], line.amount[:60], category, recipe_id, recipe_title[:300], user_id, db.now()),
+    )
+
+
+def add_recipe_to_list(list_id: int, user_id: int, recipe_row, factor: float, indexes: list[int] | None) -> int:
+    ingredients = json.loads(recipe_row["ingredients"] or "[]")
+    count = 0
+    for i, item in enumerate(ingredients):
+        if indexes is not None and i not in indexes:
+            continue
+        add_item(list_id, user_id, item["text"], recipe_row["id"], recipe_row["title"], factor)
+        count += 1
+    store.touch_list(list_id)
+    return count
+
+
+@router.get("/lists")
+def lists(user=Depends(auth.current_user)):
+    ensure_default_list(user["id"])
+    rows = db.all_rows(
+        "SELECT l.*, u.display_name AS owner_name, "
+        "(SELECT COUNT(*) FROM grocery_items i WHERE i.list_id = l.id AND i.checked = 0) AS open_count, "
+        "(SELECT COUNT(*) FROM grocery_items i WHERE i.list_id = l.id) AS item_count, "
+        "(SELECT COUNT(*) FROM grocery_members m WHERE m.list_id = l.id) AS member_count "
+        "FROM grocery_lists l JOIN users u ON u.id = l.owner_id "
+        "WHERE l.owner_id = :uid OR EXISTS (SELECT 1 FROM grocery_members m WHERE m.list_id = l.id AND m.user_id = :uid) "
+        "ORDER BY l.created_at",
+        {"uid": user["id"]},
+    )
+    return [
+        {
+            "id": r["id"],
+            "name": r["name"],
+            "is_owner": r["owner_id"] == user["id"],
+            "owner_name": r["owner_name"],
+            "open_count": r["open_count"],
+            "item_count": r["item_count"],
+            "shared": r["member_count"] > 0,
+        }
+        for r in rows
+    ]
+
+
+@router.post("/lists")
+def create_list(body: ListBody, user=Depends(auth.current_user)):
+    stamp = db.now()
+    cursor = db.execute(
+        "INSERT INTO grocery_lists (owner_id, name, created_at, updated_at) VALUES (?, ?, ?, ?)",
+        (user["id"], _list_name(body.name), stamp, stamp),
+    )
+    return {"id": cursor.lastrowid}
+
+
+@router.get("/lists/{list_id}")
+def get_list(list_id: int, user=Depends(auth.current_user)):
+    role = store.require_list(list_id, user["id"])
+    row = db.one(
+        "SELECT l.*, u.display_name AS owner_name, u.username AS owner_username FROM grocery_lists l "
+        "JOIN users u ON u.id = l.owner_id WHERE l.id = ?",
+        (list_id,),
+    )
+    members = db.all_rows(
+        "SELECT u.id, u.display_name, u.username FROM grocery_members m JOIN users u ON u.id = m.user_id "
+        "WHERE m.list_id = ? ORDER BY m.joined_at",
+        (list_id,),
+    )
+    items = db.all_rows("SELECT * FROM grocery_items WHERE list_id = ? ORDER BY created_at, id", (list_id,))
+    people = [{"id": row["owner_id"], "display_name": row["owner_name"], "username": row["owner_username"], "is_owner": True}]
+    people += [{"id": m["id"], "display_name": m["display_name"], "username": m["username"], "is_owner": False} for m in members]
+    return {
+        "id": row["id"],
+        "name": row["name"],
+        "role": role,
+        "updated_at": row["updated_at"],
+        "members": people,
+        "categories": CATEGORIES,
+        "items": [
+            {
+                "id": i["id"],
+                "name": i["name"],
+                "amount": i["amount"],
+                "category": i["category"],
+                "checked": bool(i["checked"]),
+                "recipe_id": i["recipe_id"],
+                "recipe_title": i["recipe_title"],
+            }
+            for i in items
+        ],
+    }
+
+
+@router.put("/lists/{list_id}")
+def rename_list(list_id: int, body: ListBody, user=Depends(auth.current_user)):
+    store.require_list(list_id, user["id"], owner_only=True)
+    db.execute("UPDATE grocery_lists SET name = ? WHERE id = ?", (_list_name(body.name), list_id))
+    return {"ok": True}
+
+
+@router.delete("/lists/{list_id}")
+def delete_list(list_id: int, user=Depends(auth.current_user)):
+    store.require_list(list_id, user["id"], owner_only=True)
+    db.execute("DELETE FROM grocery_lists WHERE id = ?", (list_id,))
+    db.execute("DELETE FROM invites WHERE kind = 'list' AND target_id = ?", (list_id,))
+    return {"ok": True}
+
+
+@router.post("/lists/{list_id}/items")
+def new_item(list_id: int, body: ItemBody, user=Depends(auth.current_user)):
+    store.require_list(list_id, user["id"])
+    lines = [line.strip(" -•*\t") for line in body.text.split("\n")]
+    added = 0
+    for line in lines:
+        if line:
+            add_item(list_id, user["id"], line, category=body.category)
+            added += 1
+    if not added:
+        raise HTTPException(400, "Type an item first.")
+    store.touch_list(list_id)
+    return get_list(list_id, user)
+
+
+@router.post("/lists/{list_id}/recipes")
+def recipe_to_list(list_id: int, body: RecipeToList, user=Depends(auth.current_user)):
+    store.require_list(list_id, user["id"])
+    row = store.get_visible_recipe(body.recipe_id, user["id"])
+    factor = body.factor if 0 < body.factor <= 50 else 1.0
+    count = add_recipe_to_list(list_id, user["id"], row, factor, body.indexes)
+    return {"added": count}
+
+
+@router.put("/lists/{list_id}/items/{item_id}")
+def update_item(list_id: int, item_id: int, body: ItemUpdate, user=Depends(auth.current_user)):
+    store.require_list(list_id, user["id"])
+    item = db.one("SELECT * FROM grocery_items WHERE id = ? AND list_id = ?", (item_id, list_id))
+    if item is None:
+        raise HTTPException(404, "That item was removed.")
+    name = body.name.strip()[:200] if body.name is not None and body.name.strip() else item["name"]
+    amount = body.amount.strip()[:60] if body.amount is not None else item["amount"]
+    category = body.category if body.category in CATEGORIES else item["category"]
+    checked = int(body.checked) if body.checked is not None else item["checked"]
+    db.execute(
+        "UPDATE grocery_items SET name = ?, amount = ?, category = ?, checked = ? WHERE id = ?",
+        (name, amount, category, checked, item_id),
+    )
+    store.touch_list(list_id)
+    return {"ok": True}
+
+
+@router.delete("/lists/{list_id}/items/{item_id}")
+def delete_item(list_id: int, item_id: int, user=Depends(auth.current_user)):
+    store.require_list(list_id, user["id"])
+    db.execute("DELETE FROM grocery_items WHERE id = ? AND list_id = ?", (item_id, list_id))
+    store.touch_list(list_id)
+    return {"ok": True}
+
+
+@router.post("/lists/{list_id}/clear")
+def clear(list_id: int, body: ClearBody, user=Depends(auth.current_user)):
+    store.require_list(list_id, user["id"])
+    if body.which == "all":
+        db.execute("DELETE FROM grocery_items WHERE list_id = ?", (list_id,))
+    else:
+        db.execute("DELETE FROM grocery_items WHERE list_id = ? AND checked = 1", (list_id,))
+    store.touch_list(list_id)
+    return {"ok": True}
+
+
+@router.post("/lists/{list_id}/invite")
+def invite(list_id: int, request: Request, user=Depends(auth.current_user)):
+    store.require_list(list_id, user["id"])
+    code = create_invite("list", list_id, user["id"])
+    from .recipes import share_url
+
+    return {"code": code, "url": share_url(request, code).replace("/s/", "/join/")}
+
+
+@router.delete("/lists/{list_id}/members/{member_id}")
+def remove_member(list_id: int, member_id: int, user=Depends(auth.current_user)):
+    role = store.require_list(list_id, user["id"])
+    if member_id != user["id"] and role != "owner":
+        raise HTTPException(403, "Only the list's owner can remove people.")
+    if role == "owner" and member_id == user["id"]:
+        raise HTTPException(400, "You own this list. Delete it instead of leaving.")
+    db.execute("DELETE FROM grocery_members WHERE list_id = ? AND user_id = ?", (list_id, member_id))
+    return {"ok": True}
+

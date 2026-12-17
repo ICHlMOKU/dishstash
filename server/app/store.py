@@ -1,0 +1,236 @@
+"""Shared helpers for reading and saving recipes, folders and lists with the right access checks."""
+
+from __future__ import annotations
+
+import json
+
+from fastapi import HTTPException
+
+from . import db, images, videos
+
+
+def _json(value, default):
+    try:
+        return json.loads(value) if value else default
+    except ValueError:
+        return default
+
+
+def image_url(name: str | None) -> str | None:
+    return f"/images/{name}" if name else None
+
+
+def recipe_summary(row) -> dict:
+    return {
+        "id": row["id"],
+        "title": row["title"],
+        "image": image_url(row["image"]),
+        "source_kind": row["source_kind"],
+        "total_minutes": row["total_minutes"],
+        "owner_id": row["owner_id"],
+        "created_at": row["created_at"],
+    }
+
+
+def recipe_full(row, user_id: int) -> dict:
+    owner = db.one("SELECT display_name FROM users WHERE id = ?", (row["owner_id"],))
+    folders = db.all_rows(
+        "SELECT f.id, f.name FROM folder_recipes fr JOIN folders f ON f.id = fr.folder_id "
+        "WHERE fr.recipe_id = ? AND (f.owner_id = ? OR EXISTS (SELECT 1 FROM folder_members m WHERE m.folder_id = f.id AND m.user_id = ?)) "
+        "ORDER BY f.name COLLATE NOCASE",
+        (row["id"], user_id, user_id),
+    )
+    return {
+        "id": row["id"],
+        "title": row["title"],
+        "description": row["description"],
+        "image": image_url(row["image"]),
+        "video": videos.url(row["video"]),
+        "source_url": row["source_url"],
+        "source_kind": row["source_kind"],
+        "author": row["author"],
+        "servings": row["servings"],
+        "yields_text": row["yields_text"],
+        "prep_minutes": row["prep_minutes"],
+        "cook_minutes": row["cook_minutes"],
+        "total_minutes": row["total_minutes"],
+        "ingredients": _json(row["ingredients"], []),
+        "steps": _json(row["steps"], []),
+        "nutrition": _json(row["nutrition"], {}),
+        "notes": row["notes"],
+        "share_token": row["share_token"],
+        "owner_id": row["owner_id"],
+        "owner_name": owner["display_name"] if owner else "",
+        "can_edit": row["owner_id"] == user_id,
+        "folders": [{"id": f["id"], "name": f["name"]} for f in folders],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def visible_recipe_sql(alias: str = "r") -> str:
+    return (
+        f"({alias}.owner_id = :uid OR EXISTS (SELECT 1 FROM folder_recipes fr JOIN folders f ON f.id = fr.folder_id "
+        f"WHERE fr.recipe_id = {alias}.id AND (f.owner_id = :uid OR EXISTS (SELECT 1 FROM folder_members m "
+        f"WHERE m.folder_id = f.id AND m.user_id = :uid))))"
+    )
+
+
+def get_visible_recipe(recipe_id: int, user_id: int):
+    row = db.one(f"SELECT * FROM recipes r WHERE r.id = :rid AND {visible_recipe_sql()}", {"rid": recipe_id, "uid": user_id})
+    if row is None:
+        raise HTTPException(404, "That recipe isn't in your recipes.")
+    return row
+
+
+def get_own_recipe(recipe_id: int, user_id: int):
+    row = get_visible_recipe(recipe_id, user_id)
+    if row["owner_id"] != user_id:
+        raise HTTPException(403, "Only the person who saved this recipe can change it. Save a copy to edit it.")
+    return row
+
+
+def _clean_lines(items) -> list[dict]:
+    out = []
+    for item in items or []:
+        if isinstance(item, str):
+            text, group = item, None
+        elif isinstance(item, dict):
+            text, group = item.get("text", ""), item.get("group")
+        else:
+            continue
+        text = str(text).strip()
+        if not text:
+            continue
+        group = str(group).strip() if group else None
+        out.append({"text": text[:500], "group": group[:60] if group else None})
+    return out[:200]
+
+
+def _int_or_none(value):
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return None
+    return number if number > 0 else None
+
+
+def recipe_values(data: dict) -> dict:
+    prep = _int_or_none(data.get("prep_minutes"))
+    cook = _int_or_none(data.get("cook_minutes"))
+    total = _int_or_none(data.get("total_minutes"))
+    if total is None and (prep or cook):
+        total = (prep or 0) + (cook or 0)
+    nutrition = data.get("nutrition") or {}
+    if not isinstance(nutrition, dict):
+        nutrition = {}
+    nutrition = {str(k)[:40]: str(v)[:40] for k, v in nutrition.items() if str(v).strip()}
+    return {
+        "title": (str(data.get("title") or "").strip() or "Untitled recipe")[:200],
+        "description": str(data.get("description") or "").strip()[:2000],
+        "source_url": str(data.get("source_url") or "").strip()[:1000],
+        "source_kind": str(data.get("source_kind") or "manual")[:20],
+        "author": str(data.get("author") or "").strip()[:120],
+        "servings": _int_or_none(data.get("servings")),
+        "yields_text": str(data.get("yields_text") or "").strip()[:80],
+        "prep_minutes": prep,
+        "cook_minutes": cook,
+        "total_minutes": total,
+        "ingredients": json.dumps(_clean_lines(data.get("ingredients"))),
+        "steps": json.dumps(_clean_lines(data.get("steps"))),
+        "nutrition": json.dumps(nutrition),
+        "notes": str(data.get("notes") or "").strip()[:4000],
+    }
+
+
+def insert_recipe(user_id: int, data: dict, image: str | None = None) -> int:
+    values = recipe_values(data)
+    stamp = db.now()
+    cursor = db.execute(
+        "INSERT INTO recipes (owner_id, title, description, image, video, source_url, source_kind, author, servings, "
+        "yields_text, prep_minutes, cook_minutes, total_minutes, ingredients, steps, nutrition, notes, created_at, updated_at) "
+        "VALUES (:owner, :title, :description, :image, :video, :source_url, :source_kind, :author, :servings, :yields_text, "
+        ":prep_minutes, :cook_minutes, :total_minutes, :ingredients, :steps, :nutrition, :notes, :stamp, :stamp)",
+        {**values, "owner": user_id, "image": image, "video": data.get("video") or None, "stamp": stamp},
+    )
+    return int(cursor.lastrowid)
+
+
+def update_recipe(recipe_id: int, data: dict) -> None:
+    values = recipe_values(data)
+    db.execute(
+        "UPDATE recipes SET title=:title, description=:description, source_url=:source_url, source_kind=:source_kind, "
+        "author=:author, servings=:servings, yields_text=:yields_text, prep_minutes=:prep_minutes, cook_minutes=:cook_minutes, "
+        "total_minutes=:total_minutes, ingredients=:ingredients, steps=:steps, nutrition=:nutrition, notes=:notes, "
+        "updated_at=:stamp WHERE id=:id",
+        {**values, "stamp": db.now(), "id": recipe_id},
+    )
+
+
+def delete_recipe(recipe_id: int) -> None:
+    row = db.one("SELECT image, video FROM recipes WHERE id = ?", (recipe_id,))
+    db.execute("DELETE FROM recipes WHERE id = ?", (recipe_id,))
+    if row and row["image"]:
+        still_used = db.one("SELECT 1 FROM recipes WHERE image = ?", (row["image"],))
+        if not still_used:
+            images.delete(row["image"])
+    if row and row["video"]:
+        # a copy saved by someone else from a shared folder keeps playing the same file
+        if not db.one("SELECT 1 FROM recipes WHERE video = ?", (row["video"],)):
+            videos.delete(row["video"])
+
+
+def copy_recipe(row, user_id: int) -> int:
+    data = dict(row)
+    data["ingredients"] = _json(row["ingredients"], [])
+    data["steps"] = _json(row["steps"], [])
+    data["nutrition"] = _json(row["nutrition"], {})
+    return insert_recipe(user_id, data, row["image"])
+
+
+# folders ------------------------------------------------------------------
+
+def folder_role(folder_id: int, user_id: int) -> str | None:
+    row = db.one("SELECT owner_id FROM folders WHERE id = ?", (folder_id,))
+    if row is None:
+        return None
+    if row["owner_id"] == user_id:
+        return "owner"
+    if db.one("SELECT 1 FROM folder_members WHERE folder_id = ? AND user_id = ?", (folder_id, user_id)):
+        return "member"
+    return None
+
+
+def require_folder(folder_id: int, user_id: int, owner_only: bool = False) -> str:
+    role = folder_role(folder_id, user_id)
+    if role is None:
+        raise HTTPException(404, "That folder isn't one of yours.")
+    if owner_only and role != "owner":
+        raise HTTPException(403, "Only the folder's owner can do that.")
+    return role
+
+
+# grocery lists --------------------------------------------------------------
+
+def list_role(list_id: int, user_id: int) -> str | None:
+    row = db.one("SELECT owner_id FROM grocery_lists WHERE id = ?", (list_id,))
+    if row is None:
+        return None
+    if row["owner_id"] == user_id:
+        return "owner"
+    if db.one("SELECT 1 FROM grocery_members WHERE list_id = ? AND user_id = ?", (list_id, user_id)):
+        return "member"
+    return None
+
+
+def require_list(list_id: int, user_id: int, owner_only: bool = False) -> str:
+    role = list_role(list_id, user_id)
+    if role is None:
+        raise HTTPException(404, "That list isn't one of yours.")
+    if owner_only and role != "owner":
+        raise HTTPException(403, "Only the list's owner can do that.")
+    return role
+
+
+def touch_list(list_id: int) -> None:
+    db.execute("UPDATE grocery_lists SET updated_at = ? WHERE id = ?", (db.now(), list_id))

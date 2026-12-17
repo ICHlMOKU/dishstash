@@ -1,0 +1,394 @@
+"""Reads posts from Instagram, TikTok, YouTube, Facebook and Pinterest."""
+
+from __future__ import annotations
+
+import html as html_lib
+import json
+import logging
+import re
+import threading
+from dataclasses import dataclass
+from pathlib import Path
+from urllib.parse import quote, urlparse
+
+import httpx
+from bs4 import BeautifulSoup
+
+from .. import db, settings
+from ..images import BROWSER_UA
+from . import ImportFailed
+
+log = logging.getLogger("dishstash.social")
+
+PLATFORM_HOSTS = {
+    "instagram": ("instagram.com", "instagr.am"),
+    "tiktok": ("tiktok.com",),
+    "youtube": ("youtube.com", "youtu.be"),
+    "facebook": ("facebook.com", "fb.watch", "fb.com"),
+    "pinterest": ("pinterest.com", "pinterest.com.au", "pin.it", "pinterest.co.uk", "pinterest.ca"),
+}
+SOCIAL = set(PLATFORM_HOSTS)
+
+
+@dataclass
+class Post:
+    url: str
+    platform: str
+    caption: str = ""
+    title: str = ""
+    author: str = ""
+    image_url: str = ""
+    is_video: bool = False
+    linked_url: str = ""
+    video_url: str = ""
+
+
+def platform_of(url: str) -> str | None:
+    try:
+        host = (urlparse(url).hostname or "").lower()
+    except ValueError:
+        return None
+    host = host[4:] if host.startswith("www.") else host
+    for platform, hosts in PLATFORM_HOSTS.items():
+        for h in hosts:
+            if host == h or host.endswith("." + h):
+                return platform
+    if host.startswith("pinterest.") or ".pinterest." in host:
+        return "pinterest"
+    return None
+
+
+def instagram_shortcode(url: str) -> str | None:
+    m = re.search(r"instagram\.com/(?:[\w.]+/)?(?:p|reel|reels|tv)/([A-Za-z0-9_-]+)", url)
+    return m.group(1) if m else None
+
+
+def _use_login(options: dict, platform: str) -> None:
+    """Let yt-dlp use the Instagram or TikTok sign-in saved from the app, when there is one."""
+    if platform in settings.LOGIN_PLATFORMS:
+        cookies = settings.cookies_path(platform)
+        if cookies.exists():
+            options["cookiefile"] = str(cookies)
+
+
+def _ytdlp_info(url: str, platform: str) -> dict | None:
+    try:
+        import yt_dlp
+    except ImportError:
+        return None
+    options = {
+        "quiet": True,
+        "no_warnings": True,
+        "skip_download": True,
+        "noplaylist": True,
+        "socket_timeout": 20,
+        "http_headers": {"User-Agent": BROWSER_UA},
+    }
+    _use_login(options, platform)
+    try:
+        with yt_dlp.YoutubeDL(options) as ydl:
+            info = ydl.extract_info(url, download=False)
+    except Exception as exc:
+        log.info("yt-dlp couldn't read %s: %s", url, str(exc)[:300])
+        return None
+    if info and info.get("_type") == "playlist" and info.get("entries"):
+        first = next((e for e in info["entries"] if e), None)
+        if first:
+            first.setdefault("description", info.get("description"))
+            info = first
+    return info
+
+
+def _from_ytdlp(info: dict, url: str, platform: str) -> Post:
+    thumbnail = info.get("thumbnail") or ""
+    if not thumbnail and info.get("thumbnails"):
+        thumbs = [t for t in info["thumbnails"] if t.get("url")]
+        if thumbs:
+            thumbnail = thumbs[-1]["url"]
+    return Post(
+        url=info.get("webpage_url") or url,
+        platform=platform,
+        caption=(info.get("description") or "").strip(),
+        title=(info.get("title") or "").strip(),
+        author=(info.get("uploader") or info.get("channel") or info.get("creator") or "").strip(),
+        image_url=thumbnail,
+        is_video=bool(info.get("duration") or info.get("formats")),
+    )
+
+
+def _client() -> httpx.Client:
+    return httpx.Client(
+        timeout=20.0,
+        follow_redirects=True,
+        headers={"User-Agent": BROWSER_UA, "Accept-Language": "en-AU,en;q=0.9"},
+    )
+
+
+# Instagram puts the post's data (caption, picture, video link) in the embed page only for requests that say how
+# they were made, as a browser does. Measured from Tower on 2026-12-17 for the reel Dg2nCQqtf4L: without
+# Sec-Fetch-Mode, 615-627 KB and no data, with either user agent; with it, 254 KB and the data.
+EMBED_HEADERS = {
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Sec-Fetch-Mode": "navigate",
+    "Sec-Fetch-Dest": "iframe",
+    "Sec-Fetch-Site": "cross-site",
+}
+
+
+def instagram_media(page: str) -> dict | None:
+    """The post's own data, which Instagram's embed page carries as JSON text inside a script ("contextJSON")."""
+    m = re.search(r'"contextJSON"\s*:\s*"((?:[^"\\]|\\.)*)"', page)
+    if not m:
+        return None
+    try:
+        data = json.loads(json.loads('"' + m.group(1) + '"'))
+    except ValueError:
+        return None
+    media = (data.get("gql_data") or {}).get("shortcode_media") if isinstance(data, dict) else None
+    return media if isinstance(media, dict) else None
+
+
+def _post_from_media(media: dict, code: str) -> Post:
+    edges = ((media.get("edge_media_to_caption") or {}).get("edges")) or []
+    caption = ""
+    if edges and isinstance(edges[0], dict):
+        caption = str((edges[0].get("node") or {}).get("text") or "").strip()
+    is_video = bool(media.get("is_video"))
+    return Post(
+        url=f"https://www.instagram.com/p/{code}/",
+        platform="instagram",
+        caption=caption,
+        author=str((media.get("owner") or {}).get("username") or "").strip(),
+        image_url=str(media.get("display_url") or ""),
+        is_video=is_video,
+        video_url=str(media.get("video_url") or "") if is_video else "",
+    )
+
+
+def _instagram_embed(url: str) -> Post | None:
+    code = instagram_shortcode(url)
+    if not code:
+        return None
+    embed_url = f"https://www.instagram.com/p/{code}/embed/captioned/"
+    try:
+        with _client() as client:
+            response = client.get(embed_url, headers=EMBED_HEADERS)
+    except httpx.HTTPError:
+        return None
+    if response.status_code != 200:
+        log.info("Instagram embed page for %s answered %s", code, response.status_code)
+        return None
+    media = instagram_media(response.text)
+    log.info(
+        "Instagram embed page for %s: %s bytes, post data %s, video link %s",
+        code, len(response.text), "found" if media else "missing", "found" if media and media.get("video_url") else "missing",
+    )
+    if media:
+        post = _post_from_media(media, code)
+        if post.caption or post.video_url:
+            return post
+    soup = BeautifulSoup(response.text, "html.parser")
+    caption_div = soup.find("div", class_="Caption")
+    author = ""
+    caption = ""
+    if caption_div:
+        user = caption_div.find("a", class_="CaptionUsername")
+        if user:
+            author = user.get_text(strip=True)
+            user.decompose()
+        for br in caption_div.find_all("br"):
+            br.replace_with("\n")
+        comments = caption_div.find("div", class_="CaptionComments")
+        if comments:
+            comments.decompose()
+        caption = caption_div.get_text().strip()
+    if not caption:
+        # newer embed pages keep the caption inside a JSON blob
+        m = re.search(r'"edge_media_to_caption":\{"edges":\[\{"node":\{"text":"((?:[^"\\]|\\.)*)"', response.text)
+        if m:
+            caption = m.group(1).encode("utf-8").decode("unicode_escape", errors="ignore")
+            try:
+                caption = caption.encode("latin-1").decode("utf-8")
+            except (UnicodeEncodeError, UnicodeDecodeError):
+                pass
+    image = soup.find("img", class_="EmbeddedMediaImage")
+    image_url = image.get("src", "") if image else ""
+    if not author:
+        user = soup.find("span", class_="UsernameText")
+        author = user.get_text(strip=True) if user else ""
+    if not caption and not image_url:
+        return None
+    return Post(
+        url=f"https://www.instagram.com/p/{code}/",
+        platform="instagram",
+        caption=caption,
+        author=author,
+        image_url=html_lib.unescape(image_url),
+        is_video="/reel" in url or "/tv/" in url,
+    )
+
+
+def _open_graph(url: str, platform: str) -> Post | None:
+    headers = {"User-Agent": "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)"}
+    try:
+        with httpx.Client(timeout=20.0, follow_redirects=True, headers=headers) as client:
+            response = client.get(url)
+    except httpx.HTTPError:
+        return None
+    if response.status_code != 200:
+        return None
+    soup = BeautifulSoup(response.text, "html.parser")
+
+    def meta(name):
+        tag = soup.find("meta", attrs={"property": name}) or soup.find("meta", attrs={"name": name})
+        return html_lib.unescape(tag["content"]).strip() if tag and tag.get("content") else ""
+
+    description = meta("og:description") or meta("description")
+    title = meta("og:title")
+    author = ""
+    caption = description
+    # Instagram: '1,234 likes, 5 comments - user on March 3, 2025: "caption"', or without the likes part
+    m = re.match(r'^(?:.*?-\s*)?([\w.]+)\s+on\s+[^:"]+:\s*"(.*)"\s*\.?$', description, re.DOTALL)
+    if m:
+        author, caption = m.group(1), m.group(2)
+    linked = ""
+    if platform == "pinterest":
+        link = soup.find("meta", attrs={"property": "og:see_also"})
+        if link and link.get("content"):
+            linked = link["content"]
+        else:
+            m2 = re.search(r'"link"\s*:\s*"(https?://(?!(?:www\.)?pinterest)[^"]+)"', response.text)
+            if m2:
+                linked = m2.group(1).replace("\\/", "/")
+    if not caption and not title:
+        return None
+    return Post(
+        url=str(response.url),
+        platform=platform,
+        caption=caption,
+        title=title,
+        author=author,
+        image_url=meta("og:image"),
+        is_video=bool(meta("og:video") or meta("og:video:url")),
+        linked_url=linked,
+    )
+
+
+def _tiktok_oembed(url: str) -> Post | None:
+    try:
+        with _client() as client:
+            response = client.get(f"https://www.tiktok.com/oembed?url={quote(url, safe='')}")
+    except httpx.HTTPError:
+        return None
+    if response.status_code != 200:
+        return None
+    try:
+        data = response.json()
+    except ValueError:
+        return None
+    caption = (data.get("title") or "").strip()
+    if not caption and not data.get("thumbnail_url"):
+        return None
+    return Post(
+        url=url,
+        platform="tiktok",
+        caption=caption,
+        author=(data.get("author_name") or "").strip(),
+        image_url=data.get("thumbnail_url") or "",
+        is_video=True,
+    )
+
+
+def resolve_short_link(url: str) -> str:
+    host = (urlparse(url).hostname or "").lower()
+    if host in ("vm.tiktok.com", "vt.tiktok.com", "pin.it", "fb.watch", "youtu.be") or host.endswith("tiktok.com") and "/t/" in url:
+        try:
+            with _client() as client:
+                response = client.get(url)
+            return str(response.url)
+        except httpx.HTTPError:
+            return url
+    return url
+
+
+def fetch_post(url: str, platform: str) -> Post:
+    url = resolve_short_link(url)
+    best: Post | None = None
+
+    def consider(candidate: Post | None) -> bool:
+        nonlocal best
+        if candidate is None:
+            return False
+        if best is None or len(candidate.caption) > len(best.caption):
+            if best is not None:
+                candidate.image_url = candidate.image_url or best.image_url
+                candidate.video_url = candidate.video_url or best.video_url
+            best = candidate
+        elif best:
+            best.image_url = best.image_url or candidate.image_url
+            best.video_url = best.video_url or candidate.video_url
+        return len(candidate.caption) > 40
+
+    if platform == "instagram":
+        # Instagram's embed page gives the whole caption, the picture and the video's own link
+        # without signing in, so it goes first and its caption wins over shorter or prefixed copies.
+        embed = _instagram_embed(url)
+        if embed and embed.caption:
+            if not embed.image_url:
+                og = _open_graph(url, platform)
+                embed.image_url = og.image_url if og else ""
+            return embed
+        consider(embed)
+        info = _ytdlp_info(url, platform)  # works for private or blocked posts once you sign in from the app
+        if info:
+            consider(_from_ytdlp(info, url, platform))
+        consider(_open_graph(url, platform))
+    else:
+        info = _ytdlp_info(url, platform)
+        if info:
+            post = _from_ytdlp(info, url, platform)
+            if consider(post) and post.image_url:
+                return best  # type: ignore[return-value]
+        if platform == "tiktok":
+            if consider(_tiktok_oembed(url)) and best and best.image_url:
+                return best
+        consider(_open_graph(url, platform))
+
+    if best is None:
+        raise ImportFailed(
+            "Couldn't read that post. It may be private, deleted, or the site blocked the request. "
+            "Signing in to Instagram or TikTok in Settings → Smart import usually fixes this."
+        )
+    return best
+
+
+_whisper_lock = threading.Lock()
+_whisper_model = None
+_whisper_name = None
+
+
+def _get_whisper():
+    global _whisper_model, _whisper_name
+    name = settings.get("whisper_model") or "base"
+    with _whisper_lock:
+        if _whisper_model is None or _whisper_name != name:
+            from faster_whisper import WhisperModel
+
+            _whisper_model = WhisperModel(
+                name, device="cpu", compute_type="int8", download_root=str(db.DATA_DIR / "whisper")
+            )
+            _whisper_name = name
+        return _whisper_model
+
+
+def transcribe(media: Path) -> str:
+    """Write down what is said in a saved video. Returns '' on any problem."""
+    try:
+        model = _get_whisper()
+        segments, info = model.transcribe(str(media), vad_filter=True, beam_size=1)
+        text = " ".join(segment.text.strip() for segment in segments)
+    except Exception as exc:
+        log.warning("Couldn't transcribe %s: %s", media.name, exc)
+        return ""
+    log.info("Video speech: %s characters, language %s", len(text), getattr(info, "language", "?"))
+    return text.strip()

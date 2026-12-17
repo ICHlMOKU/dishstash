@@ -1,0 +1,10 @@
+fastapi==0.168.1
+uvicorn[standard]==0.54.0
+python-multipart==0.0.32
+httpx==0.29.0
+beautifulsoup4==4.15.0
+recipe-scrapers==15.14.0
+pillow==13.0.0
+pytesseract==0.3.13
+faster-whisper==1.2.1
+yt-dlp>=2026.12.12

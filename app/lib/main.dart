@@ -1,0 +1,68 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+
+import 'native.dart';
+import 'screens/connect_screen.dart';
+import 'screens/home_shell.dart';
+import 'state/app_state.dart';
+import 'theme.dart';
+
+final navigatorKey = GlobalKey<NavigatorState>();
+final messengerKey = GlobalKey<ScaffoldMessengerState>();
+
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  LicenseRegistry.addLicense(() async* {
+    final text = await rootBundle.loadString('assets/fonts/YoungSerif-OFL.txt');
+    yield LicenseEntryWithLineBreaks(const ['Young Serif font'], text);
+  });
+  final state = AppState();
+  runApp(DishstashApp(state: state));
+  unawaited(_start(state));
+}
+
+Future<void> _start(AppState state) async {
+  await state.load();
+  final first = await Native.takeShare();
+  if (first != null && first.trim().isNotEmpty) state.receive(first);
+  Native.shares.listen(state.receive);
+}
+
+class DishstashApp extends StatelessWidget {
+  const DishstashApp({super.key, required this.state});
+
+  final AppState state;
+
+  @override
+  Widget build(BuildContext context) {
+    return AppScope(
+      state: state,
+      child: MaterialApp(
+        title: 'Dishstash',
+        debugShowCheckedModeBanner: false,
+        navigatorKey: navigatorKey,
+        scaffoldMessengerKey: messengerKey,
+        theme: buildTheme(Brightness.light),
+        darkTheme: buildTheme(Brightness.dark),
+        home: const _Root(),
+      ),
+    );
+  }
+}
+
+class _Root extends StatelessWidget {
+  const _Root();
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    if (!state.ready) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    if (!state.signedIn) return const ConnectScreen();
+    return const HomeShell();
+  }
+}

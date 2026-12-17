@@ -1,0 +1,392 @@
+// Draws the app's main screens with sample recipes and saves them as pictures in build/screenshots.
+// Not part of the normal test run. Run with: flutter test test/screenshots.dart
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:dishstash/api/models.dart';
+import 'package:dishstash/screens/cook_screen.dart';
+import 'package:dishstash/screens/home_shell.dart';
+import 'package:dishstash/screens/recipe_screen.dart';
+import 'package:dishstash/state/app_state.dart';
+import 'package:dishstash/theme.dart';
+import 'package:dishstash/util/format.dart';
+import 'package:dishstash/widgets/common.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+const _server = 'https://recipes.example.com';
+final _shotKey = GlobalKey();
+final Map<String, Uint8List> _pictures = {};
+
+const _recipes = [
+  {'id': 1, 'title': 'Joojeh Kabab', 'image': '/images/1.jpg', 'source_kind': 'instagram', 'total_minutes': 45},
+  {'id': 2, 'title': 'Ghormeh Sabzi', 'image': '/images/2.jpg', 'source_kind': 'web', 'total_minutes': 200},
+  {'id': 3, 'title': 'Crispy Garlic Butter Chicken Thighs', 'image': '/images/3.jpg', 'source_kind': 'tiktok', 'total_minutes': 35},
+  {'id': 4, 'title': 'Lemon Butter Spaghetti', 'image': '/images/4.jpg', 'source_kind': 'instagram', 'total_minutes': 20},
+  {'id': 5, 'title': 'Saffron Rice with Tahdig', 'image': '/images/5.jpg', 'source_kind': 'youtube', 'total_minutes': 90},
+  {'id': 6, 'title': 'Shirazi Salad', 'image': '/images/6.jpg', 'source_kind': 'manual', 'total_minutes': 10},
+  {'id': 7, 'title': 'Banana Bread', 'image': '/images/7.jpg', 'source_kind': 'web', 'total_minutes': 70},
+  {'id': 8, 'title': 'Kuku Sabzi', 'image': '/images/8.jpg', 'source_kind': 'photo', 'total_minutes': 40},
+];
+
+final _detail = {
+  'id': 1,
+  'title': 'Joojeh Kabab',
+  'description': 'Saffron and lemon chicken skewers, charred on the grill and served with buttery rice.',
+  'image': '/images/1.jpg',
+  'source_url': 'https://www.instagram.com/p/example/',
+  'source_kind': 'instagram',
+  'author': 'saffron.kitchen',
+  'servings': 4,
+  'yields_text': 'Serves 4',
+  'prep_minutes': 20,
+  'cook_minutes': 25,
+  'total_minutes': 45,
+  'ingredients': [
+    {'text': '800g chicken breast, cubed', 'group': 'Marinade'},
+    {'text': '1 large onion, grated', 'group': 'Marinade'},
+    {'text': '½ cup Greek yoghurt', 'group': 'Marinade'},
+    {'text': '¼ tsp ground saffron, bloomed in 2 tbsp hot water', 'group': 'Marinade'},
+    {'text': '2 tbsp lemon juice', 'group': 'Marinade'},
+    {'text': '2 tbsp melted butter', 'group': 'To finish'},
+    {'text': '1 tsp sumac', 'group': 'To finish'},
+  ],
+  'steps': [
+    {'text': 'Mix the onion, yoghurt, saffron water and lemon juice in a large bowl.', 'group': null},
+    {'text': 'Add the chicken, cover and marinate in the fridge overnight.', 'group': null},
+    {'text': 'Thread onto skewers and grill for 10 to 12 minutes, turning often, until charred at the edges.', 'group': null},
+    {'text': 'Brush with melted butter, sprinkle with sumac and serve with rice and grilled tomatoes.', 'group': null},
+  ],
+  'nutrition': {'Calories': '410 kcal', 'Protein': '46 g', 'Fat': '18 g', 'Carbs': '9 g'},
+  'notes': 'Soak wooden skewers for 30 minutes so they don\'t burn.',
+  'share_token': null,
+  'owner_id': 1,
+  'owner_name': 'Sam',
+  'can_edit': true,
+  'folders': [
+    {'id': 1, 'name': 'Persian classics'},
+  ],
+};
+
+final _folders = [
+  {'id': 1, 'name': 'Persian classics', 'is_owner': true, 'owner_name': 'Sam', 'recipe_count': 8, 'shared': true, 'covers': ['/images/2.jpg', '/images/5.jpg', '/images/1.jpg', '/images/8.jpg']},
+  {'id': 2, 'name': 'Weeknight dinners', 'is_owner': true, 'owner_name': 'Sam', 'recipe_count': 12, 'shared': false, 'covers': ['/images/3.jpg', '/images/4.jpg', '/images/6.jpg', '/images/1.jpg']},
+  {'id': 3, 'name': 'Baking', 'is_owner': true, 'owner_name': 'Sam', 'recipe_count': 5, 'shared': false, 'covers': ['/images/7.jpg']},
+  {'id': 4, 'name': 'Family favourites', 'is_owner': false, 'owner_name': 'Alex', 'recipe_count': 14, 'shared': true, 'covers': ['/images/5.jpg', '/images/2.jpg', '/images/7.jpg', '/images/3.jpg']},
+];
+
+final _list = {
+  'id': 1,
+  'name': 'Groceries',
+  'role': 'owner',
+  'updated_at': '2026-12-17T05:00:00Z',
+  'members': [
+    {'id': 1, 'display_name': 'Sam', 'username': 'sam', 'is_owner': true},
+    {'id': 2, 'display_name': 'Alex', 'username': 'alex', 'is_owner': false},
+  ],
+  'categories': ['Fruit & veg', 'Meat & seafood', 'Dairy & eggs', 'Bakery', 'Pantry', 'Herbs & spices', 'Frozen', 'Drinks', 'Household', 'Other'],
+  'items': [
+    {'id': 1, 'name': 'onions', 'amount': '3', 'category': 'Fruit & veg', 'checked': false, 'recipe_title': 'Joojeh Kabab, Ghormeh Sabzi'},
+    {'id': 2, 'name': 'lemons', 'amount': '4', 'category': 'Fruit & veg', 'checked': false, 'recipe_title': 'Joojeh Kabab'},
+    {'id': 3, 'name': 'fresh herbs (parsley, coriander)', 'amount': '2 bunches', 'category': 'Fruit & veg', 'checked': false, 'recipe_title': 'Kuku Sabzi'},
+    {'id': 4, 'name': 'chicken breast', 'amount': '800 g', 'category': 'Meat & seafood', 'checked': false, 'recipe_title': 'Joojeh Kabab'},
+    {'id': 5, 'name': 'lamb shoulder', 'amount': '500 g', 'category': 'Meat & seafood', 'checked': false, 'recipe_title': 'Ghormeh Sabzi'},
+    {'id': 6, 'name': 'Greek yoghurt', 'amount': '½ cup', 'category': 'Dairy & eggs', 'checked': false, 'recipe_title': 'Joojeh Kabab'},
+    {'id': 7, 'name': 'eggs', 'amount': '6', 'category': 'Dairy & eggs', 'checked': false, 'recipe_title': 'Kuku Sabzi'},
+    {'id': 8, 'name': 'basmati rice', 'amount': '2 cups', 'category': 'Pantry', 'checked': false, 'recipe_title': 'Saffron Rice with Tahdig'},
+    {'id': 9, 'name': 'saffron', 'amount': '¼ tsp', 'category': 'Herbs & spices', 'checked': false, 'recipe_title': 'Joojeh Kabab'},
+    {'id': 10, 'name': 'dried limes', 'amount': '4', 'category': 'Herbs & spices', 'checked': false, 'recipe_title': 'Ghormeh Sabzi'},
+    {'id': 11, 'name': 'paper towels', 'amount': '', 'category': 'Household', 'checked': false, 'recipe_title': ''},
+    {'id': 12, 'name': 'butter', 'amount': '250 g', 'category': 'Dairy & eggs', 'checked': true, 'recipe_title': 'Banana Bread'},
+    {'id': 13, 'name': 'bananas', 'amount': '3', 'category': 'Fruit & veg', 'checked': true, 'recipe_title': 'Banana Bread'},
+  ],
+};
+
+List<Map<String, dynamic>> _plan() {
+  final monday = startOfWeek(DateTime.now());
+  String day(int offset) => dayKey(monday.add(Duration(days: offset)));
+  Map<String, dynamic> recipe(int index) => _recipes[index];
+  return [
+    {'id': 1, 'day': day(0), 'slot': 'Dinner', 'note': '', 'recipe': recipe(1)},
+    {'id': 2, 'day': day(1), 'slot': 'Lunch', 'note': '', 'recipe': recipe(5)},
+    {'id': 3, 'day': day(1), 'slot': 'Dinner', 'note': '', 'recipe': recipe(2)},
+    {'id': 4, 'day': day(2), 'slot': 'Dinner', 'note': '', 'recipe': recipe(3)},
+    {'id': 5, 'day': day(3), 'slot': 'Breakfast', 'note': '', 'recipe': recipe(6)},
+    {'id': 6, 'day': day(3), 'slot': 'Dinner', 'note': '', 'recipe': recipe(0)},
+    {'id': 7, 'day': day(4), 'slot': 'Dinner', 'note': 'Eating out', 'recipe': null},
+    {'id': 8, 'day': day(5), 'slot': 'Dinner', 'note': '', 'recipe': recipe(4)},
+  ];
+}
+
+const _busyJob = {
+  'id': 'job1',
+  'kind': 'url',
+  'input': 'https://www.tiktok.com/@cook/video/1',
+  'status': 'working',
+  'message': '',
+  'recipe': null,
+};
+
+http.Client _fakeServer() {
+  return MockClient((request) async {
+    final path = request.url.path;
+    Object? body;
+    if (path == '/api/recipes') {
+      body = _recipes;
+    } else if (path.startsWith('/api/recipes/')) {
+      body = _detail;
+    } else if (path == '/api/imports') {
+      body = [_busyJob];
+    } else if (path.startsWith('/api/imports/')) {
+      body = _busyJob;
+    } else if (path == '/api/folders') {
+      body = _folders;
+    } else if (path == '/api/lists') {
+      body = [
+        {'id': 1, 'name': 'Groceries', 'is_owner': true, 'owner_name': 'Sam', 'open_count': 11, 'item_count': 13, 'shared': true},
+      ];
+    } else if (path.startsWith('/api/lists/')) {
+      body = _list;
+    } else if (path == '/api/plan') {
+      body = {'slots': ['Breakfast', 'Lunch', 'Dinner', 'Snack'], 'start': '', 'days': 7, 'entries': _plan()};
+    } else if (path == '/api/auth/status') {
+      body = {'setup_needed': false, 'user': {'id': 1, 'username': 'sam', 'display_name': 'Sam', 'is_admin': true}, 'ai_enabled': true};
+    }
+    if (body == null) return http.Response('{"detail":"not found"}', 404);
+    return http.Response.bytes(utf8.encode(jsonEncode(body)), 200, headers: {'content-type': 'application/json'});
+  });
+}
+
+AppState _state() {
+  final state = AppState()
+    ..server = _server
+    ..token = 'test'
+    ..user = User(id: 1, username: 'sam', displayName: 'Sam', isAdmin: true)
+    ..aiEnabled = true
+    ..ready = true
+    ..httpClient = _fakeServer();
+  state.jobs = [ImportJob.fromJson(Map<String, dynamic>.from(_busyJob))];
+  return state;
+}
+
+Future<ByteData> _fileBytes(String path) async => ByteData.sublistView(await File(path).readAsBytes());
+
+/// The phone's own fonts (Roboto and the Material icons ship inside the Flutter SDK) plus the app's title font.
+Future<void> _loadFonts() async {
+  final root = Platform.environment['FLUTTER_ROOT'] ?? '';
+  final fonts = '$root/bin/cache/artifacts/material_fonts';
+  final icons = File('$fonts/MaterialIcons-Regular.otf');
+  if (icons.existsSync()) {
+    await (FontLoader('MaterialIcons')..addFont(_fileBytes(icons.path))).load();
+  }
+  await (FontLoader('YoungSerif')..addFont(rootBundle.load('assets/fonts/YoungSerif-Regular.ttf'))).load();
+  final body = FontLoader('Roboto');
+  var found = false;
+  for (final weight in ['Light', 'Regular', 'Medium', 'Bold']) {
+    final file = File('$fonts/Roboto-$weight.ttf');
+    if (file.existsSync()) {
+      body.addFont(_fileBytes(file.path));
+      found = true;
+    }
+  }
+  if (found) await body.load();
+}
+
+/// A top-down "plate on a table" picture standing in for a recipe photo.
+Future<Uint8List> _foodPicture(int seed) async {
+  const w = 600.0;
+  const h = 750.0;
+  const palettes = [
+    [Color(0xFF8A5A3B), Color(0xFF5E3B25), Color(0xFFF7F2EA), Color(0xFFE59A2B), Color(0xFF6E8B3D)],
+    [Color(0xFF3E4A3F), Color(0xFF2A322B), Color(0xFFF3EFE6), Color(0xFF4F6B2A), Color(0xFF9C3B2A)],
+    [Color(0xFFB98B5E), Color(0xFF8C6239), Color(0xFFFFFFFF), Color(0xFFD9822B), Color(0xFF3F7D3A)],
+    [Color(0xFF2F3A44), Color(0xFF1F272E), Color(0xFFF5F1E8), Color(0xFFF1D27A), Color(0xFFB8C94A)],
+    [Color(0xFF9C6B45), Color(0xFF6C4429), Color(0xFFFBF7F0), Color(0xFFF2C14E), Color(0xFFB23A2E)],
+    [Color(0xFFD8CFC2), Color(0xFFB7AB9A), Color(0xFFFFFFFF), Color(0xFFD94F3D), Color(0xFF5E9A4A)],
+    [Color(0xFF7A5236), Color(0xFF55371F), Color(0xFFF4EEE4), Color(0xFFB9824D), Color(0xFFE9D3A8)],
+    [Color(0xFF4B5A3C), Color(0xFF33402A), Color(0xFFF8F4EC), Color(0xFF6C8F2F), Color(0xFFF0E2B6)],
+  ];
+  final p = palettes[seed % palettes.length];
+  final random = math.Random(seed * 7919);
+  final recorder = ui.PictureRecorder();
+  final canvas = Canvas(recorder, const Rect.fromLTWH(0, 0, w, h));
+  canvas.drawRect(
+    const Rect.fromLTWH(0, 0, w, h),
+    Paint()..shader = ui.Gradient.linear(Offset.zero, const Offset(w, h), [p[0], p[1]]),
+  );
+  final grain = Paint()
+    ..color = const Color(0x16000000)
+    ..strokeWidth = 4;
+  for (var y = 10.0; y < h; y += 38) {
+    canvas.drawLine(Offset(0, y), Offset(w, y + 24), grain);
+  }
+  const centre = Offset(w / 2 + 10, h / 2 + 20);
+  canvas.drawCircle(
+    centre + const Offset(14, 22),
+    250,
+    Paint()
+      ..color = const Color(0x44000000)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 26),
+  );
+  canvas.drawCircle(centre, 250, Paint()..color = p[2]);
+  canvas.drawCircle(centre, 196, Paint()..color = Color.lerp(p[2], const Color(0xFF000000), 0.05)!);
+  for (var i = 0; i < 11; i++) {
+    final angle = random.nextDouble() * math.pi * 2;
+    final radius = random.nextDouble() * 80;
+    canvas.drawCircle(
+      centre + Offset(math.cos(angle) * radius, math.sin(angle) * radius),
+      52 + random.nextDouble() * 46,
+      Paint()..color = Color.lerp(p[3], const Color(0xFF000000), random.nextDouble() * 0.25)!,
+    );
+  }
+  for (var i = 0; i < 55; i++) {
+    final angle = random.nextDouble() * math.pi * 2;
+    final radius = random.nextDouble() * 150;
+    canvas.drawCircle(
+      centre + Offset(math.cos(angle) * radius, math.sin(angle) * radius),
+      3 + random.nextDouble() * 7,
+      Paint()..color = p[4],
+    );
+  }
+  final image = await recorder.endRecording().toImage(w.toInt(), h.toInt());
+  final data = await image.toByteData(format: ui.ImageByteFormat.png);
+  return data!.buffer.asUint8List();
+}
+
+Widget _app(AppState state, Widget home, {ThemeMode mode = ThemeMode.light}) {
+  return AppScope(
+    state: state,
+    child: MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: buildTheme(Brightness.light),
+      darkTheme: buildTheme(Brightness.dark),
+      themeMode: mode,
+      builder: (context, child) => RepaintBoundary(key: _shotKey, child: child),
+      home: home,
+    ),
+  );
+}
+
+Future<void> _prepare(WidgetTester tester) async {
+  // tests normally draw shadows as hard black outlines; draw them the way the phone does
+  debugDisableShadows = false;
+  tester.view.physicalSize = const Size(1080, 2400);
+  tester.view.devicePixelRatio = 2.625;
+  tester.view.padding = const FakeViewPadding(top: 63, bottom: 63);
+  tester.view.viewPadding = const FakeViewPadding(top: 63, bottom: 63);
+  SharedPreferences.setMockInitialValues({});
+  if (_pictures.isEmpty) {
+    await tester.runAsync(() async {
+      await _loadFonts();
+      for (var i = 1; i <= 8; i++) {
+        _pictures['$_server/images/$i.jpg'] = await _foodPicture(i);
+      }
+    });
+  }
+  NetImage.debugImageProvider = (url) => MemoryImage(_pictures[url] ?? _pictures.values.first);
+}
+
+Future<void> _settle(WidgetTester tester) async {
+  for (var i = 0; i < 6; i++) {
+    await tester.pump(const Duration(milliseconds: 120));
+  }
+  await tester.runAsync(() async {
+    for (final element in find.byType(Image).evaluate()) {
+      final widget = element.widget as Image;
+      await precacheImage(widget.image, element);
+    }
+  });
+  for (var i = 0; i < 4; i++) {
+    await tester.pump(const Duration(milliseconds: 120));
+  }
+}
+
+Future<void> _shoot(WidgetTester tester, String name) async {
+  await _settle(tester);
+  final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(_shotKey));
+  await tester.runAsync(() async {
+    final image = await boundary.toImage(pixelRatio: tester.view.devicePixelRatio);
+    final data = await image.toByteData(format: ui.ImageByteFormat.png);
+    final file = File('build/screenshots/$name.png');
+    file.parent.createSync(recursive: true);
+    file.writeAsBytesSync(data!.buffer.asUint8List());
+  });
+}
+
+Future<void> _finish(WidgetTester tester, AppState state) async {
+  await tester.pumpWidget(const SizedBox());
+  await tester.pump(const Duration(seconds: 1));
+  state.dispose();
+  tester.view.reset();
+  debugDisableShadows = true;
+}
+
+Finder _tab(String label) => find.descendant(of: find.byType(NavigationBar), matching: find.text(label)).first;
+
+void main() {
+  testWidgets('home, folders, plan and groceries', (tester) async {
+    await _prepare(tester);
+    final state = _state();
+    await tester.pumpWidget(_app(state, const HomeShell()));
+    await _shoot(tester, '01_recipes');
+
+    await tester.tap(find.byType(FloatingActionButton));
+    await _shoot(tester, '02_add_recipe');
+    await tester.tapAt(const Offset(200, 80));
+    await _settle(tester);
+
+    await tester.tap(_tab('Folders'));
+    await _shoot(tester, '06_folders');
+    await tester.tap(_tab('Plan'));
+    await _shoot(tester, '07_meal_plan');
+    await tester.tap(_tab('Groceries'));
+    await _shoot(tester, '08_groceries');
+    await _finish(tester, state);
+  });
+
+  testWidgets('recipe page and cooking mode', (tester) async {
+    await _prepare(tester);
+    final state = _state();
+    await tester.pumpWidget(_app(state, const RecipeScreen(recipeId: 1)));
+    await _shoot(tester, '03_recipe');
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -760));
+    await _shoot(tester, '04_recipe_ingredients');
+    await _finish(tester, state);
+
+    await _prepare(tester);
+    final cookState = _state();
+    final recipe = Recipe.fromJson(Map<String, dynamic>.from(_detail));
+    await tester.pumpWidget(_app(cookState, CookScreen(recipe: recipe, factor: 1)));
+    await tester.tap(find.text('Start'));
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.tap(find.text('Next step'));
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await _shoot(tester, '05_cooking_mode');
+    await _finish(tester, cookState);
+  });
+
+  testWidgets('dark mode', (tester) async {
+    await _prepare(tester);
+    final state = _state();
+    await tester.pumpWidget(_app(state, const HomeShell(), mode: ThemeMode.dark));
+    await _shoot(tester, '09_recipes_dark');
+    await _finish(tester, state);
+
+    await _prepare(tester);
+    final detailState = _state();
+    await tester.pumpWidget(_app(detailState, const RecipeScreen(recipeId: 1), mode: ThemeMode.dark));
+    await _shoot(tester, '10_recipe_dark');
+    await _finish(tester, detailState);
+  });
+}

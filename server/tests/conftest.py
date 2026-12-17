@@ -1,0 +1,29 @@
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+import pytest
+
+DATA = tempfile.mkdtemp(prefix="dishstash-test-")
+os.environ["DISHSTASH_DATA"] = DATA
+os.environ.setdefault("OLLAMA_URL", "")
+os.environ.setdefault("OLLAMA_MODEL", "")
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+
+
+@pytest.fixture(scope="session")
+def app_module():
+    from app import main
+
+    return main
+
+
+@pytest.fixture()
+def fixture_text():
+    def read(name: str) -> str:
+        return (FIXTURES / name).read_text(encoding="utf-8")
+
+    return read

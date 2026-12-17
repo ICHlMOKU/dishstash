@@ -1,0 +1,316 @@
+import json
+
+from fractions import Fraction
+
+from app import ingredients
+from app.importers import social, web
+from app.text_parser import has_recipe, parse_text
+
+
+def test_scaling_keeps_wording():
+    assert ingredients.scale_text("1 1/2 cups plain flour", 2) == "3 cups plain flour"
+    assert ingredients.scale_text("1 cup milk", 2) == "2 cups milk"
+    assert ingredients.scale_text("2 cups milk", 0.5) == "1 cup milk"
+    assert ingredients.scale_text("200g butter, softened", 1.5) == "300g butter, softened"
+    assert ingredients.scale_text("½ tsp salt", 3) == "1½ tsp salt"
+    assert ingredients.scale_text("1-2 cloves garlic", 2) == "2–4 cloves garlic"
+    assert ingredients.scale_text("Salt to taste", 4) == "Salt to taste"
+
+
+def test_parse_numbers():
+    assert ingredients.parse_number("1 1/2") == Fraction(3, 2)
+    assert ingredients.parse_number("1½") == Fraction(3, 2)
+    assert ingredients.parse_number("0,5") == Fraction(1, 2)
+    assert ingredients.parse_number("abc") is None
+
+
+def test_grocery_lines_and_aisles():
+    line = ingredients.to_grocery("4 cloves garlic, crushed")
+    assert line.name == "garlic"
+    assert line.amount == "4 cloves"
+    assert ingredients.categorize("garlic") == "Fruit & veg"
+    assert ingredients.categorize("garlic powder") == "Herbs & spices"
+    assert ingredients.categorize("chicken thighs") == "Meat & seafood"
+    assert ingredients.categorize("Greek yoghurt") == "Dairy & eggs"
+    assert ingredients.categorize("basmati rice") == "Pantry"
+    assert ingredients.categorize("red bell pepper") == "Fruit & veg"
+    assert ingredients.categorize("frozen peas") == "Frozen"
+    merged = ingredients.merge_amounts("2 cups", ingredients.to_grocery("1 cup rice"))
+    assert merged == "3 cups"
+    assert ingredients.merge_amounts("200 g", ingredients.to_grocery("2 cups flour")) is None
+
+
+def test_caption_with_headings():
+    caption = (
+        "Crispy Garlic Chicken 🍗🔥 Ready in 30 minutes!\n\nIngredients:\n- 6 chicken thighs\n- 4 tbsp butter\n"
+        "- Salt to taste\n\nMethod:\n1. Preheat oven to 200C.\n2. Sear the chicken for 6 minutes until golden.\n"
+        "3. Roast for 20 minutes.\n\nServes 4 | Prep 10 min | Cook 25 min\n#chicken #dinner"
+    )
+    recipe = parse_text(caption)
+    assert recipe["title"] == "Crispy Garlic Chicken"
+    assert [i["text"] for i in recipe["ingredients"]] == ["6 chicken thighs", "4 tbsp butter", "Salt to taste"]
+    assert len(recipe["steps"]) == 3
+    assert recipe["servings"] == 4
+    assert recipe["prep_minutes"] == 10
+    assert recipe["cook_minutes"] == 25
+    assert has_recipe(recipe)
+
+
+def test_caption_inline_list_and_promo():
+    caption = (
+        "The BEST lemon pasta 🍋 save this for later!!\n"
+        "You'll need: 250g spaghetti, 1 lemon, 50g parmesan, 3 tbsp butter\n"
+        "Cook the pasta until al dente. Melt the butter with the lemon zest. Toss everything together.\n"
+        "Follow @pastaqueen for more 💛"
+    )
+    recipe = parse_text(caption)
+    assert recipe["title"] == "The BEST lemon pasta"
+    assert len(recipe["ingredients"]) == 4
+    assert len(recipe["steps"]) == 3
+    assert all("Follow" not in s["text"] for s in recipe["steps"])
+
+
+def test_groups_without_headings():
+    text = (
+        "Tahdig\nFor the rice:\n2 cups basmati rice\n2 tbsp salt\nFor the crust:\n3 tbsp oil\n"
+        "Rinse the rice until the water runs clear and soak for one hour.\n"
+    )
+    recipe = parse_text(text)
+    groups = [i["group"] for i in recipe["ingredients"]]
+    assert groups == ["Rice", "Rice", "Crust"]
+
+
+def test_website_schema(fixture_text):
+    recipe = web.from_html(fixture_text("recipe_page.html"), "https://example.com/shawarma")
+    assert recipe["title"] == "Chicken Shawarma Bowls"
+    assert len(recipe["ingredients"]) == 8
+    assert len(recipe["steps"]) == 4
+    assert recipe["servings"] == 4
+    assert recipe["prep_minutes"] == 20
+    assert recipe["cook_minutes"] == 25
+    assert recipe["total_minutes"] == 45
+    assert recipe["nutrition"]["Calories"] == "620 kcal"
+    assert recipe["image_url"] == "https://example.com/images/shawarma.jpg"
+    assert recipe["author"] == "Sam Cook"
+
+
+def test_website_without_schema(fixture_text):
+    html = fixture_text("plain_page.html")
+    assert web.from_html(html, "https://example.com/pancakes") is None
+    text = web.page_text(html)
+    recipe = parse_text(text, title_hint=web.page_meta(html)["title"])
+    assert recipe["title"] == "Grandma's Pancakes"
+    assert len(recipe["ingredients"]) == 5
+    assert len(recipe["steps"]) == 3
+
+
+class FakeResponse:
+    def __init__(self, text, status=200, url="https://www.instagram.com/"):
+        self.text = text
+        self.status_code = status
+        self.url = url
+
+    def json(self):
+        import json
+
+        return json.loads(self.text)
+
+
+class FakeClient:
+    def __init__(self, pages):
+        self.pages = pages
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def get(self, url, headers=None):
+        self.last_headers = headers or {}
+        for key, text in self.pages.items():
+            if key in url:
+                return FakeResponse(text, url=url)
+        return FakeResponse("", 404, url)
+
+
+def test_instagram_caption(monkeypatch, fixture_text):
+    monkeypatch.setattr(social, "_ytdlp_info", lambda url, platform: None)
+    monkeypatch.setattr(social, "_client", lambda: FakeClient({"/embed/captioned/": fixture_text("instagram_embed.html")}))
+    post = social.fetch_post("https://www.instagram.com/reel/ABC123xyz/?igsh=abc", "instagram")
+    assert post.author == "saffron.kitchen"
+    assert post.image_url.startswith("https://scontent.cdninstagram.com/")
+    assert "&amp;" not in post.image_url
+    recipe = parse_text(post.caption)
+    assert recipe["title"] == "Joojeh Kabab"
+    assert len(recipe["ingredients"]) == 5
+    assert len(recipe["steps"]) == 3
+
+
+def test_tiktok_oembed(monkeypatch):
+    monkeypatch.setattr(social, "_ytdlp_info", lambda url, platform: None)
+    payload = '{"title": "Easy fried rice 🍳 Ingredients: 2 cups cooked rice, 2 eggs, 2 tbsp soy sauce, 1 cup frozen peas", "author_name": "wokstar", "thumbnail_url": "https://p16.tiktokcdn.com/thumb.jpeg"}'
+    monkeypatch.setattr(social, "_client", lambda: FakeClient({"/oembed": payload}))
+    post = social.fetch_post("https://www.tiktok.com/@wokstar/video/7300000000000000000", "tiktok")
+    assert post.author == "wokstar"
+    recipe = parse_text(post.caption)
+    assert len(recipe["ingredients"]) == 4
+
+
+def test_platform_detection():
+    assert social.platform_of("https://www.instagram.com/p/xyz/") == "instagram"
+    assert social.platform_of("https://vm.tiktok.com/ZMabc/") == "tiktok"
+    assert social.platform_of("https://youtu.be/abc") == "youtube"
+    assert social.platform_of("https://pin.it/abc") == "pinterest"
+    assert social.platform_of("https://www.recipetineats.com/x") is None
+
+
+PERSIAN_CAPTION = (
+    "این کباب دو رنگ رو واسه هر کسی درست کنی دلشو می‌بری😍\n@food_.arezou\n\n"
+    "برای کوبیده مرغ✅👇\nنصف یک سینه مرغ کامل و یک عدد ران کامل\nجعفری یک فنجون خرد شده\n"
+    "برای کوبیده ✅👇\n۳۵۰گرم چرخ کرده\n#آشپزی #کباب"
+)
+VIDEO_LINK = "https://instagram.fbne3-1.fna.fbcdn.net/o1/v/t2/f2/m86/AQM9iWCH.mp4?_nc_cat=102&oh=00_x"
+
+
+def embed_page_with_context_json() -> str:
+    """Instagram's embed page as served in Dec 2026: the post's data is JSON text inside a ServerJS script."""
+    context = {
+        "context": {"type": "GraphVideo", "shortcode": "Ddyg27bohEr", "copyright_blocked": False},
+        "gql_data": {
+            "shortcode_media": {
+                "__typename": "GraphVideo",
+                "shortcode": "Ddyg27bohEr",
+                "is_video": True,
+                "display_url": "https://instagram.fbne3-1.fna.fbcdn.net/v/t51.71878-15/825326474_n.jpg?stp=dst",
+                "video_url": VIDEO_LINK,
+                "owner": {"username": "food_.arezou", "edge_followed_by": {"count": 354528}},
+                "edge_media_to_caption": {"edges": [{"node": {"text": PERSIAN_CAPTION}}]},
+            }
+        },
+    }
+    inner = json.dumps(context, ensure_ascii=False).replace("/", "\\/")
+    server_js = json.dumps({"isSidecar": False, "contextJSON": inner}, ensure_ascii=False)
+    return (
+        '<html><body><div class="Embed">Instagram</div>'
+        f'<script>requireLazy(["ServerJS"],function(ServerJS){{var s=(new ServerJS());s.handle({server_js});}});</script>'
+        "</body></html>"
+    )
+
+
+def test_instagram_embed_json_gives_caption_picture_and_video(monkeypatch):
+    calls = []
+    client = FakeClient({"/embed/captioned/": embed_page_with_context_json()})
+    monkeypatch.setattr(social, "_ytdlp_info", lambda url, platform: calls.append(url))
+    monkeypatch.setattr(social, "_client", lambda: client)
+    post = social.fetch_post("https://www.instagram.com/reel/Ddyg27bohEr/?igsh=abc", "instagram")
+    assert client.last_headers.get("Sec-Fetch-Mode") == "navigate"  # without it Instagram leaves the data out
+    assert post.caption == PERSIAN_CAPTION
+    assert post.author == "food_.arezou"
+    assert post.is_video is True
+    assert post.video_url == VIDEO_LINK
+    assert post.image_url.startswith("https://instagram.fbne3-1.fna.fbcdn.net/v/")
+    assert calls == []  # no sign-in needed, so yt-dlp is not tried
+
+
+def test_open_graph_caption_without_likes_prefix(monkeypatch):
+    page = (
+        '<html><head><meta property="og:description" content="food_.arezou on September 27, 2026: &quot;'
+        'این کباب دو رنگ&#10;برای کوبیده مرغ&quot;." />'
+        '<meta property="og:image" content="https://scontent.cdninstagram.com/x.jpg" /></head></html>'
+    )
+
+    class OGClient(FakeClient):
+        pass
+
+    monkeypatch.setattr(social.httpx, "Client", lambda **kwargs: OGClient({"instagram.com": page}))
+    post = social._open_graph("https://www.instagram.com/p/Ddyg27bohEr/", "instagram")
+    assert post.author == "food_.arezou"
+    assert post.caption == "این کباب دو رنگ\nبرای کوبیده مرغ"
+
+
+class StreamResponse:
+    def __init__(self, data: bytes, status_code: int = 200):
+        self.data = data
+        self.status_code = status_code
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def iter_bytes(self, size):
+        for i in range(0, len(self.data), size):
+            yield self.data[i:i + size]
+
+
+class StreamClient(FakeClient):
+    def __init__(self, data: bytes):
+        super().__init__({})
+        self.data = data
+        self.asked = []
+
+    def stream(self, method, url):
+        self.asked.append(url)
+        return StreamResponse(self.data)
+
+
+def test_video_is_saved_from_its_link_without_ytdlp(monkeypatch):
+    from app import db, videos
+
+    data = b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 5000
+    client = StreamClient(data)
+    monkeypatch.setattr(videos.httpx, "Client", lambda **kwargs: client)
+    monkeypatch.setattr(videos, "download_with_ytdlp", lambda *a: (_ for _ in ()).throw(AssertionError("yt-dlp used")))
+    name = videos.fetch("https://www.instagram.com/p/Ddyg27bohEr/", "instagram", VIDEO_LINK)
+    assert name and name.endswith(".mp4")
+    assert (db.VIDEO_DIR / name).read_bytes() == data
+    assert client.asked == [VIDEO_LINK]
+    videos.delete(name)
+    assert not (db.VIDEO_DIR / name).exists()
+
+
+def test_speech_is_written_down_from_the_saved_video(monkeypatch, tmp_path):
+    media = tmp_path / "media.mp4"
+    media.write_bytes(b"\x00\x00\x00\x18ftypmp42")
+
+    class Segment:
+        def __init__(self, text):
+            self.text = text
+
+    class Info:
+        language = "fa"
+
+    class Model:
+        def transcribe(self, path, **kwargs):
+            assert path == str(media)
+            return iter([Segment(" حرارت از اول بالا "), Segment("بعد کره و زعفران")]), Info()
+
+    monkeypatch.setattr(social, "_get_whisper", lambda: Model())
+    assert social.transcribe(media) == "حرارت از اول بالا بعد کره و زعفران"
+
+
+def test_language_rule():
+    from app.ai import language_rule
+
+    assert "Persian (Farsi)" in language_rule(PERSIAN_CAPTION)
+    assert "Arabic" in language_rule("كباب الدجاج مع الأرز والزعفران")
+    assert language_rule("Mix the flour and sugar") == "Write everything in the language of the text."
+
+
+def test_caption_parts_are_found():
+    from app.parts import SPOKEN_HEADING, has_several_parts, split_parts
+
+    caption = PERSIAN_CAPTION + "\n❌نکات مهم❌\nبعد از پنج دقیقه زیر و رو کنید"
+    found = split_parts(caption + f"\n\n{SPOKEN_HEADING}\nاول حرارت بالا")
+    assert [(p.name, p.kind) for p in found] == [
+        ("کوبیده مرغ", "part"), ("کوبیده", "part"), ("نکات مهم", "tips"), ("the video", "method"),
+    ]
+    assert found[1].text == "۳۵۰گرم چرخ کرده"  # hashtags and @mentions are left out
+    assert has_several_parts(found)
+
+    english = "Chicken bowl!\nFor the chicken:\n500g chicken thigh\nFor the sauce 👇\n3 tbsp mayo\nMethod\nCook 6 min per side."
+    assert [(p.name, p.kind) for p in split_parts(english)] == [("chicken", "part"), ("sauce", "part"), ("Method", "method")]
+    single = "Pancakes\nIngredients:\n1 cup flour\n1 egg\nMethod:\nMix and fry."
+    assert not has_several_parts(split_parts(single))

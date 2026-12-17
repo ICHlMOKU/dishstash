@@ -1,0 +1,20 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>dishstash</Name>
+  <Repository>ghcr.io/ichlmoku/dishstash:latest</Repository>
+  <Registry>https://github.com/ICHlMOKU/dishstash</Registry>
+  <Network>bridge</Network>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Overview>Dishstash: save recipes from Instagram, TikTok, YouTube, Pinterest and any website, scan cookbook pages, plan meals and share grocery lists. The back end for the Dishstash phone app.</Overview>
+  <Category>Tools: Productivity:</Category>
+  <WebUI>http://[IP]:[PORT:8484]/</WebUI>
+  <Config Name="Port" Target="8484" Default="8484" Mode="tcp" Description="The app connects here." Type="Port" Display="always" Required="true" Mask="false">8484</Config>
+  <Config Name="Data" Target="/data" Default="/mnt/user/appdata/dishstash" Mode="rw" Description="Recipes, photos and settings." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/dishstash</Config>
+  <Config Name="Videos" Target="/videos" Default="/mnt/user/recipes/videos" Mode="rw" Description="Where the saved posts' videos are kept, so they play in the app. You choose the share: one on the array keeps your cache free, one on a cache pool is faster. Videos add up over time." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/recipes/videos</Config>
+  <Config Name="Ollama address" Target="OLLAMA_URL" Default="" Description="Optional. Your Ollama, e.g. http://192.168.1.20:11434. Can also be set in the app." Type="Variable" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="Ollama model" Target="OLLAMA_MODEL" Default="" Description="Optional. For example gemma3:4b. Can also be set in the app." Type="Variable" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="PUID" Target="PUID" Default="99" Type="Variable" Display="advanced" Required="false" Mask="false">99</Config>
+  <Config Name="PGID" Target="PGID" Default="100" Type="Variable" Display="advanced" Required="false" Mask="false">100</Config>
+  <Config Name="Update yt-dlp on start" Target="UPDATE_YTDLP" Default="true" Description="Keeps Instagram and TikTok imports working." Type="Variable" Display="advanced" Required="false" Mask="false">true</Config>
+</Container>

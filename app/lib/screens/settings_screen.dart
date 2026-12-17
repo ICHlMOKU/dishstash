@@ -1,0 +1,140 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../state/app_state.dart';
+import '../theme.dart';
+import '../widgets/common.dart';
+import 'people_screen.dart';
+import 'smart_import_screen.dart';
+
+/// Your account, the server, and (for the admin) smart import and people.
+class SettingsScreen extends StatelessWidget {
+  const SettingsScreen({super.key});
+
+  Future<void> _rename(BuildContext context) async {
+    final state = AppScope.read(context);
+    final name = await askText(context, title: 'Your name', action: 'Save', initial: state.user?.displayName ?? '');
+    if (name == null) return;
+    try {
+      await state.api.put('/api/me', {'display_name': name});
+      await state.refreshStatus();
+    } catch (e) {
+      if (context.mounted) showError(context, e);
+    }
+  }
+
+  Future<void> _password(BuildContext context) async {
+    final state = AppScope.read(context);
+    final current = await askText(context, title: 'Current password', action: 'Next', keyboard: TextInputType.visiblePassword);
+    if (current == null || !context.mounted) return;
+    final next = await askText(context, title: 'New password', action: 'Change', hint: 'At least 6 characters', keyboard: TextInputType.visiblePassword);
+    if (next == null) return;
+    try {
+      await state.api.put('/api/me/password', {'current_password': current, 'new_password': next});
+      if (context.mounted) showMessage(context, 'Password changed. Other phones signed in to your account are signed out.');
+    } catch (e) {
+      if (context.mounted) showError(context, e);
+    }
+  }
+
+  Future<void> _signOut(BuildContext context) async {
+    final state = AppScope.read(context);
+    final sure = await confirm(context, title: 'Sign out?', message: 'Your recipes stay on your server.', action: 'Sign out');
+    if (!sure || !context.mounted) return;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    await state.signOut();
+  }
+
+  Future<void> _changeServer(BuildContext context) async {
+    final state = AppScope.read(context);
+    final sure = await confirm(
+      context,
+      title: 'Connect to a different server?',
+      message: 'You will be signed out of ${state.server}.',
+      action: 'Change server',
+    );
+    if (!sure || !context.mounted) return;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    await state.changeServer();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final user = state.user;
+    final theme = Theme.of(context);
+    return Scaffold(
+      appBar: AppBar(title: Text('Settings', style: theme.textTheme.titleLarge)),
+      body: ListView(
+        padding: const EdgeInsets.only(bottom: 32),
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+            child: Row(
+              children: [
+                Avatar(user?.displayName ?? '', size: 56),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(user?.displayName ?? '', style: theme.textTheme.titleLarge),
+                      Text('@${user?.username ?? ''}${user?.isAdmin == true ? '  ·  admin' : ''}', style: theme.textTheme.bodySmall),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const _Heading('Account'),
+          ListTile(leading: const Icon(Icons.badge_outlined), title: const Text('Change your name'), onTap: () => _rename(context)),
+          ListTile(leading: const Icon(Icons.password), title: const Text('Change password'), onTap: () => _password(context)),
+          ListTile(leading: const Icon(Icons.logout), title: const Text('Sign out'), onTap: () => _signOut(context)),
+          const _Heading('Server'),
+          ListTile(
+            leading: const Icon(Icons.dns_outlined),
+            title: const Text('Connected to'),
+            subtitle: Text(state.server ?? ''),
+          ),
+          ListTile(leading: const Icon(Icons.swap_horiz), title: const Text('Use a different server'), onTap: () => _changeServer(context)),
+          if (user?.isAdmin == true) ...[
+            const _Heading('Admin'),
+            ListTile(
+              leading: const Icon(Icons.auto_awesome_outlined),
+              title: const Text('Smart import'),
+              subtitle: Text(state.aiEnabled ? 'On, using your Ollama' : 'Off. Turn on to read messy captions and spoken videos.'),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SmartImportScreen())),
+            ),
+            ListTile(
+              leading: const Icon(Icons.group_outlined),
+              title: const Text('People on this server'),
+              subtitle: const Text('Add accounts, reset passwords'),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PeopleScreen())),
+            ),
+          ],
+          const _Heading('About'),
+          ListTile(
+            leading: const Icon(Icons.info_outline),
+            title: const Text('Dishstash 1.0'),
+            subtitle: const Text('Title font: Young Serif, SIL Open Font License'),
+            onTap: () => showLicensePage(context: context, applicationName: 'Dishstash'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Heading extends StatelessWidget {
+  const _Heading(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 4),
+      child: Text(text, style: Theme.of(context).textTheme.titleMedium?.copyWith(color: Palette.saffron)),
+    );
+  }
+}
+

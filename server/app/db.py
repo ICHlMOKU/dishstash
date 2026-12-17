@@ -1,0 +1,218 @@
+"""SQLite storage. Everything lives in one file under the data folder."""
+
+from __future__ import annotations
+
+import os
+import sqlite3
+import threading
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+
+DATA_DIR = Path(os.environ.get("DISHSTASH_DATA", "/data"))
+IMAGE_DIR = DATA_DIR / "images"
+# Videos are big, so on Unraid they get their own folder on the array (the /videos path in the template);
+# without it they stay next to the photos.
+VIDEO_DIR = Path(os.environ.get("DISHSTASH_VIDEOS") or DATA_DIR / "videos")
+DB_PATH = DATA_DIR / "dishstash.db"
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY,
+    username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    display_name TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    is_admin INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+    token TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    last_seen TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS recipes (
+    id INTEGER PRIMARY KEY,
+    owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    image TEXT,
+    video TEXT,
+    source_url TEXT NOT NULL DEFAULT '',
+    source_kind TEXT NOT NULL DEFAULT 'manual',
+    author TEXT NOT NULL DEFAULT '',
+    servings INTEGER,
+    yields_text TEXT NOT NULL DEFAULT '',
+    prep_minutes INTEGER,
+    cook_minutes INTEGER,
+    total_minutes INTEGER,
+    ingredients TEXT NOT NULL DEFAULT '[]',
+    steps TEXT NOT NULL DEFAULT '[]',
+    nutrition TEXT NOT NULL DEFAULT '{}',
+    notes TEXT NOT NULL DEFAULT '',
+    share_token TEXT UNIQUE,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS recipes_owner ON recipes(owner_id);
+CREATE TABLE IF NOT EXISTS folders (
+    id INTEGER PRIMARY KEY,
+    owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS folder_members (
+    folder_id INTEGER NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    joined_at TEXT NOT NULL,
+    PRIMARY KEY (folder_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS folder_recipes (
+    folder_id INTEGER NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
+    recipe_id INTEGER NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+    added_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    added_at TEXT NOT NULL,
+    PRIMARY KEY (folder_id, recipe_id)
+);
+CREATE TABLE IF NOT EXISTS grocery_lists (
+    id INTEGER PRIMARY KEY,
+    owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS grocery_members (
+    list_id INTEGER NOT NULL REFERENCES grocery_lists(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    joined_at TEXT NOT NULL,
+    PRIMARY KEY (list_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS grocery_items (
+    id INTEGER PRIMARY KEY,
+    list_id INTEGER NOT NULL REFERENCES grocery_lists(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    amount TEXT NOT NULL DEFAULT '',
+    category TEXT NOT NULL DEFAULT 'Other',
+    checked INTEGER NOT NULL DEFAULT 0,
+    recipe_id INTEGER REFERENCES recipes(id) ON DELETE SET NULL,
+    recipe_title TEXT NOT NULL DEFAULT '',
+    added_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS grocery_items_list ON grocery_items(list_id);
+CREATE TABLE IF NOT EXISTS meal_plan (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    day TEXT NOT NULL,
+    slot TEXT NOT NULL,
+    recipe_id INTEGER REFERENCES recipes(id) ON DELETE CASCADE,
+    note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS meal_plan_user_day ON meal_plan(user_id, day);
+CREATE TABLE IF NOT EXISTS jobs (
+    id TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    input TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL,
+    message TEXT NOT NULL DEFAULT '',
+    recipe_id INTEGER REFERENCES recipes(id) ON DELETE SET NULL,
+    folder_id INTEGER REFERENCES folders(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS invites (
+    code TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    target_id INTEGER NOT NULL,
+    created_by INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+"""
+
+_local = threading.local()
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _connect() -> sqlite3.Connection:
+    conn = sqlite3.connect(DB_PATH, timeout=30, isolation_level=None, check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA journal_mode = WAL")
+    conn.execute("PRAGMA busy_timeout = 30000")
+    return conn
+
+
+def conn() -> sqlite3.Connection:
+    c = getattr(_local, "conn", None)
+    if c is None:
+        c = _connect()
+        _local.conn = c
+    return c
+
+
+@contextmanager
+def transaction():
+    c = conn()
+    c.execute("BEGIN IMMEDIATE")
+    try:
+        yield c
+        c.execute("COMMIT")
+    except BaseException:
+        c.execute("ROLLBACK")
+        raise
+
+
+def _adopt_old_database() -> None:
+    """The app was called Ashpaz before; its database keeps working under the new name."""
+    old = DATA_DIR / "ashpaz.db"
+    if old.exists() and not DB_PATH.exists():
+        for suffix in ("", "-wal", "-shm"):
+            source = DATA_DIR / f"ashpaz.db{suffix}"
+            if source.exists():
+                source.rename(DATA_DIR / f"{DB_PATH.name}{suffix}")
+
+
+def init() -> None:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    _adopt_old_database()
+    IMAGE_DIR.mkdir(parents=True, exist_ok=True)
+    VIDEO_DIR.mkdir(parents=True, exist_ok=True)
+    c = conn()
+    c.executescript(SCHEMA)
+    # databases made before videos were kept get the column added
+    if "video" not in [row[1] for row in c.execute("PRAGMA table_info(recipes)")]:
+        c.execute("ALTER TABLE recipes ADD COLUMN video TEXT")
+    c.execute(
+        "UPDATE jobs SET status='failed', message='The server restarted while this was importing. Try again.', updated_at=? "
+        "WHERE status IN ('queued','working')",
+        (now(),),
+    )
+
+
+def reset_connection() -> None:
+    c = getattr(_local, "conn", None)
+    if c is not None:
+        c.close()
+        _local.conn = None
+
+
+def one(sql: str, params: tuple | list = ()) -> sqlite3.Row | None:
+    return conn().execute(sql, params).fetchone()
+
+
+def all_rows(sql: str, params: tuple | list = ()) -> list[sqlite3.Row]:
+    return conn().execute(sql, params).fetchall()
+
+
+def execute(sql: str, params: tuple | list = ()) -> sqlite3.Cursor:
+    return conn().execute(sql, params)

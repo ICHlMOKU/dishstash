@@ -1,0 +1,428 @@
+"""Ingredient helpers: read quantities, scale them, and sort items into shop aisles."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from fractions import Fraction
+
+UNICODE_FRACTIONS = {
+    "½": Fraction(1, 2),
+    "⅓": Fraction(1, 3),
+    "⅔": Fraction(2, 3),
+    "¼": Fraction(1, 4),
+    "¾": Fraction(3, 4),
+    "⅕": Fraction(1, 5),
+    "⅖": Fraction(2, 5),
+    "⅗": Fraction(3, 5),
+    "⅘": Fraction(4, 5),
+    "⅙": Fraction(1, 6),
+    "⅚": Fraction(5, 6),
+    "⅛": Fraction(1, 8),
+    "⅜": Fraction(3, 8),
+    "⅝": Fraction(5, 8),
+    "⅞": Fraction(7, 8),
+}
+
+# canonical unit -> spellings that mean it
+UNIT_SPELLINGS = {
+    "tsp": ["teaspoons", "teaspoon", "tsps", "tsp", "t"],
+    "tbsp": ["tablespoons", "tablespoon", "tbsps", "tbsp", "tbs", "tbl", "T"],
+    "cup": ["cups", "cup", "c"],
+    "g": ["grams", "gram", "gr", "g"],
+    "kg": ["kilograms", "kilogram", "kilos", "kilo", "kgs", "kg"],
+    "mg": ["milligrams", "milligram", "mg"],
+    "ml": ["millilitres", "milliliters", "millilitre", "milliliter", "mls", "ml"],
+    "l": ["litres", "liters", "litre", "liter", "l"],
+    "oz": ["ounces", "ounce", "oz"],
+    "fl oz": ["fluid ounces", "fluid ounce", "fl. oz", "fl oz"],
+    "lb": ["pounds", "pound", "lbs", "lb"],
+    "pinch": ["pinches", "pinch"],
+    "dash": ["dashes", "dash"],
+    "clove": ["cloves", "clove"],
+    "can": ["cans", "can", "tins", "tin"],
+    "jar": ["jars", "jar"],
+    "packet": ["packets", "packet", "packs", "pack", "pkg", "packages", "package"],
+    "slice": ["slices", "slice"],
+    "bunch": ["bunches", "bunch"],
+    "handful": ["handfuls", "handful"],
+    "stick": ["sticks", "stick"],
+    "sprig": ["sprigs", "sprig"],
+    "head": ["heads", "head"],
+    "piece": ["pieces", "piece", "pcs", "pc"],
+    "drop": ["drops", "drop"],
+    "sheet": ["sheets", "sheet"],
+    "stalk": ["stalks", "stalk"],
+    "fillet": ["fillets", "fillet"],
+    "bag": ["bags", "bag"],
+    "bottle": ["bottles", "bottle"],
+    "scoop": ["scoops", "scoop"],
+    "knob": ["knobs", "knob"],
+    "cm": ["cm"],
+}
+
+PLURAL_UNITS = {
+    "cup": "cups",
+    "pinch": "pinches",
+    "dash": "dashes",
+    "clove": "cloves",
+    "can": "cans",
+    "jar": "jars",
+    "packet": "packets",
+    "slice": "slices",
+    "bunch": "bunches",
+    "handful": "handfuls",
+    "stick": "sticks",
+    "sprig": "sprigs",
+    "head": "heads",
+    "piece": "pieces",
+    "drop": "drops",
+    "sheet": "sheets",
+    "stalk": "stalks",
+    "fillet": "fillets",
+    "bag": "bags",
+    "bottle": "bottles",
+    "scoop": "scoops",
+    "knob": "knobs",
+}
+
+METRIC_UNITS = {"g", "kg", "mg", "ml", "l", "cm"}
+
+_UNIT_LOOKUP: list[tuple[str, str]] = []
+for canonical, spellings in UNIT_SPELLINGS.items():
+    for spelling in spellings:
+        _UNIT_LOOKUP.append((spelling, canonical))
+# longest spellings first so "tablespoons" wins over "t"
+_UNIT_LOOKUP.sort(key=lambda pair: len(pair[0]), reverse=True)
+
+_NUMBER = r"(?:\d+\s+\d+/\d+|\d+/\d+|\d+(?:[.,]\d+)?\s*[½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞]|\d+(?:[.,]\d+)?|[½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞])"
+_QTY_RE = re.compile(
+    rf"^\s*(?P<low>{_NUMBER})(?:\s*(?:-|–|—|to|or)\s*(?P<high>{_NUMBER}))?",
+    re.IGNORECASE,
+)
+
+
+def parse_number(raw: str) -> Fraction | None:
+    """Turn '1 1/2', '1½', '0.5', '½' or '2,5' into a Fraction."""
+    raw = raw.strip()
+    if not raw:
+        return None
+    total = Fraction(0)
+    found = False
+    for ch, value in UNICODE_FRACTIONS.items():
+        if ch in raw:
+            total += value
+            raw = raw.replace(ch, " ")
+            found = True
+    for part in raw.split():
+        part = part.replace(",", ".")
+        try:
+            if "/" in part:
+                num, den = part.split("/", 1)
+                if int(den) == 0:
+                    return None
+                total += Fraction(int(num), int(den))
+            else:
+                total += Fraction(part)
+            found = True
+        except (ValueError, ZeroDivisionError):
+            return None
+    return total if found else None
+
+
+@dataclass
+class ParsedIngredient:
+    low: Fraction | None
+    high: Fraction | None
+    unit: str | None
+    unit_text: str
+    name: str
+    original: str
+
+
+def _match_unit(rest: str) -> tuple[str | None, str, str]:
+    """Return (canonical unit, unit text as written, remaining text)."""
+    stripped = rest.lstrip()
+    for spelling, canonical in _UNIT_LOOKUP:
+        if len(spelling) <= 1 and canonical in ("tsp", "tbsp", "cup", "l"):
+            # single-letter units only count when followed by a space or dot
+            pattern = rf"^{re.escape(spelling)}(?:\.|\s)"
+            flags = 0 if spelling in ("T", "t") else re.IGNORECASE
+        else:
+            pattern = rf"^{re.escape(spelling)}\.?(?=\s|$|\)|,)"
+            flags = re.IGNORECASE
+        m = re.match(pattern, stripped, flags)
+        if m:
+            unit_text = m.group(0).strip()
+            return canonical, unit_text, stripped[m.end():].strip()
+    return None, "", stripped
+
+
+def parse_ingredient(text: str) -> ParsedIngredient:
+    original = text.strip()
+    m = _QTY_RE.match(original)
+    if not m:
+        return ParsedIngredient(None, None, None, "", original, original)
+    low = parse_number(m.group("low"))
+    high = parse_number(m.group("high")) if m.group("high") else None
+    rest = original[m.end():]
+    # quantities glued to units like "200g" or "2tbsp"
+    unit, unit_text, remaining = _match_unit(rest)
+    if unit is None:
+        remaining = rest.strip()
+    remaining = re.sub(r"^of\s+", "", remaining, flags=re.IGNORECASE)
+    return ParsedIngredient(low, high, unit, unit_text, remaining, original)
+
+
+def format_number(value: Fraction, unit: str | None) -> str:
+    if value <= 0:
+        return "0"
+    if unit in METRIC_UNITS:
+        if unit in ("g", "ml", "mg"):
+            if value >= 10:
+                return str(int(round(float(value))))
+            return _trim(float(value), 1)
+        return _trim(float(value), 2)
+    whole = int(value)
+    remainder = value - whole
+    nice = [Fraction(0), Fraction(1, 8), Fraction(1, 4), Fraction(1, 3), Fraction(3, 8),
+            Fraction(1, 2), Fraction(5, 8), Fraction(2, 3), Fraction(3, 4), Fraction(7, 8), Fraction(1)]
+    closest = min(nice, key=lambda f: abs(f - remainder))
+    if abs(closest - remainder) > Fraction(1, 16) and whole < 10:
+        return _trim(float(value), 2)
+    if closest == 1:
+        whole += 1
+        closest = Fraction(0)
+    if whole >= 10 and closest not in (Fraction(0), Fraction(1, 2)):
+        return str(int(round(float(value))))
+    glyphs = {
+        Fraction(1, 8): "⅛", Fraction(1, 4): "¼", Fraction(1, 3): "⅓", Fraction(3, 8): "⅜",
+        Fraction(1, 2): "½", Fraction(5, 8): "⅝", Fraction(2, 3): "⅔", Fraction(3, 4): "¾",
+        Fraction(7, 8): "⅞",
+    }
+    if closest == 0:
+        return str(whole)
+    if whole == 0:
+        return glyphs[closest]
+    return f"{whole}{glyphs[closest]}"
+
+
+def _trim(value: float, places: int) -> str:
+    text = f"{value:.{places}f}".rstrip("0").rstrip(".")
+    return text or "0"
+
+
+def scale_text(text: str, factor: float | Fraction) -> str:
+    """Scale the leading amount of an ingredient line, leaving everything else untouched."""
+    factor = Fraction(factor).limit_denominator(100)
+    if factor == 1:
+        return text
+    parsed = parse_ingredient(text)
+    if parsed.low is None:
+        return text
+    m = _QTY_RE.match(text)
+    assert m is not None
+    low = format_number(parsed.low * factor, parsed.unit)
+    amount = low
+    if parsed.high is not None:
+        amount = f"{low}–{format_number(parsed.high * factor, parsed.unit)}"
+    rest = text[m.end():]
+    if parsed.unit and parsed.unit in PLURAL_UNITS and parsed.unit_text:
+        new_qty = (parsed.high or parsed.low) * factor
+        singular_text = parsed.unit_text.lower().rstrip(".")
+        if new_qty > 1 and singular_text == parsed.unit:
+            rest = rest.replace(parsed.unit_text, PLURAL_UNITS[parsed.unit], 1)
+        elif new_qty <= 1 and singular_text == PLURAL_UNITS[parsed.unit]:
+            rest = rest.replace(parsed.unit_text, parsed.unit, 1)
+    leading_space = text[: len(text) - len(text.lstrip())]
+    return f"{leading_space}{amount}{rest}"
+
+
+_PREP_WORDS = re.compile(
+    r"\b(finely|roughly|thinly|freshly|coarsely|chopped|diced|minced|sliced|grated|crushed|"
+    r"peeled|softened|melted|beaten|divided|optional|to taste|at room temperature|room temperature|"
+    r"cut into[^,]*|plus more[^,]*|or more[^,]*|for serving|for garnish|to serve|packed|sifted|"
+    r"drained|rinsed|halved|quartered|trimmed|deseeded|seeded|cubed|shredded|julienned|large|small|medium)\b",
+    re.IGNORECASE,
+)
+
+
+def grocery_name(name: str) -> str:
+    """Shorten an ingredient description to what you would look for in a shop."""
+    cleaned = re.sub(r"\([^)]*\)", " ", name)
+    cleaned = cleaned.split(",")[0]
+    cleaned = re.split(r"\s+(?:for|to)\s+(?:the|serve|serving|garnish|taste)\b", cleaned, flags=re.IGNORECASE)[0]
+    cleaned = _PREP_WORDS.sub(" ", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" -–•*,.;:")
+    return cleaned or name.strip()
+
+
+@dataclass
+class GroceryLine:
+    name: str
+    amount: str
+    unit: str | None
+    quantity: Fraction | None
+
+
+def to_grocery(text: str, factor: float | Fraction = 1) -> GroceryLine:
+    parsed = parse_ingredient(text)
+    factor = Fraction(factor).limit_denominator(100)
+    name = grocery_name(parsed.name) if parsed.name else grocery_name(text)
+    if parsed.low is None:
+        return GroceryLine(name=name, amount="", unit=None, quantity=None)
+    qty = (parsed.high or parsed.low) * factor
+    amount = format_number(qty, parsed.unit)
+    if parsed.unit:
+        unit_label = parsed.unit
+        if qty > 1 and parsed.unit in PLURAL_UNITS:
+            unit_label = PLURAL_UNITS[parsed.unit]
+        amount = f"{amount} {unit_label}"
+    return GroceryLine(name=name, amount=amount, unit=parsed.unit, quantity=qty)
+
+
+def merge_amounts(existing_amount: str, new: GroceryLine) -> str | None:
+    """Add a new amount onto an existing grocery amount when the units match."""
+    if new.quantity is None:
+        return existing_amount if existing_amount else None
+    if not existing_amount:
+        return None
+    current = parse_ingredient(existing_amount + " x")
+    if current.low is None or current.unit != new.unit:
+        return None
+    total = current.low + new.quantity
+    amount = format_number(total, new.unit)
+    if new.unit:
+        label = PLURAL_UNITS.get(new.unit, new.unit) if total > 1 else new.unit
+        amount = f"{amount} {label}"
+    return amount
+
+
+CATEGORIES = [
+    "Fruit & veg",
+    "Meat & seafood",
+    "Dairy & eggs",
+    "Bakery",
+    "Pantry",
+    "Herbs & spices",
+    "Frozen",
+    "Drinks",
+    "Household",
+    "Other",
+]
+
+_CATEGORY_WORDS: list[tuple[str, list[str]]] = [
+    ("Frozen", ["frozen", "ice cream", "ice"]),
+    ("Herbs & spices", [
+        "salt", "pepper", "peppercorn", "cumin", "paprika", "turmeric", "cinnamon", "nutmeg", "clove",
+        "cardamom", "saffron", "oregano", "thyme", "rosemary", "basil", "parsley", "coriander", "cilantro",
+        "dill", "mint", "sage", "bay leaf", "bay leaves", "chilli flakes", "chili flakes", "chili powder",
+        "chilli powder", "cayenne", "curry powder", "garam masala", "sumac", "za'atar", "zaatar", "allspice",
+        "fennel seed", "mustard seed", "star anise", "vanilla", "seasoning", "spice", "chives", "tarragon",
+        "fenugreek", "baharat", "advieh", "dried lime", "five spice",
+    ]),
+    ("Meat & seafood", [
+        "chicken", "beef", "lamb", "pork", "mince", "steak", "bacon", "ham", "sausage", "turkey", "duck",
+        "veal", "salmon", "tuna", "prawn", "shrimp", "fish", "cod", "barramundi", "snapper", "squid",
+        "calamari", "mussel", "scallop", "crab", "lobster", "anchov", "chorizo", "prosciutto", "salami",
+        "pancetta", "brisket", "rib", "thigh", "breast", "drumstick", "fillet", "goat", "kebab",
+    ]),
+    ("Dairy & eggs", [
+        "milk", "cream", "butter", "cheese", "yoghurt", "yogurt", "egg", "parmesan", "mozzarella",
+        "cheddar", "feta", "ricotta", "mascarpone", "halloumi", "ghee", "sour cream", "creme fraiche",
+        "crème fraîche", "buttermilk", "labneh", "kashk", "custard",
+    ]),
+    ("Bakery", [
+        "bread", "baguette", "bun", "roll", "tortilla", "wrap", "pita", "pitta", "naan", "lavash",
+        "brioche", "croissant", "bagel", "sourdough", "flatbread", "muffin",
+    ]),
+    ("Drinks", ["wine", "beer", "juice", "soda", "coffee", "tea", "sparkling water", "tonic", "rum", "vodka", "whisky", "gin"]),
+    ("Household", ["foil", "baking paper", "parchment", "paper towel", "cling wrap", "zip bag", "skewer"]),
+    ("Fruit & veg", [
+        "onion", "garlic", "tomato", "potato", "carrot", "celery", "capsicum", "bell pepper", "chilli",
+        "chili", "jalapeño", "jalapeno", "lettuce", "spinach", "kale", "cabbage", "broccoli", "cauliflower",
+        "zucchini", "courgette", "eggplant", "aubergine", "cucumber", "mushroom", "pumpkin", "squash",
+        "sweet potato", "corn", "pea", "bean sprout", "green bean", "asparagus", "leek", "shallot",
+        "spring onion", "scallion", "ginger", "lemon", "lime", "orange", "apple", "banana", "berry",
+        "berries", "strawberr", "blueberr", "raspberr", "grape", "mango", "pineapple", "avocado", "peach",
+        "pear", "plum", "cherry", "cherries", "pomegranate", "watermelon", "melon", "kiwi", "date",
+        "fig", "rocket", "arugula", "beetroot", "radish", "turnip", "fennel", "herbs", "salad", "lemongrass",
+        "bok choy", "pak choy", "okra", "artichoke", "sprout", "quince",
+    ]),
+    ("Pantry", [
+        "flour", "sugar", "rice", "pasta", "spaghetti", "noodle", "oil", "vinegar", "sauce", "stock",
+        "broth", "honey", "syrup", "oat", "cereal", "baking powder", "baking soda", "bicarb", "yeast",
+        "cocoa", "chocolate", "nut", "almond", "walnut", "pistachio", "cashew", "peanut", "seed", "lentil",
+        "chickpea", "bean", "quinoa", "couscous", "bulgur", "barley", "breadcrumb", "panko", "cornflour",
+        "cornstarch", "tomato paste", "passata", "coconut", "jam", "mustard", "mayo", "mayonnaise", "ketchup",
+        "tahini", "paste", "can", "tin", "raisin", "sultana", "cranberr", "gelatin", "cracker", "chip",
+        "tortilla chip", "water", "molasses", "pomegranate molasses", "rose water", "soy",
+    ]),
+]
+
+
+def categorize(name: str) -> str:
+    lowered = name.lower()
+    # specific items first, in order, so "garlic powder" wins over "garlic"
+    specific = [
+        ("tomato paste", "Pantry"),
+        ("coconut milk", "Pantry"),
+        ("coconut cream", "Pantry"),
+        ("soy sauce", "Pantry"),
+        ("fish sauce", "Pantry"),
+        ("peanut", "Pantry"),
+        ("almond milk", "Dairy & eggs"),
+        ("oat milk", "Dairy & eggs"),
+        ("sweet potato", "Fruit & veg"),
+        ("green beans", "Fruit & veg"),
+        ("black pepper", "Herbs & spices"),
+        ("white pepper", "Herbs & spices"),
+        ("bell pepper", "Fruit & veg"),
+        ("red pepper", "Fruit & veg"),
+        ("green pepper", "Fruit & veg"),
+        ("yellow pepper", "Fruit & veg"),
+        ("chicken stock", "Pantry"),
+        ("beef stock", "Pantry"),
+        ("vegetable stock", "Pantry"),
+        ("chicken broth", "Pantry"),
+        ("beef broth", "Pantry"),
+        ("garlic powder", "Herbs & spices"),
+        ("garlic", "Fruit & veg"),
+        ("onion powder", "Herbs & spices"),
+        ("ginger powder", "Herbs & spices"),
+        ("ground ginger", "Herbs & spices"),
+        ("lemon juice", "Fruit & veg"),
+        ("lime juice", "Fruit & veg"),
+        ("frozen", "Frozen"),
+        ("puff pastry", "Frozen"),
+        ("ice cream", "Frozen"),
+        ("cream cheese", "Dairy & eggs"),
+        ("pomegranate molasses", "Pantry"),
+        ("rose water", "Pantry"),
+        ("olive oil", "Pantry"),
+        ("vinegar", "Pantry"),
+        ("bay leaves", "Herbs & spices"),
+        ("bay leaf", "Herbs & spices"),
+        ("chilli flakes", "Herbs & spices"),
+        ("chili flakes", "Herbs & spices"),
+        ("kidney beans", "Pantry"),
+        ("black beans", "Pantry"),
+        ("baked beans", "Pantry"),
+        ("cannellini", "Pantry"),
+        ("eggplant", "Fruit & veg"),
+        ("butternut", "Fruit & veg"),
+        ("cornflour", "Pantry"),
+        ("cornstarch", "Pantry"),
+        ("corn flour", "Pantry"),
+        ("rolled oats", "Pantry"),
+        ("breadcrumbs", "Pantry"),
+        ("bread crumbs", "Pantry"),
+    ]
+    for phrase, category in specific:
+        if phrase in lowered:
+            return category
+    for category, words in _CATEGORY_WORDS:
+        for word in words:
+            if re.search(rf"\b{re.escape(word)}", lowered):
+                return category
+    return "Other"

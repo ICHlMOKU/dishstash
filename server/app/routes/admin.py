@@ -1,0 +1,186 @@
+"""Admin-only: people on this server and app settings."""
+
+from __future__ import annotations
+
+import time
+
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi.concurrency import run_in_threadpool
+from pydantic import BaseModel
+
+from .. import ai, auth, db, settings
+
+router = APIRouter(prefix="/api")
+
+
+class NewUser(BaseModel):
+    username: str
+    password: str
+    display_name: str = ""
+
+
+class PasswordReset(BaseModel):
+    password: str
+
+
+class SettingsBody(BaseModel):
+    ollama_url: str | None = None
+    ollama_model: str | None = None
+    transcribe: bool | None = None
+    whisper_model: str | None = None
+
+
+class TestBody(BaseModel):
+    ollama_url: str
+
+
+class PlatformLogin(BaseModel):
+    cookies: str
+
+
+# The cookie that shows a sign-in really happened on each site.
+LOGIN_COOKIES = {
+    "instagram": ("sessionid",),
+    "tiktok": ("sessionid", "sessionid_ss", "sid_tt"),
+}
+LOGIN_DOMAINS = {"instagram": ".instagram.com", "tiktok": ".tiktok.com"}
+
+
+@router.get("/users")
+def users(user=Depends(auth.admin_user)):
+    rows = db.all_rows(
+        "SELECT u.id, u.username, u.display_name, u.is_admin, u.created_at, "
+        "(SELECT COUNT(*) FROM recipes r WHERE r.owner_id = u.id) AS recipe_count FROM users u ORDER BY u.created_at"
+    )
+    return [
+        {
+            "id": r["id"],
+            "username": r["username"],
+            "display_name": r["display_name"],
+            "is_admin": bool(r["is_admin"]),
+            "recipe_count": r["recipe_count"],
+            "is_you": r["id"] == user["id"],
+        }
+        for r in rows
+    ]
+
+
+@router.post("/users")
+def add_user(body: NewUser, user=Depends(auth.admin_user)):
+    user_id = auth.create_user(body.username, body.password, body.display_name)
+    return {"id": user_id}
+
+
+@router.put("/users/{user_id}/password")
+def reset_password(user_id: int, body: PasswordReset, user=Depends(auth.admin_user)):
+    if len(body.password) < 6:
+        raise HTTPException(400, "Passwords need at least 6 characters.")
+    if db.one("SELECT 1 FROM users WHERE id = ?", (user_id,)) is None:
+        raise HTTPException(404, "That person isn't on this server.")
+    db.execute("UPDATE users SET password_hash = ? WHERE id = ?", (auth.hash_password(body.password), user_id))
+    db.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
+    return {"ok": True}
+
+
+@router.delete("/users/{user_id}")
+def delete_user(user_id: int, user=Depends(auth.admin_user)):
+    if user_id == user["id"]:
+        raise HTTPException(400, "You can't delete your own account.")
+    db.execute("DELETE FROM users WHERE id = ?", (user_id,))
+    return {"ok": True}
+
+
+@router.get("/settings")
+def get_settings(user=Depends(auth.admin_user)):
+    return {
+        "ollama_url": settings.get("ollama_url"),
+        "ollama_model": settings.get("ollama_model"),
+        "transcribe": settings.transcribe_enabled(),
+        "whisper_model": settings.get("whisper_model") or "small",
+        "instagram_cookies": settings.cookies_path("instagram").exists(),
+        "instagram_login": settings.cookies_path("instagram").exists(),
+        "tiktok_login": settings.cookies_path("tiktok").exists(),
+    }
+
+
+@router.put("/settings")
+def save_settings(body: SettingsBody, user=Depends(auth.admin_user)):
+    if body.ollama_url is not None:
+        url = body.ollama_url.strip().rstrip("/")
+        if url and not url.startswith(("http://", "https://")):
+            url = "http://" + url
+        settings.put("ollama_url", url)
+    if body.ollama_model is not None:
+        settings.put("ollama_model", body.ollama_model.strip())
+    if body.transcribe is not None:
+        settings.put("transcribe", "true" if body.transcribe else "false")
+    if body.whisper_model is not None and body.whisper_model in ("tiny", "base", "small", "medium"):
+        settings.put("whisper_model", body.whisper_model)
+    return get_settings(user)
+
+
+@router.post("/settings/test-ai")
+async def test_ai(body: TestBody, user=Depends(auth.admin_user)):
+    url = body.ollama_url.strip().rstrip("/")
+    if url and not url.startswith(("http://", "https://")):
+        url = "http://" + url
+    if not url:
+        raise HTTPException(400, "Type your Ollama address first.")
+    try:
+        models = await run_in_threadpool(ai.list_models, url)
+    except Exception as exc:
+        raise HTTPException(400, f"Couldn't reach Ollama at {url}. Check the address and that Ollama is running. ({str(exc)[:120]})") from exc
+    return {"models": models}
+
+
+@router.post("/settings/instagram-cookies")
+async def upload_cookies(file: UploadFile = File(...), user=Depends(auth.admin_user)):
+    data = await file.read()
+    text = data.decode("utf-8", errors="ignore")
+    if "instagram.com" not in text or len(data) > 2 * 1024 * 1024:
+        raise HTTPException(400, "That doesn't look like an Instagram cookies file (cookies.txt format).")
+    settings.cookies_path("instagram").write_text(text, encoding="utf-8")
+    return {"ok": True}
+
+
+@router.delete("/settings/instagram-cookies")
+def delete_cookies(user=Depends(auth.admin_user)):
+    settings.cookies_path("instagram").unlink(missing_ok=True)
+    return {"ok": True}
+
+
+def cookie_file(platform: str, header: str, now: int) -> str:
+    """Turn a browser's 'name=value; name2=value2' cookie string into the cookies.txt file yt-dlp reads."""
+    domain = LOGIN_DOMAINS[platform]
+    expires = now + 365 * 24 * 3600
+    lines = ["# Netscape HTTP Cookie File", "# Saved by Dishstash when you signed in from the app.", ""]
+    seen = set()
+    for part in header.split(";"):
+        name, sep, value = part.strip().partition("=")
+        name = name.strip()
+        if not sep or not name or name in seen or any(c in name + value for c in "\t\r\n"):
+            continue
+        seen.add(name)
+        lines.append("\t".join([domain, "TRUE", "/", "TRUE", str(expires), name, value.strip()]))
+    return "\n".join(lines) + "\n"
+
+
+@router.post("/settings/login/{platform}")
+def save_login(platform: str, body: PlatformLogin, user=Depends(auth.admin_user)):
+    if platform not in settings.LOGIN_PLATFORMS:
+        raise HTTPException(404, "Sign-in is only for Instagram and TikTok.")
+    names = {part.strip().partition("=")[0].strip() for part in body.cookies.split(";")}
+    if not names & set(LOGIN_COOKIES[platform]) or len(body.cookies) > 64 * 1024:
+        raise HTTPException(400, "That sign-in didn't finish. Sign in again and wait for your feed to show.")
+    path = settings.cookies_path(platform)
+    path.write_text(cookie_file(platform, body.cookies, int(time.time())), encoding="utf-8")
+    path.chmod(0o600)  # it is a live sign-in: only the server may read it
+    return get_settings(user)
+
+
+@router.delete("/settings/login/{platform}")
+def delete_login(platform: str, user=Depends(auth.admin_user)):
+    if platform not in settings.LOGIN_PLATFORMS:
+        raise HTTPException(404, "Sign-in is only for Instagram and TikTok.")
+    settings.cookies_path(platform).unlink(missing_ok=True)
+    return get_settings(user)

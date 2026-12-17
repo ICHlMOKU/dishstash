@@ -1,0 +1,576 @@
+import io
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+from PIL import Image, ImageDraw, ImageFont
+
+
+@pytest.fixture(scope="module")
+def clients(app_module):
+    owner = TestClient(app_module.app)
+    guest = TestClient(app_module.app)
+    return owner, guest
+
+
+def wait_for(client, job_id, seconds=60):
+    deadline = time.time() + seconds
+    while time.time() < deadline:
+        job = client.get(f"/api/imports/{job_id}").json()
+        if job["status"] in ("done", "failed"):
+            return job
+        time.sleep(0.2)
+    raise AssertionError("import didn't finish")
+
+
+def small_jpeg(color=(200, 120, 40)) -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 48), color).save(buf, "JPEG")
+    return buf.getvalue()
+
+
+def test_first_setup_and_login(clients):
+    owner, guest = clients
+    status = owner.get("/api/auth/status").json()
+    assert status["setup_needed"] is True
+    assert owner.get("/api/recipes").status_code == 401
+    r = owner.post("/api/auth/setup", json={"username": "sam", "password": "secret123", "display_name": "Sam"})
+    assert r.status_code == 200
+    status = owner.get("/api/auth/status").json()
+    assert status["setup_needed"] is False
+    assert status["user"]["is_admin"] is True
+    # setup can't run twice
+    assert guest.post("/api/auth/setup", json={"username": "x", "password": "secret123"}).status_code == 400
+    assert guest.post("/api/auth/login", json={"username": "sam", "password": "wrong"}).status_code == 401
+
+
+def test_manual_recipe_edit_and_search(clients):
+    owner, _ = clients
+    r = owner.post("/api/recipes", json={
+        "title": "Ghormeh Sabzi",
+        "servings": 4,
+        "prep_minutes": 20,
+        "cook_minutes": 180,
+        "ingredients": [{"text": "500g lamb shoulder, cubed"}, {"text": "2 cups chopped herbs"}, "4 dried limes"],
+        "steps": ["Fry the herbs.", "Brown the lamb.", "Simmer everything for 3 hours."],
+    })
+    assert r.status_code == 200
+    recipe = r.json()
+    assert recipe["total_minutes"] == 200
+    assert recipe["can_edit"] is True
+    assert len(recipe["ingredients"]) == 3
+    r = owner.put(f"/api/recipes/{recipe['id']}", json={"title": "Ghormeh Sabzi (Herb Stew)", "notes": "Best the next day."})
+    assert r.json()["title"] == "Ghormeh Sabzi (Herb Stew)"
+    assert r.json()["ingredients"][0]["text"] == "500g lamb shoulder, cubed"
+    found = owner.get("/api/recipes", params={"q": "dried limes"}).json()
+    assert [x["id"] for x in found] == [recipe["id"]]
+    assert owner.get("/api/recipes", params={"q": "chocolate"}).json() == []
+    # photo upload
+    r = owner.post(f"/api/recipes/{recipe['id']}/image", files={"file": ("dish.jpg", small_jpeg(), "image/jpeg")})
+    assert r.status_code == 200
+    image_url = r.json()["image"]
+    assert owner.get(image_url).status_code == 200
+
+
+def test_text_import_without_ai(clients):
+    owner, _ = clients
+    text = (
+        "Lentil Soup 🥣\nIngredients:\n1 cup red lentils\n1 onion, diced\n2 carrots\n4 cups stock\n"
+        "Method:\n1. Soften the onion and carrot.\n2. Add lentils and stock and simmer 20 minutes.\n3. Blend until smooth."
+    )
+    job = owner.post("/api/imports", json={"text": text}).json()
+    job = wait_for(owner, job["id"])
+    assert job["status"] == "done", job["message"]
+    recipe = owner.get(f"/api/recipes/{job['recipe']['id']}").json()
+    assert recipe["title"] == "Lentil Soup"
+    assert recipe["source_kind"] == "text"
+    assert len(recipe["ingredients"]) == 4
+    assert len(recipe["steps"]) == 3
+
+
+def test_website_import(clients, monkeypatch, fixture_text):
+    from app import images
+    from app.importers import web
+
+    owner, _ = clients
+    html = fixture_text("recipe_page.html")
+    monkeypatch.setattr(web, "fetch", lambda url: ("https://example.com/shawarma", html))
+    monkeypatch.setattr(images, "download", lambda url, referer=None: images.save_bytes(small_jpeg()))
+    job = owner.post("/api/imports", json={"url": "Check this out https://example.com/shawarma"}).json()
+    job = wait_for(owner, job["id"])
+    assert job["status"] == "done", job["message"]
+    recipe = owner.get(f"/api/recipes/{job['recipe']['id']}").json()
+    assert recipe["title"] == "Chicken Shawarma Bowls"
+    assert recipe["source_kind"] == "web"
+    assert recipe["image"]
+    assert recipe["nutrition"]["Protein"] == "48 g"
+    # importing the same link again doesn't make a duplicate
+    again = wait_for(owner, owner.post("/api/imports", json={"url": "https://example.com/shawarma"}).json()["id"])
+    assert again["recipe"]["id"] == recipe["id"]
+    assert again["message"] == "You already saved this one."
+
+
+def test_instagram_import_into_folder(clients, monkeypatch, fixture_text):
+    from app import images
+    from app.importers import social
+    from tests.test_parsing import FakeClient
+
+    owner, _ = clients
+    folder = owner.post("/api/folders", json={"name": "Persian"}).json()
+    monkeypatch.setattr(social, "_ytdlp_info", lambda url, platform: None)
+    monkeypatch.setattr(social, "_client", lambda: FakeClient({"/embed/captioned/": fixture_text("instagram_embed.html")}))
+    monkeypatch.setattr(images, "download", lambda url, referer=None: images.save_bytes(small_jpeg((10, 120, 60))))
+    job = owner.post("/api/imports", json={"url": "https://www.instagram.com/reel/ABC123xyz/", "folder_id": folder["id"]}).json()
+    job = wait_for(owner, job["id"])
+    assert job["status"] == "done", job["message"]
+    recipe = owner.get(f"/api/recipes/{job['recipe']['id']}").json()
+    assert recipe["title"] == "Joojeh Kabab"
+    assert recipe["source_kind"] == "instagram"
+    assert recipe["author"] == "saffron.kitchen"
+    assert recipe["folders"] == [{"id": folder["id"], "name": "Persian"}]
+
+
+def test_failed_import_message(clients, monkeypatch):
+    from app.importers import ImportFailed, social
+
+    owner, _ = clients
+
+    def refuse(url, platform):
+        raise ImportFailed("Couldn't read that post.")
+
+    monkeypatch.setattr(social, "fetch_post", refuse)
+    job = wait_for(owner, owner.post("/api/imports", json={"url": "https://www.tiktok.com/@a/video/1"}).json()["id"])
+    assert job["status"] == "failed"
+    assert job["message"] == "Couldn't read that post."
+    assert owner.delete(f"/api/imports/{job['id']}").status_code == 200
+
+
+def test_photo_import_reads_text(clients):
+    owner, _ = clients
+    image = Image.new("RGB", (1400, 1000), "white")
+    draw = ImageDraw.Draw(image)
+    font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 40)
+    lines = [
+        "Simple Scones",
+        "Ingredients",
+        "3 cups self raising flour",
+        "1 cup cream",
+        "1 cup lemonade",
+        "Method",
+        "1. Mix everything into a soft dough.",
+        "2. Cut into rounds and bake for 15 minutes.",
+    ]
+    for i, line in enumerate(lines):
+        draw.text((60, 60 + i * 100), line, fill="black", font=font)
+    buf = io.BytesIO()
+    image.save(buf, "JPEG", quality=95)
+    job = owner.post("/api/imports/photos", files=[("files", ("page.jpg", buf.getvalue(), "image/jpeg"))]).json()
+    job = wait_for(owner, job["id"], 120)
+    assert job["status"] == "done", job["message"]
+    recipe = owner.get(f"/api/recipes/{job['recipe']['id']}").json()
+    assert recipe["title"] == "Simple Scones"
+    assert len(recipe["ingredients"]) == 3
+    assert len(recipe["steps"]) == 2
+
+
+def test_smart_import_uses_ollama(clients, monkeypatch):
+    from app import ai, settings
+
+    owner, _ = clients
+    settings.put("ollama_url", "http://ollama.local:11434")
+    settings.put("ollama_model", "qwen2.5:3b")
+    seen = {}
+
+    def fake_chat(prompt, schema, timeout=240.0):
+        seen["prompt"] = prompt
+        return {
+            "is_recipe": True,
+            "title": "Tomato Eggs",
+            "description": "",
+            "servings": 2,
+            "prep_minutes": 5,
+            "cook_minutes": 5,
+            "ingredients": [{"section": "", "text": "4 eggs"}, {"section": "", "text": "2 tomatoes"}],
+            "steps": ["Scramble the eggs.", "Add the tomatoes."],
+            "notes": "",
+        }
+
+    monkeypatch.setattr(ai, "_chat", fake_chat)
+    try:
+        assert owner.get("/api/auth/status").json()["ai_enabled"] is True
+        job = wait_for(owner, owner.post("/api/imports", json={"text": "so i just cracked 4 eggs and threw in two tomatoes, sooo good"}).json()["id"])
+        assert job["status"] == "done", job["message"]
+        recipe = owner.get(f"/api/recipes/{job['recipe']['id']}").json()
+        assert recipe["title"] == "Tomato Eggs"
+        assert recipe["total_minutes"] == 10
+        assert "cracked 4 eggs" in seen["prompt"]
+    finally:
+        settings.put("ollama_url", "")
+        settings.put("ollama_model", "")
+
+
+def test_cheaper_swaps(clients, monkeypatch):
+    from app import ai, settings
+
+    owner, _ = clients
+    recipe = owner.post("/api/recipes", json={"title": "Steak Salad", "ingredients": ["2 eye fillet steaks", "1 bag rocket", "Olive oil"]}).json()
+    settings.put("ollama_url", "http://ollama.local:11434")
+    settings.put("ollama_model", "qwen2.5:3b")
+    monkeypatch.setattr(ai, "_chat", lambda prompt, schema, timeout=180.0: {"swaps": [
+        {"ingredient_number": 1, "replacement": "2 rump steaks", "reason": "Rump is a cheaper cut."},
+        {"ingredient_number": 9, "replacement": "nothing", "reason": "bad number"},
+    ]})
+    try:
+        swaps = owner.post(f"/api/recipes/{recipe['id']}/cheaper").json()["swaps"]
+        assert swaps == [{"index": 0, "original": "2 eye fillet steaks", "replacement": "2 rump steaks", "reason": "Rump is a cheaper cut."}]
+        updated = owner.post(f"/api/recipes/{recipe['id']}/cheaper/apply", json={"swaps": [{"index": 0, "replacement": "2 rump steaks"}]}).json()
+        assert updated["ingredients"][0]["text"] == "2 rump steaks"
+        assert "2 eye fillet steaks → 2 rump steaks" in updated["notes"]
+    finally:
+        settings.put("ollama_url", "")
+        settings.put("ollama_model", "")
+    monkeypatch.undo()
+    assert owner.post(f"/api/recipes/{recipe['id']}/cheaper").status_code == 503
+
+
+def test_grocery_list_merging_and_categories(clients):
+    owner, _ = clients
+    lists = owner.get("/api/lists").json()
+    assert [entry["name"] for entry in lists] == ["Groceries"]
+    list_id = lists[0]["id"]
+    recipe = owner.post("/api/recipes", json={"title": "Rice Bowl", "servings": 2, "ingredients": ["1 cup rice", "2 cloves garlic", "1 tbsp soy sauce"]}).json()
+    owner.post(f"/api/lists/{list_id}/recipes", json={"recipe_id": recipe["id"], "factor": 2})
+    owner.post(f"/api/lists/{list_id}/items", json={"text": "1 cup rice"})
+    owner.post(f"/api/lists/{list_id}/items", json={"text": "paper towels"})
+    detail = owner.get(f"/api/lists/{list_id}").json()
+    by_name = {i["name"]: i for i in detail["items"]}
+    assert by_name["rice"]["amount"] == "3 cups"
+    assert by_name["rice"]["category"] == "Pantry"
+    assert by_name["garlic"]["amount"] == "4 cloves"
+    assert by_name["garlic"]["category"] == "Fruit & veg"
+    assert by_name["paper towels"]["category"] == "Household"
+    item = by_name["garlic"]
+    owner.put(f"/api/lists/{list_id}/items/{item['id']}", json={"checked": True})
+    owner.post(f"/api/lists/{list_id}/clear", json={"which": "checked"})
+    names = [i["name"] for i in owner.get(f"/api/lists/{list_id}").json()["items"]]
+    assert "garlic" not in names
+
+
+def test_meal_plan_to_list(clients):
+    owner, _ = clients
+    recipe = owner.post("/api/recipes", json={"title": "Pancakes", "ingredients": ["2 eggs", "1 cup milk"]}).json()
+    assert owner.post("/api/plan", json={"day": "2026-12-21", "slot": "breakfast", "recipe_id": recipe["id"]}).status_code == 200
+    assert owner.post("/api/plan", json={"day": "2026-12-22", "slot": "Dinner", "note": "Leftovers"}).status_code == 200
+    week = owner.get("/api/plan", params={"start": "2026-12-21"}).json()
+    assert len(week["entries"]) == 2
+    assert week["entries"][0]["slot"] == "Breakfast"
+    new_list = owner.post("/api/lists", json={"name": "Weekend shop"}).json()
+    result = owner.post("/api/plan/to-list", json={"start": "2026-12-21", "days": 7, "list_id": new_list["id"]}).json()
+    assert result == {"recipes": 1, "items": 2}
+    entry_id = week["entries"][1]["id"]
+    owner.put(f"/api/plan/{entry_id}", json={"day": "2026-12-23"})
+    assert owner.get("/api/plan", params={"start": "2026-12-23", "days": 1}).json()["entries"][0]["note"] == "Leftovers"
+
+
+def test_shared_folder_and_list_with_invite(clients):
+    owner, guest = clients
+    folder = owner.post("/api/folders", json={"name": "Family dinners"}).json()
+    recipe = owner.post("/api/recipes", json={"title": "Kuku Sabzi", "ingredients": ["6 eggs", "2 cups herbs"]}).json()
+    owner.post(f"/api/folders/{folder['id']}/recipes", json={"recipe_id": recipe["id"]})
+    invite = owner.post(f"/api/folders/{folder['id']}/invite").json()
+    assert "/join/" in invite["url"]
+    info = guest.get(f"/api/invites/{invite['code']}").json()
+    assert info == {"kind": "folder", "target_id": folder["id"], "name": "Family dinners", "inviter": "Sam"}
+    r = guest.post("/api/auth/register", json={"username": "alex", "password": "secret456", "display_name": "Alex", "invite": invite["code"]})
+    assert r.status_code == 200
+    # Alex sees the shared folder and its recipe, but can't edit Sam's recipe
+    folders = guest.get("/api/folders").json()
+    assert [f["name"] for f in folders] == ["Family dinners"]
+    assert folders[0]["shared"] is True
+    seen = guest.get(f"/api/recipes/{recipe['id']}").json()
+    assert seen["can_edit"] is False
+    assert guest.put(f"/api/recipes/{recipe['id']}", json={"title": "x"}).status_code == 403
+    # she can add her own recipe to the shared folder
+    hers = guest.post("/api/recipes", json={"title": "Alex's Salad", "ingredients": ["1 cucumber"]}).json()
+    assert guest.post(f"/api/folders/{folder['id']}/recipes", json={"recipe_id": hers["id"]}).status_code == 200
+    names = [r["title"] for r in owner.get(f"/api/folders/{folder['id']}").json()["recipes"]]
+    assert set(names) == {"Kuku Sabzi", "Alex's Salad"}
+    # a copy becomes hers to edit
+    copy_id = guest.post(f"/api/recipes/{recipe['id']}/copy").json()["id"]
+    assert guest.put(f"/api/recipes/{copy_id}", json={"title": "Kuku (mine)"}).json()["can_edit"] is True
+    # a private recipe stays private
+    private = owner.post("/api/recipes", json={"title": "Secret Sauce"}).json()
+    assert guest.get(f"/api/recipes/{private['id']}").status_code == 404
+    # shared grocery list
+    list_id = owner.get("/api/lists").json()[0]["id"]
+    list_invite = owner.post(f"/api/lists/{list_id}/invite").json()
+    assert guest.post(f"/api/invites/{list_invite['code']}/accept").json()["kind"] == "list"
+    guest.post(f"/api/lists/{list_id}/items", json={"text": "2 lemons"})
+    owner_items = [i["name"] for i in owner.get(f"/api/lists/{list_id}").json()["items"]]
+    assert "lemons" in owner_items
+    # members can leave
+    me = guest.get("/api/auth/status").json()["user"]
+    assert guest.delete(f"/api/folders/{folder['id']}/members/{me['id']}").status_code == 200
+    assert guest.get("/api/folders").json() == []
+
+
+def test_public_share_link(clients):
+    owner, guest = clients
+    recipe = owner.post("/api/recipes", json={"title": "Sholeh Zard", "ingredients": ["1 cup rice", "2 cups sugar"], "steps": ["Cook slowly."]}).json()
+    link = owner.post(f"/api/recipes/{recipe['id']}/share").json()
+    assert link["url"].endswith(f"/s/{link['token']}")
+    anonymous = TestClient(owner.app)
+    page = anonymous.get(f"/s/{link['token']}")
+    assert page.status_code == 200
+    assert "Sholeh Zard" in page.text and "2 cups sugar" in page.text
+    saved = guest.post(f"/api/shared/{link['token']}/save").json()
+    assert guest.get(f"/api/recipes/{saved['id']}").json()["title"] == "Sholeh Zard"
+    owner.delete(f"/api/recipes/{recipe['id']}/share")
+    assert anonymous.get(f"/s/{link['token']}").status_code == 404
+
+
+def test_admin_people_and_settings(clients):
+    owner, guest = clients
+    people = owner.get("/api/users").json()
+    assert {p["username"] for p in people} == {"sam", "alex"}
+    assert guest.get("/api/users").status_code == 403
+    assert owner.post("/api/users", json={"username": "arash", "password": "secret789", "display_name": "Arash"}).status_code == 200
+    assert owner.post("/api/users", json={"username": "ARASH", "password": "secret789"}).status_code == 409
+    saved = owner.put("/api/settings", json={"ollama_url": "192.168.1.50:11434", "ollama_model": "qwen2.5:3b", "transcribe": False}).json()
+    assert saved["ollama_url"] == "http://192.168.1.50:11434"
+    assert saved["transcribe"] is False
+    owner.put("/api/settings", json={"ollama_url": "", "ollama_model": ""})
+    r = owner.post("/api/settings/instagram-cookies", files={"file": ("cookies.txt", b"# Netscape HTTP Cookie File\n.instagram.com\tTRUE\t/\tTRUE\t0\tsessionid\tabc\n", "text/plain")})
+    assert r.status_code == 200
+    assert owner.get("/api/settings").json()["instagram_cookies"] is True
+    owner.delete("/api/settings/instagram-cookies")
+
+
+def test_password_change_and_logout(clients):
+    owner, _ = clients
+    assert owner.put("/api/me/password", json={"current_password": "nope", "new_password": "newsecret1"}).status_code == 400
+    assert owner.put("/api/me/password", json={"current_password": "secret123", "new_password": "newsecret1"}).status_code == 200
+    owner.post("/api/auth/logout")
+    assert owner.get("/api/recipes").status_code == 401
+    assert owner.post("/api/auth/login", json={"username": "Sam", "password": "newsecret1"}).status_code == 200
+
+
+def test_delete_recipe(clients):
+    owner, _ = clients
+    recipe = owner.post("/api/recipes", json={"title": "Temporary"}).json()
+    assert owner.delete(f"/api/recipes/{recipe['id']}").status_code == 200
+    assert owner.get(f"/api/recipes/{recipe['id']}").status_code == 404
+
+
+def test_phone_app_token_and_pages(app_module, clients):
+    owner, _ = clients
+    phone = TestClient(app_module.app)
+    token = phone.post("/api/auth/login", json={"username": "sam", "password": "newsecret1"}).json()["token"]
+    phone.cookies.clear()
+    assert phone.get("/api/recipes").status_code == 401
+    headers = {"Authorization": f"Bearer {token}"}
+    assert phone.get("/api/recipes", headers=headers).status_code == 200
+    recipe = phone.post("/api/recipes", json={"title": "Doogh"}, headers=headers).json()
+    link = phone.post(f"/api/recipes/{recipe['id']}/share", headers=headers).json()
+    page = phone.get(f"/s/{link['token']}")
+    assert f"dishstash://shared/{link['token']}?server=http%3A%2F%2Ftestserver" in page.text
+    folder = phone.post("/api/folders", json={"name": "Drinks"}, headers=headers).json()
+    invite = phone.post(f"/api/folders/{folder['id']}/invite", headers=headers).json()
+    join = phone.get(f"/join/{invite['code']}")
+    assert join.status_code == 200
+    assert "Drinks" in join.text and f"dishstash://join/{invite['code']}?server=" in join.text
+    assert phone.get("/join/not-a-code").status_code == 404
+    assert phone.get("/").status_code == 200
+    phone.post("/api/auth/logout", headers=headers)
+    assert phone.get("/api/recipes", headers=headers).status_code == 401
+
+
+def test_instagram_and_tiktok_sign_in_from_the_app(clients):
+    from app import settings
+
+    owner, guest = clients
+    cookies = "csrftoken=abc123; ds_user_id=42; sessionid=42%3Asecret%3A1; mid=Zz"
+    assert guest.post("/api/settings/login/instagram", json={"cookies": cookies}).status_code == 403
+    assert owner.post("/api/settings/login/instagram", json={"cookies": "csrftoken=abc123; mid=Zz"}).status_code == 400
+    assert owner.post("/api/settings/login/facebook", json={"cookies": cookies}).status_code == 404
+
+    saved = owner.post("/api/settings/login/instagram", json={"cookies": cookies}).json()
+    assert saved["instagram_login"] is True and saved["tiktok_login"] is False
+    lines = settings.cookies_path("instagram").read_text().splitlines()
+    assert lines[0] == "# Netscape HTTP Cookie File"
+    rows = [line.split("\t") for line in lines if line and not line.startswith("#")]
+    assert ["sessionid", "42%3Asecret%3A1"] in [row[5:] for row in rows]
+    assert all(row[0] == ".instagram.com" and len(row) == 7 for row in rows)
+    assert oct(settings.cookies_path("instagram").stat().st_mode & 0o777) == "0o600"
+
+    saved = owner.post("/api/settings/login/tiktok", json={"cookies": "ttwid=1; sid_tt=abc; sessionid=abc"}).json()
+    assert saved["tiktok_login"] is True
+    assert ".tiktok.com\tTRUE\t/\tTRUE" in settings.cookies_path("tiktok").read_text()
+
+    assert owner.delete("/api/settings/login/instagram").json()["instagram_login"] is False
+    assert owner.delete("/api/settings/login/tiktok").json()["tiktok_login"] is False
+    assert not settings.cookies_path("tiktok").exists()
+
+
+def test_instagram_video_is_listened_to_with_the_caption(clients, monkeypatch):
+    from app import ai, db, images, settings, videos
+    from app.importers import social
+    from tests.test_parsing import PERSIAN_CAPTION, VIDEO_LINK, FakeClient, embed_page_with_context_json
+
+    owner, _ = clients
+    settings.put("ollama_url", "http://ollama.local:11434")
+    settings.put("ollama_model", "qwen3:4b")
+    settings.put("transcribe", "true")
+    heard = {}
+
+    def fake_fetch(page_url, platform, video_url=""):
+        heard["video_url"] = video_url
+        name = "a1b2c3d4e5f6a1b2c3d4e5f6.mp4"
+        (db.VIDEO_DIR / name).write_bytes(b"\x00\x00\x00\x18ftypmp42" + bytes(range(256)) * 40)
+        return name
+
+    def fake_transcribe(media):
+        heard["listened_to"] = media.name
+        return "اول حرارت بالا، بعد از پنج دقیقه زیر و رو کنید"
+
+    def fake_chat(prompt, schema, timeout=240.0):
+        heard.setdefault("prompts", []).append(prompt)
+        if schema is ai.META_SCHEMA:
+            return {"title": "کباب دو رنگ", "description": "", "servings": 0, "prep_minutes": 0, "cook_minutes": 0, "is_recipe": True}
+        if schema is ai.PART_SCHEMA and 'called "کوبیده مرغ"' in prompt:
+            return {"ingredients": ["نصف یک سینه مرغ کامل", "جعفری یک فنجون خرد شده"], "steps": []}
+        if schema is ai.PART_SCHEMA and 'called "کوبیده"' in prompt:
+            return {"ingredients": ["۳۵۰ گرم چرخ کرده"], "steps": []}
+        if schema is ai.TIPS_SCHEMA:
+            assert "اول حرارت بالا" in prompt
+            return {"steps": ["با حرارت بالا شروع کنید.", "بعد از پنج دقیقه زیر و رو کنید."], "notes": ""}
+        raise AssertionError(f"unexpected request: {prompt[:120]}")
+
+    monkeypatch.setattr(social, "_ytdlp_info", lambda url, platform: None)
+    monkeypatch.setattr(social, "_client", lambda: FakeClient({"/embed/captioned/": embed_page_with_context_json()}))
+    monkeypatch.setattr(videos, "fetch", fake_fetch)
+    monkeypatch.setattr(social, "transcribe", fake_transcribe)
+    monkeypatch.setattr(ai, "_chat", fake_chat)
+    monkeypatch.setattr(images, "download", lambda url, referer=None: images.save_bytes(small_jpeg((150, 60, 20))))
+    try:
+        started = owner.post("/api/imports", json={"url": "https://www.instagram.com/reel/Ddyg27bohEr/"})
+        assert started.status_code == 200, started.text
+        job = wait_for(owner, started.json()["id"])
+        assert job["status"] == "done", job["message"]
+        recipe = owner.get(f"/api/recipes/{job['recipe']['id']}").json()
+        assert recipe["title"] == "کباب دو رنگ"
+        assert recipe["author"] == "food_.arezou"
+        assert heard["video_url"] == VIDEO_LINK
+        assert heard["listened_to"] == "a1b2c3d4e5f6a1b2c3d4e5f6.mp4"
+        assert recipe["video"] == "/videos/a1b2c3d4e5f6a1b2c3d4e5f6.mp4"
+        whole = owner.get(recipe["video"])
+        assert whole.status_code == 200 and len(whole.content) == 12 + 256 * 40
+        part = owner.get(recipe["video"], headers={"Range": "bytes=0-11"})
+        assert part.status_code == 206 and part.content == b"\x00\x00\x00\x18ftypmp42"  # the player can seek
+        meta_prompt = heard["prompts"][0]
+        assert PERSIAN_CAPTION.splitlines()[0] in meta_prompt
+        assert "What is said in the video:\nاول حرارت بالا" in meta_prompt
+        assert all("The text is in Persian (Farsi)" in prompt for prompt in heard["prompts"])
+        assert len(heard["prompts"]) == 4  # the post, two kebab parts, and the video's spoken steps
+        assert [(i["group"], i["text"]) for i in recipe["ingredients"]] == [
+            ("کوبیده مرغ", "نصف یک سینه مرغ کامل"),
+            ("کوبیده مرغ", "جعفری یک فنجون خرد شده"),
+            ("کوبیده", "۳۵۰ گرم چرخ کرده"),
+        ]
+        assert [s["text"] for s in recipe["steps"]] == ["با حرارت بالا شروع کنید.", "بعد از پنج دقیقه زیر و رو کنید."]
+        owner.delete(f"/api/recipes/{recipe['id']}")
+        assert not (db.VIDEO_DIR / "a1b2c3d4e5f6a1b2c3d4e5f6.mp4").exists()
+    finally:
+        settings.put("ollama_url", "")
+        settings.put("ollama_model", "")
+
+
+def test_ollama_request_is_capped_and_thinking_is_off(monkeypatch):
+    from app import ai, settings
+
+    sent = {}
+
+    class Response:
+        status_code = 200
+
+        def json(self):
+            return {"message": {"content": '{"is_recipe": true}'}, "done_reason": "stop"}
+
+    class Client:
+        def __init__(self, timeout):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def post(self, url, json):
+            sent.update(json)
+            return Response()
+
+    settings.put("ollama_url", "http://ollama.local:11434")
+    settings.put("ollama_model", "qwen3:4b")
+    monkeypatch.setattr(ai.httpx, "Client", Client)
+    monkeypatch.setattr(ai, "_can_think", lambda url, model: True)
+    try:
+        assert ai._chat("hello", {"type": "object"}) == {"is_recipe": True}
+        assert sent["options"]["num_predict"] == ai.MAX_ANSWER_TOKENS
+        assert sent["think"] is False
+        monkeypatch.setattr(ai, "_can_think", lambda url, model: False)
+        sent.clear()
+        ai._chat("hello", {"type": "object"})
+        assert "think" not in sent
+    finally:
+        settings.put("ollama_url", "")
+        settings.put("ollama_model", "")
+
+
+def test_failed_import_removes_its_saved_video(clients, monkeypatch):
+    from app import db, videos
+    from app.importers import pipeline, social
+
+    owner, _ = clients
+    name = "f0f0f0f0f0f0f0f0f0f0f0f0.mp4"
+    post = social.Post(url="https://www.instagram.com/p/NoRecipe1/", platform="instagram", caption="Just look at this view 😍", is_video=True)
+    monkeypatch.setattr(social, "fetch_post", lambda url, platform: post)
+
+    def fake_fetch(page_url, platform, video_url=""):
+        (db.VIDEO_DIR / name).write_bytes(b"video")
+        return name
+
+    monkeypatch.setattr(videos, "fetch", fake_fetch)
+    monkeypatch.setattr(pipeline, "_structure", lambda *a, **k: None)
+    job = wait_for(owner, owner.post("/api/imports", json={"url": post.url}).json()["id"])
+    assert job["status"] == "failed"
+    assert not (db.VIDEO_DIR / name).exists()
+
+
+def test_older_database_gets_the_video_column(tmp_path, monkeypatch):
+    import sqlite3
+
+    from app import db
+
+    old = tmp_path / "old"
+    old.mkdir()
+    c = sqlite3.connect(old / "dishstash.db")
+    c.execute("CREATE TABLE recipes (id INTEGER PRIMARY KEY, owner_id INTEGER NOT NULL, title TEXT NOT NULL, "
+              "description TEXT NOT NULL DEFAULT '', image TEXT, source_url TEXT NOT NULL DEFAULT '', "
+              "source_kind TEXT NOT NULL DEFAULT 'manual', author TEXT NOT NULL DEFAULT '', servings INTEGER, "
+              "yields_text TEXT NOT NULL DEFAULT '', prep_minutes INTEGER, cook_minutes INTEGER, total_minutes INTEGER, "
+              "ingredients TEXT NOT NULL DEFAULT '[]', steps TEXT NOT NULL DEFAULT '[]', nutrition TEXT NOT NULL DEFAULT '{}', "
+              "notes TEXT NOT NULL DEFAULT '', share_token TEXT UNIQUE, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)")
+    c.commit()
+    c.close()
+    monkeypatch.setattr(db, "DATA_DIR", old)
+    monkeypatch.setattr(db, "IMAGE_DIR", old / "images")
+    monkeypatch.setattr(db, "VIDEO_DIR", old / "videos")
+    monkeypatch.setattr(db, "DB_PATH", old / "dishstash.db")
+    db.reset_connection()
+    try:
+        db.init()
+        assert "video" in [row[1] for row in db.conn().execute("PRAGMA table_info(recipes)")]
+        assert (old / "videos").is_dir()
+    finally:
+        db.reset_connection()
