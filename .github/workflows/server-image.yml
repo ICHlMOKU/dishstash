@@ -8,6 +8,8 @@ on:
       - "docker/**"
       - "Dockerfile"
       - ".github/workflows/server-image.yml"
+      # a new app version: the server image is rebuilt to carry the same version number
+      - "app/pubspec.yaml"
   schedule:
     # weekly rebuild picks up the newest yt-dlp for Instagram and TikTok
     - cron: "17 3 * * 1"

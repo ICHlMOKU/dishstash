@@ -57,16 +57,53 @@ class _SmartImportScreenState extends State<SmartImportScreen> {
     await AppScope.read(context).refreshStatus();
   }
 
-  Future<void> _moveUp(int index) async {
-    final order = _providers.map((p) => p.kind).toList();
-    final kind = order.removeAt(index);
-    order.insert(index - 1, kind);
+  /// A card was dragged from [from] to [to]: show the new order at once and save it on the server.
+  Future<void> _reorder(int from, int to) async {
+    if (to > from) to -= 1;
+    if (to == from) return;
+    final api = AppScope.read(context).api;
+    final before = _providers;
+    final order = List.of(_providers);
+    order.insert(to, order.removeAt(from));
+    setState(() => _providers = order);
     try {
-      final data = await AppScope.read(context).api.put('/api/settings/ai-order', {'order': order}) as Map;
+      final data = await api.put('/api/settings/ai-order', {'order': order.map((p) => p.kind).toList()}) as Map;
       if (mounted) await _onSettings(data);
     } catch (e) {
-      if (mounted) showError(context, e);
+      if (!mounted) return;
+      setState(() => _providers = before);
+      showError(context, e);
     }
+  }
+
+  /// The card being dragged, lifted off the page with a shadow.
+  Widget _lifted(Widget child, int index, Animation<double> animation) {
+    return AnimatedBuilder(
+      animation: animation,
+      builder: (context, child) {
+        final lift = Curves.easeOut.transform(animation.value);
+        return Material(
+          type: MaterialType.transparency,
+          child: Stack(
+            children: [
+              Positioned.fill(
+                bottom: 12,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(22),
+                    boxShadow: [
+                      BoxShadow(color: Colors.black.withValues(alpha: 0.2 * lift), blurRadius: 24 * lift, offset: Offset(0, 8 * lift)),
+                    ],
+                  ),
+                ),
+              ),
+              child!,
+            ],
+          ),
+        );
+      },
+      child: child,
+    );
   }
 
   Future<void> _saveListening({bool? transcribe, String? whisper}) async {
@@ -153,62 +190,77 @@ class _SmartImportScreenState extends State<SmartImportScreen> {
       appBar: AppBar(title: Text('Smart import', style: theme.textTheme.titleLarge)),
       body: !_loaded
           ? const Center(child: CircularProgressIndicator())
-          : ListView(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
-              children: [
-                Text(
-                  'Smart import uses AI to turn messy captions, pasted text, scanned pages and spoken videos into clean '
-                  'recipes, to work out nutrition and to suggest cheaper ingredients. Turn on one AI or several: the top '
-                  'one that is on is asked first, and the next one takes over if it fails. Without any, Dishstash still '
-                  'reads recipe websites and well-laid-out captions.',
-                  style: theme.textTheme.bodyMedium,
-                ),
-                const SizedBox(height: 16),
-                for (var i = 0; i < _providers.length; i++)
-                  AiProviderCard(
-                    key: ValueKey('ai-${_providers[i].kind}'),
-                    provider: _providers[i],
-                    position: i + 1,
-                    firstOn: _providers.indexWhere((p) => p.enabled && p.ready) == i,
-                    onSettings: _onSettings,
-                    onMoveUp: i == 0 ? null : () => _moveUp(i),
+          : CustomScrollView(
+              slivers: [
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                  sliver: SliverToBoxAdapter(
+                    child: Text(
+                      'Smart import uses AI to turn messy captions, pasted text, scanned pages and spoken videos into clean '
+                      'recipes, to work out nutrition and to suggest cheaper ingredients. Turn on one AI or several: the top '
+                      'one that is on is asked first, and the next one takes over if it fails. Drag a card by its handle to '
+                      'change the order. Without any, Dishstash still reads recipe websites and well-laid-out captions.',
+                      style: theme.textTheme.bodyMedium,
+                    ),
                   ),
-                const SizedBox(height: 12),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  value: _transcribe,
-                  activeThumbColor: Palette.saffron,
-                  onChanged: (value) => _saveListening(transcribe: value),
-                  title: const Text('Listen to videos'),
-                  subtitle: const Text("Write down what's said in each saved video and read the recipe from it together with the caption."),
                 ),
-                if (_transcribe) ...[
-                  const SizedBox(height: 4),
-                  Text('Listening accuracy', style: theme.textTheme.titleMedium),
-                  const SizedBox(height: 8),
-                  SegmentedButton<String>(
-                    showSelectedIcon: false,
-                    segments: const [
-                      ButtonSegment(value: 'tiny', label: Text('Fastest')),
-                      ButtonSegment(value: 'base', label: Text('Balanced')),
-                      ButtonSegment(value: 'small', label: Text('Most accurate')),
+                SliverPadding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  sliver: SliverReorderableList(
+                    itemCount: _providers.length,
+                    onReorder: _reorder,
+                    proxyDecorator: _lifted,
+                    itemBuilder: (context, i) => AiProviderCard(
+                      key: ValueKey('ai-${_providers[i].kind}'),
+                      provider: _providers[i],
+                      position: i + 1,
+                      firstOn: _providers.indexWhere((p) => p.enabled && p.ready) == i,
+                      onSettings: _onSettings,
+                    ),
+                  ),
+                ),
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 40),
+                  sliver: SliverList.list(
+                    children: [
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        value: _transcribe,
+                        activeThumbColor: Palette.saffron,
+                        onChanged: (value) => _saveListening(transcribe: value),
+                        title: const Text('Listen to videos'),
+                        subtitle: const Text("Write down what's said in each saved video and read the recipe from it together with the caption."),
+                      ),
+                      if (_transcribe) ...[
+                        const SizedBox(height: 4),
+                        Text('Listening accuracy', style: theme.textTheme.titleMedium),
+                        const SizedBox(height: 8),
+                        SegmentedButton<String>(
+                          showSelectedIcon: false,
+                          segments: const [
+                            ButtonSegment(value: 'tiny', label: Text('Fastest')),
+                            ButtonSegment(value: 'base', label: Text('Balanced')),
+                            ButtonSegment(value: 'small', label: Text('Most accurate')),
+                          ],
+                          selected: {_whisper == 'medium' ? 'small' : _whisper},
+                          onSelectionChanged: (value) => _saveListening(whisper: value.first),
+                        ),
+                      ],
+                      const SizedBox(height: 36),
+                      Text('Instagram, TikTok and Facebook', style: theme.textTheme.titleLarge),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Sign in so your server can download the videos you save and listen to them. You sign in on '
+                        "the site's own page; your password goes only to them.",
+                        style: theme.textTheme.bodyMedium,
+                      ),
+                      const SizedBox(height: 14),
+                      _signInRow(theme, 'instagram', 'Instagram'),
+                      _signInRow(theme, 'tiktok', 'TikTok'),
+                      _signInRow(theme, 'facebook', 'Facebook'),
                     ],
-                    selected: {_whisper == 'medium' ? 'small' : _whisper},
-                    onSelectionChanged: (value) => _saveListening(whisper: value.first),
                   ),
-                ],
-                const SizedBox(height: 36),
-                Text('Instagram, TikTok and Facebook', style: theme.textTheme.titleLarge),
-                const SizedBox(height: 6),
-                Text(
-                  'Sign in so your server can download the videos you save and listen to them. You sign in on '
-                  "the site's own page; your password goes only to them.",
-                  style: theme.textTheme.bodyMedium,
                 ),
-                const SizedBox(height: 14),
-                _signInRow(theme, 'instagram', 'Instagram'),
-                _signInRow(theme, 'tiktok', 'TikTok'),
-                _signInRow(theme, 'facebook', 'Facebook'),
               ],
             ),
     );

@@ -6,6 +6,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:dishstash/api/models.dart';
+import 'package:dishstash/screens/connect_screen.dart';
 import 'package:dishstash/screens/cook_screen.dart';
 import 'package:dishstash/screens/home_shell.dart';
 import 'package:dishstash/screens/logs_screen.dart';
@@ -217,11 +218,26 @@ const _busyJob = {
 /// What the app asked the fake server to add to a grocery list, so a test can check it arrived.
 final _groceryAdds = <Map<String, dynamic>>[];
 
+/// Each AI order the app saved on the fake server.
+final _orders = <List<String>>[];
+
 http.Client _fakeServer() {
   return MockClient((request) async {
     final path = request.url.path;
+    if (request.url.host == 'nothing.example.com') {
+      // what the phone says when a name can't be found
+      throw http.ClientException("Failed host lookup: 'nothing.example.com'", request.url);
+    }
     Object? body;
-    if (request.method == 'POST' && path == '/api/lists/1/recipes') {
+    if (path == '/api/health') {
+      body = {'app': 'dishstash', 'version': '1.5.0-b2f6aee'};
+    } else if (request.method == 'PUT' && path == '/api/settings/ai-order') {
+      final order = List<String>.from((jsonDecode(request.body) as Map)['order'] as List);
+      _orders.add(order);
+      final providers = List<Map>.from(_settings['ai_providers'] as List)
+        ..sort((a, b) => order.indexOf('${a['kind']}').compareTo(order.indexOf('${b['kind']}')));
+      body = {..._settings, 'ai_providers': providers};
+    } else if (request.method == 'POST' && path == '/api/lists/1/recipes') {
       final sent = Map<String, dynamic>.from(jsonDecode(request.body) as Map);
       _groceryAdds.add(sent);
       body = {'added': (sent['indexes'] as List?)?.length ?? 7};
@@ -499,7 +515,7 @@ void main() {
     await _finish(tester, cookState);
   });
 
-  testWidgets('smart import: one card per AI', (tester) async {
+  testWidgets('smart import: one card per AI, dragged into a new order', (tester) async {
     await _prepare(tester);
     final state = _state();
     await tester.pumpWidget(_app(state, const SmartImportScreen()));
@@ -507,6 +523,50 @@ void main() {
     expect(find.text('On · asked first'), findsOneWidget);
     expect(find.text('On · asked if the ones above fail'), findsOneWidget);
     expect(find.text('Key saved …9f2c', skipOffstage: false), findsOneWidget);
+
+    // Dragging Ollama's handle above Gemini puts Ollama first, and the new order is saved on the server.
+    Finder card(String kind) => find.byKey(ValueKey('ai-$kind'));
+    expect(tester.getTopLeft(card('gemini')).dy, lessThan(tester.getTopLeft(card('ollama')).dy));
+    _orders.clear();
+    final start = tester.getCenter(find.byKey(const ValueKey('drag-ollama')));
+    final target = tester.getTopLeft(card('gemini')).dy - 10;
+    final gesture = await tester.startGesture(start);
+    await tester.pump(const Duration(milliseconds: 50));
+    for (var step = 1; step <= 10; step++) {
+      await gesture.moveTo(Offset(start.dx, start.dy + (target - start.dy) * step / 10));
+      await tester.pump(const Duration(milliseconds: 30));
+    }
+    await gesture.up();
+    await _settle(tester);
+    expect(_orders, [
+      ['ollama', 'gemini', 'claude', 'openai'],
+    ]);
+    expect(tester.getTopLeft(card('ollama')).dy, lessThan(tester.getTopLeft(card('gemini')).dy));
+    expect(find.text('On · asked first'), findsOneWidget);
+    await _shoot(tester, '11b_smart_import_reordered');
+    await _finish(tester, state);
+  });
+
+  testWidgets('connect: test a server address before connecting', (tester) async {
+    await _prepare(tester);
+    final state = AppState()
+      ..ready = true
+      ..httpClient = _fakeServer();
+    await tester.pumpWidget(_app(state, const ConnectScreen()));
+    await _settle(tester);
+
+    await tester.enterText(find.byType(TextField), 'nothing.example.com');
+    await tester.tap(find.byKey(const ValueKey('test-server')));
+    await _settle(tester);
+    expect(find.text("Can't find nothing.example.com. Check the spelling, and that this phone is online."), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), 'recipes.example.com');
+    await tester.pump();
+    expect(find.textContaining("Can't find"), findsNothing, reason: 'a new address clears the old result');
+    await tester.tap(find.byKey(const ValueKey('test-server')));
+    await _shoot(tester, '00_connect_test');
+    expect(find.text('Dishstash 1.5.0 found at https://recipes.example.com'), findsOneWidget);
+    expect(state.server, isNull, reason: "testing an address doesn't connect to it");
     await _finish(tester, state);
   });
 

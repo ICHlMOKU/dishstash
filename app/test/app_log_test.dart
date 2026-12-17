@@ -31,4 +31,22 @@ void main() {
     expect(AppLog.lines, hasLength(400));
     expect(AppLog.lines.first.message, 'line 50');
   });
+
+  test('the same problem again and again is one line with a count, saved with it', () async {
+    for (var i = 0; i < 5; i++) {
+      AppLog.warning("GET /api/lists/1: can't reach the server (Failed host lookup: 'a.example.com')", source: 'server');
+      AppLog.warning("GET /api/imports: can't reach the server (Failed host lookup: 'a.example.com')", source: 'server');
+    }
+    AppLog.info('Dishstash started');
+    AppLog.info('Dishstash started');
+    final lines = AppLog.lines;
+    expect(lines.map((line) => line.count), [5, 5, 1, 1], reason: 'only problems are counted; each start stays its own line');
+    expect(lines.first.first.isAfter(lines.first.time), isFalse);
+    expect(AppLog.asText(), contains("(Failed host lookup: 'a.example.com') (×5 since "));
+
+    await AppLog.flush();
+    await AppLog.load();
+    expect(AppLog.lines.map((line) => line.count), [5, 5, 1, 1]);
+    expect(AppLog.lines.first.first, lines.first.first);
+  });
 }

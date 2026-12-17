@@ -93,15 +93,65 @@ class AppState extends ChangeNotifier {
     await _save();
   }
 
+  /// Tests a server address without connecting to it: is Dishstash there, which version, and if not, why not.
+  Future<ServerCheck> checkServer(String address) async {
+    final normalized = Api.normalizeServer(address);
+    if (normalized.isEmpty) return const ServerCheck('', problem: 'Type your server address first.');
+    final uri = Uri.tryParse(normalized);
+    if (uri == null || uri.host.isEmpty) {
+      return ServerCheck(normalized, problem: "That isn't an address. Type it like recipes.yourdomain.com or 192.168.1.20:8484.");
+    }
+    final host = uri.host;
+    final port = uri.hasPort ? uri.port : (uri.scheme == 'https' ? 443 : 80);
+    try {
+      final health = await _bare(normalized).get('/api/health', timeout: const Duration(seconds: 15));
+      if (health is! Map || health['app'] != 'dishstash') {
+        return ServerCheck(normalized,
+            problem: "Something answered at $host, but it isn't Dishstash. Check the port number, and that your "
+                'domain points to the Dishstash container.');
+      }
+      final version = health['version']?.toString() ?? '';
+      return ServerCheck(normalized, version: version.split('-').first);
+    } on ApiException catch (e) {
+      final String problem;
+      switch (e.reason) {
+        case 'lookup':
+          problem = "Can't find $host. Check the spelling, and that this phone is online.";
+        case 'refused':
+          problem = '$host was found, but nothing answered on port $port. Check the port number and that the '
+              'Dishstash container is running.';
+        case 'offline':
+          problem = 'This phone is offline.';
+        case 'timeout':
+          problem = "$host didn't answer within 15 seconds. Check the port number and that your server is on.";
+        case 'secure':
+          problem = uri.scheme == 'https'
+              ? "$host was found, but its secure (https) connection failed. If it's an address on your home "
+                  'network, type http:// in front of it.'
+              : "$host was found, but the connection failed. Check the address starts with the right http or https.";
+        case 'unreachable':
+          problem = "Can't reach $host. Check the address and that this phone is online.";
+        default:
+          if (e.status == 404) {
+            problem = "Something answered at $host, but it isn't Dishstash. Check the port number, and that your "
+                'domain points to the Dishstash container.';
+          } else if (e.status == 502 || e.status == 503 || e.status == 504 || e.status >= 520) {
+            problem = "$host works, but the server behind it didn't answer (error ${e.status}). Check the Dishstash "
+                'container is running and that your tunnel or proxy points to it.';
+          } else {
+            problem = '$host answered with error ${e.status}: ${e.message}';
+          }
+      }
+      return ServerCheck(normalized, problem: problem);
+    }
+  }
+
   /// Checks the address is an Dishstash server. Returns true when it still needs its first account.
   Future<bool> connect(String address) async {
-    final normalized = Api.normalizeServer(address);
-    if (normalized.isEmpty) throw ApiException('Type your server address first.');
+    final check = await checkServer(address);
+    if (!check.ok) throw ApiException(check.problem!);
+    final normalized = check.address;
     final probe = _bare(normalized);
-    final health = await probe.get('/api/health');
-    if (health is! Map || health['app'] != 'dishstash') {
-      throw ApiException("That address doesn't look like an Dishstash server.");
-    }
     final status = await probe.get('/api/auth/status') as Map;
     server = normalized;
     _api = null;
@@ -306,4 +356,18 @@ class AppScope extends InheritedNotifier<AppState> {
     final scope = context.getInheritedWidgetOfExactType<AppScope>();
     return scope!.notifier!;
   }
+}
+
+/// What testing a server address found: Dishstash and its version, or the [problem] in plain words.
+class ServerCheck {
+  const ServerCheck(this.address, {this.version = '', this.problem});
+
+  /// The address as the app will use it, with http:// or https:// in front.
+  final String address;
+
+  /// The server's version ("1.5.0"), empty for a server too old to say.
+  final String version;
+  final String? problem;
+
+  bool get ok => problem == null;
 }

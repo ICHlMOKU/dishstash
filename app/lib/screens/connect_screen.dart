@@ -23,6 +23,10 @@ class _ConnectScreenState extends State<ConnectScreen> {
   bool _busy = false;
   bool _checked = false;
   bool _serverOk = false;
+  bool _testing = false;
+
+  /// What the Test button found for the address in the box; cleared when the address changes.
+  ServerCheck? _check;
   _Mode _mode = _Mode.signIn;
   String? _invite;
   String? _error;
@@ -69,9 +73,26 @@ class _ConnectScreenState extends State<ConnectScreen> {
     super.dispose();
   }
 
+  Future<void> _test() async {
+    FocusScope.of(context).unfocus();
+    final state = AppScope.read(context);
+    setState(() {
+      _testing = true;
+      _check = null;
+      _error = null;
+    });
+    try {
+      final check = await state.checkServer(_server.text);
+      if (mounted) setState(() => _check = check);
+    } finally {
+      if (mounted) setState(() => _testing = false);
+    }
+  }
+
   Future<void> _probe(String address) async {
     setState(() {
       _busy = true;
+      _check = null;
       _error = null;
     });
     try {
@@ -157,11 +178,12 @@ class _ConnectScreenState extends State<ConnectScreen> {
   }
 
   List<Widget> _serverStep(ThemeData theme) {
+    final working = _busy || _testing;
     return [
       Text('Your server', style: theme.textTheme.titleMedium),
       const SizedBox(height: 6),
       Text(
-        'The address of Dishstash on your Unraid server, for example recipes.yourdomain.com or 192.168.1.20:8484.',
+        'The address of Dishstash on your server, for example recipes.yourdomain.com or 192.168.1.20:8484.',
         style: theme.textTheme.bodySmall,
       ),
       const SizedBox(height: 12),
@@ -171,15 +193,65 @@ class _ConnectScreenState extends State<ConnectScreen> {
         autocorrect: false,
         textInputAction: TextInputAction.go,
         decoration: fieldDecoration(context, hint: 'recipes.yourdomain.com', prefix: const Icon(Icons.dns_outlined)),
+        onChanged: (_) {
+          if (_check != null) setState(() => _check = null);
+        },
         onSubmitted: (_) => _probe(_server.text),
       ),
+      if (_check != null) _checkLine(theme, _check!),
       const SizedBox(height: 16),
-      FilledButton(
-        onPressed: _busy ? null : () => _probe(_server.text),
-        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-        child: _busy ? const _Spinner() : const Text('Connect'),
+      Row(
+        children: [
+          Expanded(
+            child: FilledButton.tonalIcon(
+              key: const ValueKey('test-server'),
+              onPressed: working ? null : _test,
+              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+              icon: _testing
+                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.wifi_tethering_rounded),
+              label: Text(_testing ? 'Testing…' : 'Test'),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: FilledButton(
+              onPressed: working ? null : () => _probe(_server.text),
+              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+              child: _busy ? const _Spinner() : const Text('Connect'),
+            ),
+          ),
+        ],
       ),
     ];
+  }
+
+  /// Green with the version when Dishstash answered, red with what's wrong when it didn't.
+  Widget _checkLine(ThemeData theme, ServerCheck check) {
+    final good = theme.brightness == Brightness.dark ? const Color(0xFF8FD18F) : const Color(0xFF2E7D32);
+    final color = check.ok ? good : Palette.pomegranate;
+    final String text;
+    if (check.ok) {
+      text = check.version.isEmpty ? 'Dishstash found at ${check.address}' : 'Dishstash ${check.version} found at ${check.address}';
+    } else {
+      text = check.problem!;
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(check.ok ? Icons.check_circle_rounded : Icons.error_outline_rounded, color: color, size: 20),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              text,
+              style: theme.textTheme.bodyMedium?.copyWith(color: color, fontWeight: check.ok ? FontWeight.w700 : null),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   List<Widget> _accountStep(ThemeData theme, AppState state) {
@@ -240,6 +312,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 setState(() {
                   _server.text = '';
                   _serverOk = false;
+                  _check = null;
                   _error = null;
                 });
               },

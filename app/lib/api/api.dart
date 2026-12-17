@@ -9,10 +9,15 @@ import '../util/app_log.dart';
 
 /// An error with a message that can be shown to the person as-is.
 class ApiException implements Exception {
-  ApiException(this.message, [this.status = 0]);
+  ApiException(this.message, [this.status = 0, this.reason = '']);
 
   final String message;
   final int status;
+
+  /// Why the server couldn't be reached, when it couldn't: "lookup" (the name wasn't found), "refused" (nothing
+  /// answered on that port), "offline", "timeout", "secure" (the https connection failed) or "unreachable".
+  /// Empty when the server answered.
+  final String reason;
 
   @override
   String toString() => message;
@@ -67,8 +72,8 @@ class Api {
     return uri.replace(queryParameters: query);
   }
 
-  Future<dynamic> get(String path, {Map<String, String>? query}) {
-    return _send('GET $path', () => _client.get(_uri(path, query), headers: _headers));
+  Future<dynamic> get(String path, {Map<String, String>? query, Duration timeout = _timeout}) {
+    return _send('GET $path', () => _client.get(_uri(path, query), headers: _headers), timeout: timeout);
   }
 
   Future<dynamic> post(String path, [Object? body]) {
@@ -104,6 +109,18 @@ class Api {
     }, timeout: const Duration(seconds: 120));
   }
 
+  /// Sorts the phone's own words for a failed connection into a [ApiException.reason].
+  static String _whyUnreachable(String detail) {
+    final text = detail.toLowerCase();
+    if (text.contains('host lookup') || text.contains('no address associated') || text.contains('nodename nor servname')) {
+      return 'lookup';
+    }
+    if (text.contains('connection refused')) return 'refused';
+    if (text.contains('network is unreachable')) return 'offline';
+    if (text.contains('handshake') || text.contains('certificate')) return 'secure';
+    return 'unreachable';
+  }
+
   /// Sends one request; [what] ("GET /api/recipes") names it in the phone's log when it fails.
   Future<dynamic> _send(String what, Future<http.Response> Function() call, {Duration timeout = _timeout}) async {
     http.Response response;
@@ -111,16 +128,17 @@ class Api {
       response = await call().timeout(timeout);
     } on TimeoutException {
       AppLog.warning('$what: no answer within ${timeout.inSeconds} s', source: 'server');
-      throw ApiException('Your server took too long to answer. Try again.');
+      throw ApiException('Your server took too long to answer. Try again.', 0, 'timeout');
     } on SocketException catch (e) {
-      AppLog.warning("$what: can't reach the server (${e.message})", source: 'server');
-      throw ApiException("Can't reach your server. Check you're online and the server address is right.");
+      final detail = [e.message, e.osError?.message].whereType<String>().where((part) => part.isNotEmpty).join(': ');
+      AppLog.warning("$what: can't reach the server ($detail)", source: 'server');
+      throw ApiException("Can't reach your server. Check you're online and the server address is right.", 0, _whyUnreachable(detail));
     } on http.ClientException catch (e) {
       AppLog.warning("$what: can't reach the server (${e.message})", source: 'server');
-      throw ApiException("Can't reach your server. Check you're online and the server address is right.");
+      throw ApiException("Can't reach your server. Check you're online and the server address is right.", 0, _whyUnreachable(e.message));
     } on HandshakeException catch (e) {
       AppLog.warning('$what: secure connection failed (${e.message})', source: 'server');
-      throw ApiException("Your server's secure connection failed. Check the address starts with the right https or http.");
+      throw ApiException("Your server's secure connection failed. Check the address starts with the right https or http.", 0, 'secure');
     }
     final text = utf8.decode(response.bodyBytes);
     dynamic data;

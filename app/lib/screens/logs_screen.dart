@@ -206,9 +206,13 @@ class _LogRow extends StatelessWidget {
         color = scheme.onSurfaceVariant;
     }
     final now = DateTime.now();
-    final sameDay = line.time.year == now.year && line.time.month == now.month && line.time.day == now.day;
     String two(int n) => n.toString().padLeft(2, '0');
-    final time = '${sameDay ? '' : '${line.time.day}/${line.time.month} '}${two(line.time.hour)}:${two(line.time.minute)}:${two(line.time.second)}';
+    String clock(DateTime t) {
+      final sameDay = t.year == now.year && t.month == now.month && t.day == now.day;
+      return '${sameDay ? '' : '${t.day}/${t.month} '}${two(t.hour)}:${two(t.minute)}:${two(t.second)}';
+    }
+
+    final time = line.count > 1 ? '${clock(line.first)} – ${clock(line.time)}' : clock(line.time);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 10),
       child: Column(
@@ -223,6 +227,10 @@ class _LogRow extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               Text(time, style: theme.textTheme.bodySmall),
+              if (line.count > 1) ...[
+                const SizedBox(width: 6),
+                Text('×${line.count}', style: theme.textTheme.bodySmall?.copyWith(color: color, fontWeight: FontWeight.w800)),
+              ],
               if (line.source.isNotEmpty) ...[
                 const SizedBox(width: 8),
                 Flexible(child: Text(line.source, style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w700), overflow: TextOverflow.ellipsis)),

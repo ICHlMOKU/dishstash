@@ -7,6 +7,7 @@ import 'common.dart';
 
 /// One AI in Settings → Smart import: its switch, its key (or Ollama's address), a Test button that turns it on
 /// when the key works, and the model to use. [onSettings] gets the server's new settings after every change.
+/// It sits in a reorderable list: its handle drags it to another place in the order.
 class AiProviderCard extends StatefulWidget {
   const AiProviderCard({
     super.key,
@@ -14,18 +15,16 @@ class AiProviderCard extends StatefulWidget {
     required this.position,
     required this.firstOn,
     required this.onSettings,
-    this.onMoveUp,
   });
 
   final AiProvider provider;
 
-  /// Its place in the order, from 1.
+  /// Its place in the order, from 1. Its index in the reorderable list is one less.
   final int position;
 
   /// It is the first AI that is on, so it is the one asked.
   final bool firstOn;
   final ValueChanged<Map> onSettings;
-  final VoidCallback? onMoveUp;
 
   @override
   State<AiProviderCard> createState() => _AiProviderCardState();
@@ -181,8 +180,19 @@ class _AiProviderCardState extends State<AiProviderCard> {
                   ],
                 ),
               ),
-              if (widget.onMoveUp != null)
-                IconButton(tooltip: 'Ask this one earlier', onPressed: _busy ? null : widget.onMoveUp, icon: const Icon(Icons.arrow_upward_rounded)),
+              ReorderableDragStartListener(
+                key: ValueKey('drag-${_p.kind}'),
+                index: widget.position - 1,
+                enabled: !_busy,
+                child: Tooltip(
+                  message: 'Drag to change the order',
+                  child: SizedBox(
+                    width: 44,
+                    height: 44,
+                    child: Icon(Icons.drag_indicator_rounded, color: scheme.onSurfaceVariant),
+                  ),
+                ),
+              ),
               Switch(
                 value: _p.enabled && _p.ready,
                 activeThumbColor: Palette.saffron,

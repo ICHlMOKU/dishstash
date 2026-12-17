@@ -3,14 +3,28 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
-## [Unreleased]
+## [1.5.0] - 2026-12-18
 
-### Server
-- Facebook reels and videos work without signing in: the page is read the way a browser reads it, which gives the
-  reel's real address, the whole caption and a direct link to the video. With a Facebook sign-in, the video
-  downloader is also asked for the full description.
-- Each social import says in the log how the post was read (caption length, video or not) and when its video
-  couldn't be saved.
+### Added
+- Test your server's address before connecting. The first screen, which "Use a different server" also leads to,
+  has a Test button: green with the Dishstash version that answered, or red with what's wrong in plain words
+  (the name can't be found, nothing answers on that port, the https connection failed, something other than
+  Dishstash answered, or the tunnel or proxy works but the server behind it doesn't). Connect gives the same
+  answers when it fails.
+- Change the order of your AIs by dragging a card by its handle in Settings → Smart import. The top one that is
+  on is asked first. This replaces the up arrow.
+- Facebook reels and videos work without signing in: the server reads the page the way a browser does, which
+  gives the reel's real address, its whole caption and a direct link to the video. With a Facebook sign-in, the
+  video downloader is also asked for the full description.
+
+### Changed
+- The phone's log shows the same problem happening again and again (a screen retrying while the server can't be
+  reached) as one line with a count and the time it started, instead of a new line every few seconds.
+- Each social import says in the server log how the post was read (caption length, video or not) and when its
+  video couldn't be saved.
+- A new version of the app also rebuilds the server image, so both carry the same version number.
+
+### Fixed
 - Gemini: the request asks for JSON with Google's named value `APPLICATION_JSON` (the text "application/json"
   was refused with 400), and a model that doesn't know the newer request form falls back to the older one.
 

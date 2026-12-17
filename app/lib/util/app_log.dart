@@ -5,17 +5,23 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// The version this app was built as (the build passes it in); "dev" for a local build.
 const String appVersion = String.fromEnvironment('APP_VERSION', defaultValue: 'dev');
 
-/// One line of the phone's log.
+/// One line of the phone's log. The same problem logged again soon after is kept as one line with a [count].
 class LogLine {
-  LogLine(this.time, this.level, this.source, this.message);
+  LogLine(this.time, this.level, this.source, this.message, {this.count = 1, DateTime? first}) : first = first ?? time;
 
-  factory LogLine.fromJson(Map<String, dynamic> json) => LogLine(
-        DateTime.tryParse(json['time']?.toString() ?? '')?.toLocal() ?? DateTime.now(),
-        json['level']?.toString() ?? 'info',
-        json['source']?.toString() ?? '',
-        json['message']?.toString() ?? '',
-      );
+  factory LogLine.fromJson(Map<String, dynamic> json) {
+    final time = DateTime.tryParse(json['time']?.toString() ?? '')?.toLocal() ?? DateTime.now();
+    return LogLine(
+      time,
+      json['level']?.toString() ?? 'info',
+      json['source']?.toString() ?? '',
+      json['message']?.toString() ?? '',
+      count: (json['count'] as num?)?.toInt() ?? 1,
+      first: DateTime.tryParse(json['first']?.toString() ?? '')?.toLocal(),
+    );
+  }
 
+  /// When it last happened.
   final DateTime time;
 
   /// "info", "warning" or "error".
@@ -25,11 +31,27 @@ class LogLine {
   final String source;
   final String message;
 
+  /// How many times it happened, from [first] to [time].
+  final int count;
+  final DateTime first;
+
   bool get isProblem => level == 'warning' || level == 'error';
 
-  Map<String, dynamic> toJson() => {'time': time.toUtc().toIso8601String(), 'level': level, 'source': source, 'message': message};
+  Map<String, dynamic> toJson() => {
+        'time': time.toUtc().toIso8601String(),
+        'level': level,
+        'source': source,
+        'message': message,
+        if (count > 1) 'count': count,
+        if (count > 1) 'first': first.toUtc().toIso8601String(),
+      };
 
-  String asText() => '${time.toIso8601String().substring(0, 19).replaceFirst('T', ' ')} ${level.toUpperCase()} $source: $message';
+  static String _clock(DateTime time) => time.toIso8601String().substring(0, 19).replaceFirst('T', ' ');
+
+  String asText() {
+    final repeats = count > 1 ? ' (×$count since ${_clock(first)})' : '';
+    return '${_clock(time)} ${level.toUpperCase()} $source: $message$repeats';
+  }
 }
 
 /// What this phone did and what went wrong: failed requests to the server, errors and crashes.
@@ -39,6 +61,8 @@ class AppLog {
 
   static const _keep = 400;
   static const _key = 'app_log';
+  static const _lookBack = 20;
+  static const _repeatWindow = Duration(minutes: 10);
   static final List<LogLine> _lines = [];
   static bool _queued = false;
   static Future<void> _saved = Future<void>.value();
@@ -70,9 +94,31 @@ class AppLog {
   }
 
   static void _add(String level, String source, String message) {
-    _lines.add(LogLine(DateTime.now(), level, source, message.replaceAll(_secrets, '[hidden]')));
+    final now = DateTime.now();
+    final text = message.replaceAll(_secrets, '[hidden]');
+    final repeat = _recentSame(level, source, text, now);
+    if (repeat != null) {
+      // A screen retrying while the server can't be reached writes the same problem every few seconds:
+      // keep it as one line, moved to the end, with a count and the time it started.
+      final old = _lines.removeAt(repeat);
+      _lines.add(LogLine(now, level, source, text, count: old.count + 1, first: old.first));
+    } else {
+      _lines.add(LogLine(now, level, source, text));
+    }
     if (_lines.length > _keep) _lines.removeRange(0, _lines.length - _keep);
     _queueSave();
+  }
+
+  /// Where the same problem is among the last few lines, if it last happened in the past ten minutes.
+  static int? _recentSame(String level, String source, String message, DateTime now) {
+    if (level != 'warning' && level != 'error') return null;
+    for (var i = _lines.length - 1; i >= 0 && i >= _lines.length - _lookBack; i--) {
+      final line = _lines[i];
+      if (line.level == level && line.source == source && line.message == message) {
+        return now.difference(line.time) <= _repeatWindow ? i : null;
+      }
+    }
+    return null;
   }
 
   /// Writes the log to the phone after the current write; many lines added at once are written together.
