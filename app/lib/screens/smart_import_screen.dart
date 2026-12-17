@@ -57,9 +57,9 @@ class _SmartImportScreenState extends State<SmartImportScreen> {
     await AppScope.read(context).refreshStatus();
   }
 
-  /// A card was dragged from [from] to [to]: show the new order at once and save it on the server.
+  /// A card was dragged from [from] to [to] (its place once it's out of the list): show the new order at once
+  /// and save it on the server.
   Future<void> _reorder(int from, int to) async {
-    if (to > from) to -= 1;
     if (to == from) return;
     final api = AppScope.read(context).api;
     final before = _providers;
@@ -208,7 +208,7 @@ class _SmartImportScreenState extends State<SmartImportScreen> {
                   padding: const EdgeInsets.symmetric(horizontal: 20),
                   sliver: SliverReorderableList(
                     itemCount: _providers.length,
-                    onReorder: _reorder,
+                    onReorderItem: _reorder,
                     proxyDecorator: _lifted,
                     itemBuilder: (context, i) => AiProviderCard(
                       key: ValueKey('ai-${_providers[i].kind}'),
