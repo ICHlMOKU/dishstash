@@ -45,6 +45,9 @@ const _unitWords = <String, String>{
   'packets': 'packet', 'packet': 'packet', 'packs': 'packet', 'pack': 'packet',
   'jars': 'jar', 'jar': 'jar',
   'heads': 'head', 'head': 'head',
+  'pints': 'pint', 'pint': 'pint', 'pt': 'pint',
+  'quarts': 'quart', 'quart': 'quart', 'qt': 'quart',
+  'gallons': 'gallon', 'gallon': 'gallon', 'gal': 'gallon',
   'cm': 'cm',
 };
 
@@ -62,11 +65,58 @@ const _plural = {
   'packet': 'packets',
   'jar': 'jars',
   'head': 'heads',
+  'pint': 'pints',
+  'quart': 'quarts',
+  'gallon': 'gallons',
 };
 
 const _number = r'(?:\d+\s+\d+/\d+|\d+/\d+|\d+(?:[.,]\d+)?\s*[½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞]|\d+(?:[.,]\d+)?|[½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞])';
 final _qty = RegExp('^\\s*($_number)(?:\\s*(?:-|–|—|to|or)\\s*($_number))?', caseSensitive: false);
 final _unitRe = RegExp(r'^\s*([A-Za-z]+)\.?(?=\s|$|\)|,)');
+final _flOz = RegExp(r'^\s*(fl\.?\s*oz)\.?(?=\s|$|\)|,)', caseSensitive: false);
+
+/// The unit right at the start of [text]: its short form ("cup", "g", "floz"), the words as written and where
+/// they end. Null when [text] doesn't start with a unit this file knows.
+(String, String, int)? _unitAt(String text) {
+  final fl = _flOz.firstMatch(text);
+  if (fl != null) return ('floz', fl.group(1)!, fl.end);
+  final match = _unitRe.firstMatch(text);
+  if (match == null) return null;
+  final word = match.group(1) ?? '';
+  final known = _unitWords[word.toLowerCase()];
+  return known == null ? null : (known, word, match.end);
+}
+
+/// The amount at the start of an ingredient line, read as numbers: "1-2 cups flour" → 1, 2, "cup", " flour".
+class LeadingAmount {
+  const LeadingAmount(this.leading, this.low, this.high, this.unit, this.rest);
+
+  /// Spaces before the amount.
+  final String leading;
+  final double low;
+
+  /// The top of a range ("1-2 cups"), or null.
+  final double? high;
+
+  /// The unit's short form ("cup", "g", "tbsp", "floz"), or null when there is none or it isn't known.
+  final String? unit;
+
+  /// Everything after the amount and its unit: " plain flour".
+  final String rest;
+}
+
+/// Reads the amount at the start of an ingredient line; null when the line doesn't start with one.
+LeadingAmount? readAmount(String text) {
+  final match = _qty.firstMatch(text);
+  if (match == null) return null;
+  final low = parseNumber(match.group(1) ?? '');
+  if (low == null) return null;
+  final high = match.group(2) != null ? parseNumber(match.group(2)!) : null;
+  final after = text.substring(match.end);
+  final unit = _unitAt(after);
+  final leading = text.substring(0, text.length - text.trimLeft().length);
+  return LeadingAmount(leading, low, high, unit?.$1, unit == null ? after : after.substring(unit.$3));
+}
 
 double? parseNumber(String raw) {
   var text = raw.trim();
@@ -149,17 +199,9 @@ String scaleIngredient(String text, double factor) {
   if (low == null) return text;
   final high = match.group(2) != null ? parseNumber(match.group(2)!) : null;
   var rest = text.substring(match.end);
-  String? unit;
-  String unitText = '';
-  final unitMatch = _unitRe.firstMatch(rest);
-  if (unitMatch != null) {
-    final word = unitMatch.group(1) ?? '';
-    final known = _unitWords[word.toLowerCase()];
-    if (known != null) {
-      unit = known;
-      unitText = word;
-    }
-  }
+  final found = _unitAt(rest);
+  final unit = found?.$1;
+  final unitText = found?.$2 ?? '';
   var amount = formatAmount(low * factor, unit);
   if (high != null) amount = '$amount–${formatAmount(high * factor, unit)}';
   if (unit != null && _plural.containsKey(unit) && unitText.isNotEmpty) {
@@ -182,10 +224,8 @@ String scaleIngredient(String text, double factor) {
   final match = _qty.firstMatch(text);
   if (match == null) return ('', text.trim());
   var end = match.end;
-  final unitMatch = _unitRe.firstMatch(text.substring(end));
-  if (unitMatch != null && _unitWords.containsKey((unitMatch.group(1) ?? '').toLowerCase())) {
-    end += unitMatch.end;
-  }
+  final unit = _unitAt(text.substring(end));
+  if (unit != null) end += unit.$3;
   var name = text.substring(end).trim();
   if (name.toLowerCase().startsWith('of ')) name = name.substring(3).trim();
   if (name.isEmpty) return ('', text.trim());
