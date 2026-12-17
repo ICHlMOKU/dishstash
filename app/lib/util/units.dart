@@ -8,7 +8,7 @@ import 'ingredients.dart';
 enum Units {
   asWritten('As written', 'Amounts stay the way the recipe wrote them'),
   metric('Metric', 'Grams, kilograms, millilitres and litres, °C'),
-  us('US', 'Ounces, pounds, cups and spoons, °F');
+  us('US', 'Ounces and pounds, °F');
 
   const Units(this.label, this.detail);
 
@@ -31,7 +31,6 @@ const _mlPer = {
   'gallon': 3785.41,
 };
 const _metricUnits = {'g', 'kg', 'mg', 'ml', 'l'};
-const _usUnits = {'oz', 'lb', 'tsp', 'tbsp', 'cup', 'floz', 'pint', 'quart', 'gallon', 'stick'};
 const _gramsPerStickOfButter = 113.4;
 
 /// How much a millilitre of an ingredient weighs, and whether it is poured (shown in ml) or weighed (in g).
@@ -245,7 +244,7 @@ String showIngredient(String text, {double factor = 1, Units units = Units.asWri
   final food = _foodIn(amount.rest);
   final converted = units == Units.metric
       ? _toMetric(unit, low, high, food, grams == null ? null : grams * factor)
-      : _toUs(unit, low, high, food?.$2);
+      : _toUs(unit, low, high, food, grams == null ? null : grams * factor);
   if (converted == null) return scaleIngredient(text, factor);
   return '${amount.leading}$converted${amount.rest}';
 }
@@ -262,12 +261,13 @@ String _showEastern(EasternAmount amount, double factor, Units units, double? gr
   final found = _foodIn(amount.name);
   final converted = units == Units.metric
       ? _toMetric(unit, low, high, found, grams == null ? null : grams * factor)
-      : _toUs(unit, low, high, found?.$2);
+      : _toUs(unit, low, high, found, grams == null ? null : grams * factor);
   if (converted == null) return scaleEastern(amount, factor);
-  // "1¾ lb", "200–400 g": its numbers, then its unit
-  final cut = converted.lastIndexOf(' ');
+  // "1¾ lb", "200–400 g", "7 fl oz": its numbers, then its unit
+  final fluid = converted.endsWith(' fl oz');
+  final cut = fluid ? converted.length - ' fl oz'.length : converted.lastIndexOf(' ');
   final numbers = converted.substring(0, cut).split('–');
-  final label = switch (converted.substring(cut + 1)) { 'L' => 'l', 'cups' => 'cup', final other => other };
+  final label = fluid ? 'oz' : switch (converted.substring(cut + 1)) { 'L' => 'l', final other => other };
   return amount.rebuild(_decimal(numbers.first), numbers.length > 1 ? _decimal(numbers[1]) : null, amount.unitWords(label));
 }
 
@@ -302,17 +302,31 @@ String? _toMetric(String unit, double low, double? high, (String, _Food)? found,
   return _metricVolume(low * mlPer, _times(high, mlPer));
 }
 
-String? _toUs(String unit, double low, double? high, _Food? food) {
-  if (_usUnits.contains(unit)) return null;
-  final mlPer = _mlPer[unit];
-  if (mlPer != null) return _usVolume(low * mlPer, _times(high, mlPer));
-  final gramsPer = _gramsPer[unit];
-  if (gramsPer == null || unit == 'mg') return null;
-  if (food != null) {
-    // flour, sugar, butter, milk… are measured by the cup and spoon in US kitchens
-    return _usVolume(low * gramsPer / food.gramsPerMl, _times(high, gramsPer / food.gramsPerMl));
+String? _toUs(String unit, double low, double? high, (String, _Food)? found, double? grams) {
+  // US means ounces: weights in oz and lb, liquids in fl oz, and spoons and cups of anything that can be weighed
+  // turned into ounces, the way metric turns them into grams (asked 18 Dec: "as is, gram, and O's").
+  if (unit == 'oz' || unit == 'lb' || unit == 'floz' || unit == 'mg') return null;
+  final food = found?.$2;
+  if (unit == 'stick') {
+    return found?.$1 == 'butter' ? _usWeight(low * _gramsPerStickOfButter, _times(high, _gramsPerStickOfButter)) : null;
   }
-  return _usWeight(low * gramsPer, _times(high, gramsPer));
+  final gramsPer = _gramsPer[unit];
+  if (gramsPer != null) {
+    return food != null && food.liquid
+        ? _usFluid(low * gramsPer / food.gramsPerMl, _times(high, gramsPer / food.gramsPerMl))
+        : _usWeight(low * gramsPer, _times(high, gramsPer));
+  }
+  final mlPer = _mlPer[unit];
+  if (mlPer == null) return null;
+  if (food != null) {
+    return food.liquid
+        ? _usFluid(low * mlPer, _times(high, mlPer))
+        : _usWeight(low * mlPer * food.gramsPerMl, _times(high, mlPer * food.gramsPerMl));
+  }
+  if (grams != null && grams > 0 && high == null) return _usWeight(grams, null);
+  if (unit == 'ml' || unit == 'l') return _usFluid(low * mlPer, _times(high, mlPer));
+  // a spoon or cup of something that can't be weighed stays as it is
+  return null;
 }
 
 String _trim(double value, int places) {
@@ -351,10 +365,6 @@ String _metricVolume(double low, double? high) {
   return '$number ${litres ? 'L' : 'ml'}';
 }
 
-const _cupSteps = [0.0, 1 / 8, 1 / 4, 1 / 3, 1 / 2, 2 / 3, 3 / 4, 1.0];
-const _cupGlyphs = ['', '⅛', '¼', '⅓', '½', '⅔', '¾', ''];
-const _teaspoonSteps = [0.0, 1 / 8, 1 / 4, 1 / 2, 3 / 4, 1.0];
-const _teaspoonGlyphs = ['', '⅛', '¼', '½', '¾', ''];
 const _quarterSteps = [0.0, 1 / 4, 1 / 2, 3 / 4, 1.0];
 const _quarterGlyphs = ['', '¼', '½', '¾', ''];
 const _halfSteps = [0.0, 1 / 2, 1.0];
@@ -378,18 +388,19 @@ String _fraction(double value, List<double> steps, List<String> glyphs) {
   return whole == 0 ? glyphs[best] : '$whole${glyphs[best]}';
 }
 
-String _usVolume(double lowMl, double? highMl) {
-  final top = highMl ?? lowMl;
-  // under a tablespoon in teaspoons, under a quarter cup in tablespoons, then cups
-  final (unit, per, steps, glyphs) = top < 14
-      ? ('tsp', _mlPer['tsp']!, _teaspoonSteps, _teaspoonGlyphs)
-      : top < 59
-          ? ('tbsp', _mlPer['tbsp']!, _halfSteps, _halfGlyphs)
-          : ('cup', _mlPer['cup']!, _cupSteps, _cupGlyphs);
-  String one(double ml) => _fraction(ml / per, steps, glyphs);
+/// Liquids in fluid ounces: "7 fl oz", "½ fl oz", "0.2 fl oz".
+String _usFluid(double lowMl, double? highMl) {
+  String one(double ml) {
+    final ounces = ml / _mlPer['floz']!;
+    if (ounces < 1) {
+      final text = _trim(ounces, 1);
+      return text == '0' ? '0.1' : text;
+    }
+    return ounces < 4 ? _fraction(ounces, _quarterSteps, _quarterGlyphs) : _fraction(ounces, _halfSteps, _halfGlyphs);
+  }
+
   final number = highMl == null ? one(lowMl) : '${one(lowMl)}–${one(highMl)}';
-  final label = unit == 'cup' && top / per > 1.06 ? 'cups' : unit;
-  return '$number $label';
+  return '$number fl oz';
 }
 
 String _usWeight(double lowGrams, double? highGrams) {

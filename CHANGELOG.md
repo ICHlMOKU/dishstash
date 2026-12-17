@@ -3,6 +3,13 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.6.3] - 2026-12-18
+
+### Changed
+- **US now means ounces**, the way Metric means grams: weights in oz and lb, liquids in fl oz, and spoons and
+  cups of anything that can be weighed in ounces ("۵۰ گرم نمک" → "۱.۷۵ اونس نمک", "1 cup flour" → "4½ oz").
+  It used to turn grams into cups and spoons and leave spoons alone, which looked like it did nothing.
+
 ## [1.6.2] - 2026-12-18
 
 ### Added

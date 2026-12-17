@@ -475,7 +475,7 @@ void main() {
     await _settle(tester);
     expect(state.units, Units.us);
     expect((await SharedPreferences.getInstance()).getString('units'), 'us', reason: 'kept on the phone');
-    expect(find.textContaining('US: Ounces, pounds'), findsOneWidget);
+    expect(find.textContaining('US: Ounces and pounds'), findsOneWidget);
     await _finish(tester, state);
 
     // The same switch sits above the ingredients: one tap changes every amount there and then.

@@ -42,20 +42,23 @@ void main() {
     expect(metric('کره ۲۰ گرم'), 'کره ۲۰ گرم');
   });
 
-  test('US: weights to ounces and pounds, measured things to cups and spoons', () {
+  test('US: everything that can be weighed in ounces and pounds, liquids in fluid ounces', () {
     expect(us('800g chicken breast, cubed'), '1¾ lb chicken breast, cubed');
     expect(us('1 kg potatoes'), '2¼ lb potatoes');
     expect(us('200 g feta'), '7 oz feta');
-    expect(us('500 g plain flour'), '4 cups plain flour');
-    expect(us('250 g butter'), '1⅛ cups butter');
-    expect(us('20 g butter'), '1½ tbsp butter');
-    expect(us('10 g salt'), '1¾ tsp salt');
-    expect(us('200 ml milk'), '¾ cup milk');
-    expect(us('1 l water'), '4¼ cups water');
-    expect(us('30 ml olive oil'), '2 tbsp olive oil');
-    expect(us('5 ml vanilla extract'), '1 tsp vanilla extract');
-    expect(us('100 g sugar'), '½ cup sugar');
-    expect(us('2 cups milk'), '2 cups milk', reason: 'already US');
+    expect(us('500 g plain flour'), '1 lb plain flour');
+    expect(us('250 g butter'), '9 oz butter');
+    expect(us('20 g butter'), '0.7 oz butter');
+    expect(us('10 g salt'), '0.4 oz salt');
+    expect(us('100 g sugar'), '3½ oz sugar');
+    expect(us('1 cup flour'), '4½ oz flour', reason: 'a cup of flour, weighed');
+    expect(us('200 ml milk'), '7 fl oz milk');
+    expect(us('2 cups milk'), '16 fl oz milk');
+    expect(us('1 l water'), '34 fl oz water');
+    expect(us('30 ml olive oil'), '1 fl oz olive oil');
+    expect(us('5 ml vanilla extract'), '0.2 fl oz vanilla extract');
+    expect(us('2 tbsp chopped parsley'), '2 tbsp chopped parsley', reason: "a spoon of what can't be weighed stays");
+    expect(us('6 oz milk'), '6 oz milk', reason: 'already ounces');
     expect(us('400 g chicken', factor: 2), '1¾ lb chicken');
   });
 

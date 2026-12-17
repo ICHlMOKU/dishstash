@@ -27,11 +27,17 @@ void main() {
         showIngredient(line, factor: factor, units: Units.metric, grams: grams);
     String us(String line) => showIngredient(line, units: Units.us);
 
+    // the chicken ham's brine, as Armin saw it on 18 Dec, in ounces
+    expect(us('۸۰۰ گرم آب'), '۲۷ اونس آب');
+    expect(us('۵۰ گرم نمک'), '۱.۷۵ اونس نمک');
+    expect(us('۲۰ تا ۳۰ گرم شکر'), '۰.۷ تا ۱ اونس شکر');
+    expect(us('۱ قاشق غذاخوری سرکه سفید'), '۰.۵ اونس سرکه سفید');
+    expect(us('۱ قاشق چای‌خوری پاپریکا'), '۰.۱ اونس پاپریکا');
     expect(us('۸۰۰ گرم گوشت گوساله'), '۱.۷۵ پوند گوشت گوساله');
-    expect(us('۲۰ گرم کره'), '۱.۵ قاشق غذاخوری کره');
-    expect(us('کره ۲۰ گرم'), 'کره ۱.۵ قاشق غذاخوری');
-    expect(us('۵۰ گرم نمک'), '۳ قاشق غذاخوری نمک');
-    expect(us('۱ پیمانه شیر'), '۱ پیمانه شیر', reason: 'a cup is already a US measure');
+    expect(us('۲۰ گرم کره'), '۰.۷ اونس کره');
+    expect(us('کره ۲۰ گرم'), 'کره ۰.۷ اونس');
+    expect(us('۱ پیمانه شیر'), '۸ اونس شیر');
+    expect(us('۱ قاشق چای‌خوری گل محمدی'), '۱ قاشق چای‌خوری گل محمدی', reason: "can't be weighed: stays");
 
     expect(metric('۳ قاشق غذاخوری رب گوجه'), '۴۹ گرم رب گوجه');
     expect(metric('۱ قاشق چای‌خوری نمک'), '۶ گرم نمک');
