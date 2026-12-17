@@ -102,13 +102,14 @@ def test_each_service_is_asked_for_an_answer_in_the_recipe_shape(clean_ai, monke
     sent = web.sent[-1]
     assert sent["url"].endswith("/models/gemini-3.8-flash:generateContent")
     assert sent["headers"]["x-goog-api-key"] == "AIza-3333"
-    assert sent["json"]["generationConfig"]["responseFormat"]["text"]["schema"] == RECIPE_SHAPE
+    assert sent["json"]["generationConfig"]["responseFormat"]["text"] == {"mimeType": "APPLICATION_JSON", "schema": RECIPE_SHAPE}
 
 
 def test_gemini_falls_back_to_the_earlier_request_form(clean_ai, monkeypatch):
     def gemini(payload):
         if "responseFormat" in payload["generationConfig"]:
-            return Answer(400, {"error": {"message": 'Invalid JSON payload received. Unknown name "responseFormat"'}})
+            # Google names the field in snake case in its errors.
+            return Answer(400, {"error": {"message": "Invalid JSON payload received. Unknown name \"response_format\" at 'generation_config'"}})
         return Answer(200, {"candidates": [{"content": {"parts": [{"text": '{"title": "Ash"}'}]}}]})
 
     web = FakeWeb({":generateContent": gemini})

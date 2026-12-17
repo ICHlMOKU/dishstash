@@ -3,6 +3,12 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [Unreleased]
+
+### Server
+- Gemini: the request asks for JSON with Google's named value `APPLICATION_JSON` (the text "application/json"
+  was refused with 400), and a model that doesn't know the newer request form falls back to the older one.
+
 ## [1.4.1] - 2026-12-18
 
 ### Added

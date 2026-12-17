@@ -328,12 +328,16 @@ def _ask_gemini(provider: Provider, prompt: str, schema: dict, timeout: float) -
     headers = {"x-goog-api-key": provider.key}
     contents = [{"role": "user", "parts": [{"text": prompt}]}]
     config = {"temperature": 0, "maxOutputTokens": CLOUD_ANSWER_TOKENS}
-    # The current form, as in Google's structured-output guide (read 2026-12-18).
-    current = {**config, "responseFormat": {"text": {"mimeType": "application/json", "schema": schema}}}
+    # The current form (GenerationConfig.responseFormat, API reference read 2026-12-18). Its text.mimeType is a named
+    # value, APPLICATION_JSON; the MIME text "application/json" is refused with 400 "Invalid value at
+    # 'generation_config.response_format.text.mime_type'" (seen on Tower, 18 Dec 04:11).
+    current = {**config, "responseFormat": {"text": {"mimeType": "APPLICATION_JSON", "schema": schema}}}
     try:
         data = _send(provider, "POST", url, timeout, json={"contents": contents, "generationConfig": current}, headers=headers)
     except AIUnavailable as exc:
-        if "(400)" not in str(exc) or "responseFormat" not in str(exc):
+        # Google writes the field as response_format in its errors and responseFormat in requests.
+        said = str(exc).replace("_", "").lower()
+        if "(400)" not in said or "responseformat" not in said:
             raise
         # Models that only know the earlier form of the same request.
         earlier = {**config, "responseMimeType": "application/json", "responseJsonSchema": schema}
