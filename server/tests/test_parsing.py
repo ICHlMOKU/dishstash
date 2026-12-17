@@ -401,3 +401,69 @@ def test_caption_parts_are_found():
     assert [(p.name, p.kind) for p in split_parts(english)] == [("chicken", "part"), ("sauce", "part"), ("Method", "method")]
     single = "Pancakes\nIngredients:\n1 cup flour\n1 egg\nMethod:\nMix and fry."
     assert not has_several_parts(split_parts(single))
+
+
+def test_a_numbered_ingredients_heading_keeps_the_whole_list(fixture_text):
+    # Seen 2026-12-18: an Instagram lasagne came back with 8 of its 17 ingredients and no amounts. Its heading
+    # "مواد لازم برای ۸ نفر:" has a number, so it wasn't taken for a heading; the list was dropped as the intro,
+    # and the tips' sections ("سس قرمز:", "گوشت:", "سس بشامل:") were read as the recipe's parts.
+    from app.parts import has_several_parts, heading, split_parts
+
+    caption = fixture_text("lasagne_caption.txt")
+    assert heading("مواد لازم برای ۸ نفر:") == "مواد لازم برای ۸ نفر"
+    assert heading("برای ۸ نفر") is None  # a number still rules out other headings
+    found = split_parts(caption)
+    assert [(p.name, p.kind) for p in found] == [("", "part"), ("سس قرمز", "tips"), ("گوشت", "tips"), ("سس بشامل", "tips")]
+    assert "پنیر موزارلا ۴۰۰ گرم" in found[0].text and "گوشت گوساله ۸۰۰ گرم" in found[0].text
+    assert not has_several_parts(found)  # one ingredient list: the whole caption is read in one go
+
+    # an ingredient list with no heading at all, before tips with sections, is kept too
+    no_heading = "Lasagne\n800 g beef\n400 g mozzarella\nTips:\nSauce:\nCook it slowly."
+    assert [(p.name, p.kind) for p in split_parts(no_heading)] == [("", "part"), ("Sauce", "tips")]
+
+
+def test_lasagne_without_ai_keeps_every_ingredient(fixture_text):
+    from app import text_parser
+
+    recipe = text_parser.parse_text(fixture_text("lasagne_caption.txt"))
+    texts = [item["text"] for item in recipe["ingredients"]]
+    assert len(texts) == 17 and texts[0] == "گوشت گوساله ۸۰۰ گرم" and texts[-1] == "پنیر موزارلا ۴۰۰ گرم"
+    assert {item["group"] for item in recipe["ingredients"]} == {None}
+    assert recipe["servings"] == 8
+    assert "سس قرمز" in recipe["notes"] and "سردست گوساله" in recipe["notes"]
+
+
+def test_lasagne_is_read_by_the_ai_in_one_go_with_the_spoons_explained(monkeypatch, fixture_text):
+    from app import ai
+
+    prompts = []
+
+    def fake_chat(prompt, schema, timeout=240.0):
+        prompts.append(prompt)
+        return {"is_recipe": True, "title": "لازانیا", "servings": 8, "ingredients": [{"text": "گوشت گوساله ۸۰۰ گرم"}],
+                "steps": ["پیاز را تفت بده"]}
+
+    monkeypatch.setattr(ai, "_chat", fake_chat)
+    recipe = ai.structure_recipe(fixture_text("lasagne_caption.txt"))
+    assert len(prompts) == 1
+    assert "پنیر موزارلا ۴۰۰ گرم" in prompts[0] and "گوشت گوساله ۸۰۰ گرم" in prompts[0]
+    assert "ق‌غ or ق غ means قاشق غذاخوری (tablespoon)" in prompts[0]
+    assert recipe["ingredients"] == [{"text": "گوشت گوساله ۸۰۰ گرم", "group": None}]
+
+
+def test_persian_amounts_after_the_name_and_shortened_spoons():
+    from app import ingredients
+
+    def grocery(line):
+        found = ingredients.to_grocery(line)
+        return found.name, found.amount
+
+    assert grocery("کره ۲۰ گرم") == ("کره", "20 g")
+    assert grocery("پیاز نگینی ۲.۵ پیمانه") == ("پیاز نگینی", "2½ cups")
+    assert grocery("شیر حدودا ۳ لیوان") == ("شیر", "3 cups")
+    assert grocery("آرد گندم ۴ ق‌غ") == ("آرد گندم", "4 tbsp")
+    assert grocery("رب گوجه ۳ ق غ") == ("رب گوجه", "3 tbsp")
+    assert grocery("نمک ۱ ق‌چ") == ("نمک", "1 tsp")
+    assert grocery("ورق لازانیا ۱ بسته") == ("ورق لازانیا", "1 packet")
+    assert grocery("۳۵۰گرم چرخ کرده") == ("چرخ کرده", "350 g")
+    assert grocery("Oven at 180") == ("Oven at 180", "")  # only Persian lines put the amount last

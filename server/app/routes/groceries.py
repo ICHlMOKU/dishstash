@@ -44,9 +44,17 @@ class ClearBody(BaseModel):
     which: str = "checked"
 
 
+# Arabic letter forms that Persian text also uses, and the zero-width joiner inside Persian words.
+_SAME_LETTERS = str.maketrans({"ي": "ی", "ى": "ی", "ك": "ک", "ة": "ه", "\u200c": " "})
+
+
 def _key(name: str) -> str:
-    key = re.sub(r"[^a-z0-9 ]", "", name.lower()).strip()
-    key = re.sub(r"\s+", " ", key)
+    """What two grocery names must share to be one row: their letters and digits in any language, so "Onions"
+    matches "onion" and "پیاز" matches "پیاز" but not "کرفس". Empty when a name has no letters at all."""
+    key = re.sub(r"[^\w ]|_", "", name.lower().translate(_SAME_LETTERS))
+    key = re.sub(r"\s+", " ", key).strip()
+    if not key.isascii():
+        return key
     if key.endswith("oes") and len(key) > 5:
         return key[:-2]
     if key.endswith("ies") and len(key) > 5:
@@ -87,7 +95,7 @@ def add_item(list_id: int, user_id: int, text: str, recipe_id: int | None = None
     if category not in CATEGORIES:
         category = categorize(line.name)
     key = _key(line.name)
-    for item in db.all_rows("SELECT * FROM grocery_items WHERE list_id = ? AND checked = 0", (list_id,)):
+    for item in db.all_rows("SELECT * FROM grocery_items WHERE list_id = ? AND checked = 0", (list_id,)) if key else []:
         if _key(item["name"]) != key:
             continue
         merged = merge_amounts(item["amount"], line)

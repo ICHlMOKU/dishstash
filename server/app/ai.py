@@ -181,8 +181,13 @@ def language_rule(text: str) -> str:
     arabic_script = [c for c in letters if "\u0600" <= c <= "\u06ff" or "\ufb50" <= c <= "\ufeff"]
     if letters and len(arabic_script) > len(letters) * 0.4:
         language = "Persian (Farsi)" if PERSIAN_LETTERS & set(arabic_script) else "Arabic"
-        return (f"The text is in {language}. Write the title, description, ingredients, steps and notes in {language}, "
+        rule = (f"The text is in {language}. Write the title, description, ingredients, steps and notes in {language}, "
                 f"not in English.")
+        if language.startswith("Persian"):
+            # Persian captions shorten the spoons; written out, the amounts read the same everywhere in the app.
+            rule += (" In amounts, ق‌غ or ق غ means قاشق غذاخوری (tablespoon) and ق‌چ or ق چ means قاشق چای‌خوری "
+                     "(teaspoon): write them out in full. Keep every ingredient with its amount.")
+        return rule
     return "Write everything in the language of the text."
 
 
@@ -232,13 +237,16 @@ def _structure_parts(text: str, found: list[parts.Part], hint_line: str, languag
     steps: list[dict] = []
     notes: list[str] = []
     for part in found:
+        group = part.name or None
         if part.kind == "part":
-            data = _chat(PART_PROMPT.format(name=part.name, text=part.text, language=language), PART_SCHEMA, timeout=120.0)
-            ingredients += [{"text": line, "group": part.name} for line in _lines(data.get("ingredients"))]
-            steps += [{"text": line, "group": part.name} for line in _lines(data.get("steps"))]
+            name = part.name or "the main ingredients"
+            data = _chat(PART_PROMPT.format(name=name, text=part.text, language=language), PART_SCHEMA, timeout=120.0)
+            ingredients += [{"text": line, "group": group} for line in _lines(data.get("ingredients"))]
+            steps += [{"text": line, "group": group} for line in _lines(data.get("steps"))]
         else:
             data = _chat(TIPS_PROMPT.format(name=part.name, text=part.text, language=language), TIPS_SCHEMA, timeout=120.0)
-            steps += [{"text": line, "group": None} for line in _lines(data.get("steps"))]
+            section = None if part.kind == "method" or parts.TIP_WORDS.search(part.name) else group
+            steps += [{"text": line, "group": section} for line in _lines(data.get("steps"))]
             if str(data.get("notes") or "").strip():
                 notes.append(str(data["notes"]).strip())
     if not ingredients and not steps:

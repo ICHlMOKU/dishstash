@@ -699,3 +699,24 @@ def test_the_server_log_is_kept_for_the_app_and_hides_keys(clients):
     newer = owner.get("/api/logs", params={"since": last}).json()["lines"]
     assert [line["message"] for line in newer][-1] == "A newer line"
     assert (logbook.db.DATA_DIR / "logs" / "dishstash.log").read_text().count("[hidden]") >= 1
+
+
+def test_persian_ingredients_each_get_their_own_grocery_row(clients):
+    # Seen 2026-12-18: "Added 10 item(s)" in the log, but the list grew by one row: every Persian name matched
+    # every other one, because the matching key kept only a-z and 0-9.
+    owner, _ = clients
+    list_id = owner.post("/api/lists", json={"name": "Lasagne"}).json()["id"]
+    lines = ["پیاز", "کرفس", "هویج", "رب گوجه ۳ قاشق غذاخوری", "کره ۲۰ گرم", "آرد گندم ۴ ق‌غ", "نمک ۱ ق‌چ", "کره ۱۰ گرم"]
+    recipe = owner.post("/api/recipes", json={"title": "لازانیا", "ingredients": lines}).json()
+    r = owner.post(f"/api/lists/{list_id}/recipes", json={"recipe_id": recipe["id"]})
+    assert r.json() == {"added": 8}
+    items = owner.get(f"/api/lists/{list_id}").json()["items"]
+    names = sorted(item["name"] for item in items)
+    assert names == sorted(["پیاز", "کرفس", "هویج", "رب گوجه", "کره", "آرد گندم", "نمک"]), names
+    by_name = {item["name"]: item["amount"] for item in items}
+    assert by_name["آرد گندم"] == "4 tbsp" and by_name["نمک"] == "1 tsp"  # ق‌غ and ق‌چ are spoons
+    assert by_name["کره"] == "30 g" and by_name["رب گوجه"] == "3 tbsp"  # the amount after the name is read
+    # the same thing again still adds up on one row
+    owner.post(f"/api/lists/{list_id}/recipes", json={"recipe_id": recipe["id"]})
+    again = {item["name"]: item["amount"] for item in owner.get(f"/api/lists/{list_id}").json()["items"]}
+    assert len(again) == 7 and again["کره"] == "60 g"

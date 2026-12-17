@@ -20,6 +20,10 @@ HEADING_START = re.compile(
 )
 TIP_WORDS = re.compile(r"(?:نکات|نکته|ترفند|\btips?\b|\bnotes?\b)", re.IGNORECASE)
 METHOD_WORDS = re.compile(r"^(?:طرز\s+تهیه|دستور\s+پخت|method\b|instructions?\b|directions?\b|steps?\b)", re.IGNORECASE)
+# The heading of the main ingredient list. It may carry a number: "مواد لازم برای ۸ نفر:", "Ingredients (serves 4):".
+MAIN_INGREDIENTS = re.compile(r"^(?:مواد\s+لازم|مواد\b|ingredients?\b)", re.IGNORECASE)
+# A line with a number in it: an amount, in Persian or Western digits.
+HAS_NUMBER = re.compile(r"\d|[۰-۹]")
 # The pipeline puts a video's spoken words after the caption under this line.
 SPOKEN_HEADING = "What is said in the video:"
 NOT_LETTERS = re.compile(r"[^\w\s'’&/\-\u0600-\u06FF\u200c]", re.UNICODE)
@@ -40,7 +44,7 @@ def heading(line: str) -> str | None:
     """The heading's words if this line is a short part heading, else None."""
     plain = _plain(line)
     words = plain.split()
-    if not words or len(words) > 6 or re.search(r"\d|[۰-۹]", plain):
+    if not words or len(words) > 6 or (HAS_NUMBER.search(plain) and not MAIN_INGREDIENTS.match(plain)):
         return None
     if POINTERS.search(line) or HEADING_START.match(plain):
         return plain
@@ -48,19 +52,34 @@ def heading(line: str) -> str | None:
 
 
 def split_parts(text: str) -> list[Part]:
-    """The caption's parts in order. Text before the first heading is left out (it is the post's intro)."""
+    """The caption's parts in order.
+
+    Text before the first heading is the post's intro and is left out, unless it holds amounts: then it is the
+    ingredient list and becomes a part with no name. Headings after a tips heading ("نکته‌های امتحانی:", "Tips:")
+    are sections of the tips, not parts with their own ingredients (seen 2026-12-18: a lasagne whose tips had
+    "سس قرمز:", "گوشت:" and "سس بشامل:" was read as three parts and its real ingredient list was dropped).
+    """
     lines = [line.strip() for line in text.splitlines()]
     parts: list[Part] = []
+    intro: list[str] = []
     name: str | None = None
     body: list[str] = []
+    in_tips = False
 
     def close():
         if name is not None and any(body):
             if name == SPOKEN_HEADING:
                 kind = "method"
+            elif TIP_WORDS.search(name) or (in_tips and not MAIN_INGREDIENTS.match(name)):
+                kind = "tips"
             else:
-                kind = "tips" if TIP_WORDS.search(name) else "method" if METHOD_WORDS.match(name) else "part"
-            cleaned = "the video" if name == SPOKEN_HEADING else LEADING_WORDS.sub("", name).strip() or name
+                kind = "method" if METHOD_WORDS.match(name) else "part"
+            if name == SPOKEN_HEADING:
+                cleaned = "the video"
+            elif MAIN_INGREDIENTS.match(name):
+                cleaned = ""
+            else:
+                cleaned = LEADING_WORDS.sub("", name).strip() or name
             parts.append(Part(cleaned, "\n".join(line for line in body if line), kind))
 
     for line in lines:
@@ -69,12 +88,20 @@ def split_parts(text: str) -> list[Part]:
         found = SPOKEN_HEADING if line == SPOKEN_HEADING else heading(line)
         if found is not None:
             close()
+            if found == SPOKEN_HEADING or MAIN_INGREDIENTS.match(found) or METHOD_WORDS.match(found):
+                in_tips = False
+            elif TIP_WORDS.search(found):
+                in_tips = True
             name, body = found, []
         elif name is not None:
             if line.startswith("#") or line.startswith("@"):
                 continue
             body.append(line)
+        else:
+            intro.append(line)
     close()
+    if sum(1 for line in intro if HAS_NUMBER.search(line)) >= 2:
+        parts.insert(0, Part("", "\n".join(intro), "part"))
     return parts
 
 
