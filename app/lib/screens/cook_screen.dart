@@ -2,8 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../native.dart';
+import '../state/app_state.dart';
 import '../theme.dart';
-import '../util/ingredients.dart';
+import '../util/units.dart';
 import '../widgets/common.dart';
 
 /// Cooking mode: one step at a time in large type, the screen stays on, ingredients a tap away.
@@ -61,8 +62,14 @@ class _CookScreenState extends State<CookScreen> {
         ));
   }
 
+  /// What each ingredient line weighs, when the nutrition estimate worked it out.
+  Map<String, double> get _weights => {
+        for (final item in widget.recipe.nutritionEstimate?.items ?? const <NutritionItem>[]) item.text: item.grams,
+      };
+
   List<Widget> _ingredientTiles(BuildContext context, VoidCallback refresh) {
     final theme = Theme.of(context);
+    final units = AppScope.of(context).units;
     final tiles = <Widget>[];
     String? group;
     final items = widget.recipe.ingredients;
@@ -91,7 +98,12 @@ class _CookScreenState extends State<CookScreen> {
               const SizedBox(width: 14),
               Expanded(
                 child: Text(
-                  scaleIngredient(items[i].text, widget.factor),
+                  showIngredient(
+                    items[i].text,
+                    factor: widget.factor,
+                    units: units,
+                    grams: _weights[items[i].text],
+                  ),
                   style: theme.textTheme.bodyLarge?.copyWith(
                     fontSize: 19,
                     decoration: done ? TextDecoration.lineThrough : null,
@@ -110,6 +122,7 @@ class _CookScreenState extends State<CookScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final units = AppScope.of(context).units;
     final steps = widget.recipe.steps;
     final last = _page == _pageCount - 1;
     return Scaffold(
@@ -158,7 +171,7 @@ class _CookScreenState extends State<CookScreen> {
                       children: [
                         Text('$index', style: const TextStyle(fontFamily: titleFont, fontWeight: FontWeight.w800, fontSize: 64, height: 1, color: Palette.saffron)),
                         const SizedBox(height: 20),
-                        Text(steps[index - 1].text, style: theme.textTheme.bodyLarge?.copyWith(fontSize: 26, height: 1.45)),
+                        Text(showTemperatures(steps[index - 1].text, units), style: theme.textTheme.bodyLarge?.copyWith(fontSize: 26, height: 1.45)),
                       ],
                     ),
                   );

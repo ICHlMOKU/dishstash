@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api/api.dart';
 import '../api/models.dart';
+import '../util/units.dart';
 
 /// Who is signed in, to which server, and the recipe imports that are running.
 class AppState extends ChangeNotifier {
@@ -14,6 +15,9 @@ class AppState extends ChangeNotifier {
   String? token;
   User? user;
   bool aiEnabled = false;
+
+  /// How amounts and oven temperatures are shown: as written, metric or US. Kept on this phone.
+  Units units = Units.asWritten;
   bool ready = false;
 
   /// Something shared into the app (a link, text or an dishstash:// link) waiting to be handled.
@@ -50,6 +54,7 @@ class AppState extends ChangeNotifier {
       }
     }
     aiEnabled = prefs.getBool('ai_enabled') ?? false;
+    units = Units.fromName(prefs.getString('units'));
     _api = null;
     if (server != null && token != null) {
       try {
@@ -62,6 +67,14 @@ class AppState extends ChangeNotifier {
     }
     ready = true;
     notifyListeners();
+  }
+
+  /// How amounts and oven temperatures are shown on this phone.
+  Future<void> setUnits(Units value) async {
+    units = value;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('units', value.name);
   }
 
   Future<void> _save() async {

@@ -24,6 +24,10 @@ void main() {
     expect(splitAmount('Salt to taste'), ('', 'Salt to taste'));
     expect(splitAmount('سینه مرغ نصف'), ('', 'سینه مرغ نصف'));
     expect(splitAmount('3'), ('', '3'));
+    expect(splitAmount('500 g de patatas'), ('500 g', 'patatas'));
+    expect(splitAmount('2 tazas de harina'), ('2 tazas', 'harina'));
+    expect(splitAmount("3 spicchi d'aglio"), ('3 spicchi', 'aglio'));
+    expect(splitAmount('2 fl oz milk'), ('2 fl oz', 'milk'));
   });
 
   test('reads fractions the way cooks write them', () {

@@ -11,23 +11,50 @@ from .parts import heading as part_heading
 
 INGREDIENT_HEADINGS = re.compile(
     r"^(?:the\s+)?(?:ingredients?|ingredient\s+list|what\s+you(?:'|’)?ll\s+need|you(?:'|’)?ll\s+need|"
-    r"you\s+will\s+need|what\s+you\s+need|shopping\s+list|grocery\s+list)\b\s*(?:\(.*\))?\s*[:\-–]?\s*(?P<rest>.*)$",
+    r"you\s+will\s+need|what\s+you\s+need|shopping\s+list|grocery\s+list"
+    # Spanish/Portuguese, French, German, Italian, Turkish, Arabic
+    r"|ingredientes|ingr[ée]dients|zutaten|ingredienti|malzemeler|المكونات|المقادير|مكونات|مقادير"
+    r")\b\s*(?:\(.*\))?\s*[:\-–]?\s*(?P<rest>.*)$",
     re.IGNORECASE,
 )
 STEP_HEADINGS = re.compile(
     r"^(?:the\s+)?(?:method|instructions?|directions?|steps?|how\s+to\s+make(?:\s+it)?|how\s+to|"
-    r"preparation|prep(?:aration)?\s+steps|to\s+make|recipe\s+steps|cooking\s+steps|process)\b\s*[:\-–]?\s*(?P<rest>.*)$",
+    r"preparation|prep(?:aration)?\s+steps|to\s+make|recipe\s+steps|cooking\s+steps|process"
+    r"|preparaci[oó]n|elaboraci[oó]n|modo\s+de\s+(?:preparaci[oó]n|preparo|fazer)|instrucciones|pasos"
+    r"|pr[ée]paration|[ée]tapes|zubereitung|anleitung|preparazione|procedimento|preparo"
+    r"|yap[ıi]l[ıi][şs][ıi]|haz[ıi]rlan[ıi][şs][ıi]|طريقة\s+التحضير|طريقة\s+العمل|الطريقة|التحضير"
+    r")\b\s*[:\-–]?\s*(?P<rest>.*)$",
     re.IGNORECASE,
 )
-GROUP_HEADING = re.compile(
-    r"^(?:for\s+(?:the\s+)?)?(?P<name>[A-Za-z][A-Za-z '&/-]{1,40})\s*:\s*$",
+# "For the sauce", "Para la salsa", "Pour la pâte", "Für den Teig", "Per il sugo"
+FOR_WORDS = (
+    r"(?:for\s+(?:the\s+)?|para\s+(?:el\s+|la\s+|los\s+|las\s+|o\s+|a\s+)?|pour\s+(?:la\s+|le\s+|les\s+|l['’])?"
+    r"|f[üu]r\s+(?:den\s+|die\s+|das\s+)?|per\s+(?:il\s+|la\s+|lo\s+|i\s+|le\s+|l['’])?)"
 )
-FOR_THE_HEADING = re.compile(r"^for\s+(?:the\s+)?(?P<name>[A-Za-z][A-Za-z '&/-]{1,40})\s*:?\s*$", re.IGNORECASE)
-NOTE_HEADINGS = re.compile(r"^(?:notes?|tips?|storage|to\s+serve|serving\s+suggestions?)\s*[:\-–]?\s*(?P<rest>.*)$", re.IGNORECASE)
+# a heading's name: letters of any Latin-script language, e.g. "Sauce", "Crème", "Füllung"
+HEADING_NAME = r"(?P<name>[^\W\d_][^\W\d_ '&/-]{0,39}(?:[ '&/-]+[^\W\d_]+){0,5})"
+GROUP_HEADING = re.compile(rf"^(?:{FOR_WORDS})?{HEADING_NAME}\s*:\s*$", re.IGNORECASE)
+FOR_THE_HEADING = re.compile(rf"^{FOR_WORDS}{HEADING_NAME}\s*:?\s*$", re.IGNORECASE)
+NOTE_HEADINGS = re.compile(
+    r"^(?:notes?|tips?|storage|to\s+serve|serving\s+suggestions?"
+    r"|consejos|notas|trucos|astuces|conseils|tipps|hinweise|consigli|dicas|[iİ]pu[çc]lar[ıi]|notlar|نصائح|ملاحظات"
+    r")\b\s*[:\-–]?\s*(?P<rest>.*)$",
+    re.IGNORECASE,
+)
 STEP_NUMBER = re.compile(r"^\s*(?:step\s*)?(\d{1,2})\s*[.):\-–]\s*|^\s*step\s*(\d{1,2})\s*", re.IGNORECASE)
 BULLET = re.compile(r"^\s*(?:[-•*▪●◦‣–—+>~]|‣|⁃)\s*")
 SERVES = re.compile(r"\b(?:serves|servings?|makes|yield(?:s)?|portions?|feeds)\s*[:\-]?\s*(?:about\s+)?(\d{1,3})(?:\s*[-–to]+\s*(\d{1,3}))?", re.IGNORECASE)
-SERVES_AFTER = re.compile(r"\b(\d{1,3})\s*(?:servings|serves|portions|people)\b", re.IGNORECASE)
+SERVES_AFTER = re.compile(
+    r"\b(\d{1,3})\s*(?:servings|serves|portions|people|personas|porciones|raciones|personnes|portions|personen|portionen"
+    r"|persone|porzioni|pessoas|porções|kişilik|أشخاص|حصص)\b",
+    re.IGNORECASE,
+)
+# "pour 4 personnes :", "(4 personas)" after an ingredients heading are the servings, not an ingredient
+SERVINGS_AFTER_HEADING = re.compile(
+    r"^\(?\s*(?:for|pour|para|f[üu]r|per|لـ|ل)?\s*\d{1,3}\s*(?:people|persons?|servings?|personnes?|personas?|porciones"
+    r"|personen|portionen|persone|porzioni|pessoas|porções|kişilik|أشخاص|حصص|portions?)?\s*\)?\s*[:\-–]?\s*$",
+    re.IGNORECASE,
+)
 # "مواد لازم برای ۸ نفر" (ingredients for 8 people)
 SERVES_PERSIAN = re.compile(r"برای\s+(\d{1,3})\s+نفر")
 TIME_PATTERNS = {
@@ -84,7 +111,7 @@ def _clean_line(line: str) -> str:
 
 PERSIAN_LETTERS = re.compile(r"[\u0600-\u06FF]")
 # "مواد", "مواد لازم", "مواد لازم برای ۸ نفر": the main list, no group name
-INGREDIENTS_WORD = re.compile(r"^مواد(?:\s+لازم)?\b")
+INGREDIENTS_WORD = re.compile(r"^(?:مواد(?:\s+لازم)?|المكونات|المقادير|مكونات|مقادير)\b")
 
 
 def _persian_heading(raw: str) -> tuple[str, str | None] | None:
@@ -237,7 +264,8 @@ def parse_text(text: str, title_hint: str | None = None) -> dict:
     saw_heading = False
 
     for line in lines:
-        if not line or _is_meta_line(line):
+        # "Zutaten für 4 Personen:" holds the servings but is still the ingredients heading
+        if not line or (_is_meta_line(line) and not INGREDIENT_HEADINGS.match(line)):
             continue
         ing_head = INGREDIENT_HEADINGS.match(line)
         step_head = STEP_HEADINGS.match(line)
@@ -247,7 +275,7 @@ def parse_text(text: str, title_hint: str | None = None) -> dict:
             saw_heading = True
             group = None
             rest = ing_head.group("rest").strip()
-            if rest:
+            if rest and not SERVINGS_AFTER_HEADING.match(rest):
                 for item in _split_inline_list(rest):
                     ingredients.append({"text": item, "group": group})
             continue

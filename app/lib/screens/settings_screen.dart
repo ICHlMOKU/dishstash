@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../util/app_log.dart';
+import '../util/units.dart';
 import '../widgets/common.dart';
 import 'logs_screen.dart';
 import 'people_screen.dart';
@@ -36,6 +37,30 @@ class SettingsScreen extends StatelessWidget {
     } catch (e) {
       if (context.mounted) showError(context, e);
     }
+  }
+
+  Future<void> _chooseUnits(BuildContext context) async {
+    final state = AppScope.read(context);
+    final picked = await openSheet<Units>(
+      context,
+      (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final units in Units.values)
+              SheetOption(
+                key: ValueKey('units-${units.name}'),
+                icon: units == state.units ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+                label: units.label,
+                detail: units.detail,
+                onTap: () => Navigator.pop(sheetContext, units),
+              ),
+            const SizedBox(height: 12),
+          ],
+        ),
+      ),
+    );
+    if (picked != null) await state.setUnits(picked);
   }
 
   Future<void> _signOut(BuildContext context) async {
@@ -91,6 +116,14 @@ class SettingsScreen extends StatelessWidget {
           ListTile(leading: const Icon(Icons.badge_outlined), title: const Text('Change your name'), onTap: () => _rename(context)),
           ListTile(leading: const Icon(Icons.password), title: const Text('Change password'), onTap: () => _password(context)),
           ListTile(leading: const Icon(Icons.logout), title: const Text('Sign out'), onTap: () => _signOut(context)),
+          const _Heading('Recipes'),
+          ListTile(
+            key: const ValueKey('units'),
+            leading: const Icon(Icons.straighten_rounded),
+            title: const Text('Units'),
+            subtitle: Text(state.units == Units.asWritten ? 'As written' : '${state.units.label}: ${state.units.detail}'),
+            onTap: () => _chooseUnits(context),
+          ),
           const _Heading('Server'),
           ListTile(
             leading: const Icon(Icons.dns_outlined),

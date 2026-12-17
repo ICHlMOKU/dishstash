@@ -3,7 +3,17 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
-## [Unreleased]
+## [1.6.0] - 2026-12-18
+
+### Added
+- Units, in Settings: show amounts as the recipe wrote them, in metric (g, kg, ml, L) or in US measures (oz, lb,
+  cups, tbsp, tsp). Weights and liquids convert directly; cups and spoons of common ingredients (flour, sugar,
+  butter, rice, spices and more) become grams and back, and anything else becomes grams when the nutrition
+  estimate has weighed it. Oven temperatures in the steps switch between °C and °F. Works with the servings
+  buttons, on the recipe page and in cooking mode. Only the display changes; the saved recipe stays as written.
+- Without AI, recipes in Spanish, French, German, Italian, Portuguese, Turkish and Arabic are read: their
+  ingredient, method and tips headings, their measures (cucharada, cuillère à soupe, EL, cucchiaio, colher de
+  sopa, yemek kaşığı, ملعقة كبيرة…) and their servings ("para 4 personas", "4 kişilik").
 
 ### Fixed (server)
 - Adding a Persian recipe to the grocery list added one row instead of one per ingredient: every Persian
@@ -17,6 +27,8 @@ the version is the app's version.
   with no heading is kept, and sections under a tips heading stay tips. Without AI, "برای ۸ نفر" also sets the
   servings.
 - The AI is told what ق‌غ and ق‌چ mean and to write them out.
+- An ingredients heading that also gives the servings ("Zutaten für 4 Personen:") is no longer skipped, and
+  "Tipps:" is read as tips.
 
 ## [1.5.0] - 2026-12-18
 

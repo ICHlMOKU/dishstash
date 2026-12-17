@@ -11,10 +11,12 @@ import 'package:dishstash/screens/cook_screen.dart';
 import 'package:dishstash/screens/home_shell.dart';
 import 'package:dishstash/screens/logs_screen.dart';
 import 'package:dishstash/screens/recipe_screen.dart';
+import 'package:dishstash/screens/settings_screen.dart';
 import 'package:dishstash/screens/smart_import_screen.dart';
 import 'package:dishstash/state/app_state.dart';
 import 'package:dishstash/theme.dart';
 import 'package:dishstash/util/format.dart';
+import 'package:dishstash/util/units.dart';
 import 'package:dishstash/widgets/common.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -459,6 +461,31 @@ void main() {
     await tester.tap(_tab('Groceries'));
     await _shoot(tester, '08_groceries');
     await _finish(tester, state);
+  });
+
+  testWidgets('units: chosen in Settings, shown on the recipe page', (tester) async {
+    await _prepare(tester);
+    final state = _state();
+    await tester.pumpWidget(_app(state, const SettingsScreen()));
+    await _settle(tester);
+    expect(find.text('As written'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('units')));
+    await _shoot(tester, '13_units');
+    await tester.tap(find.byKey(const ValueKey('units-us')));
+    await _settle(tester);
+    expect(state.units, Units.us);
+    expect((await SharedPreferences.getInstance()).getString('units'), 'us', reason: 'kept on the phone');
+    expect(find.textContaining('US: Ounces, pounds'), findsOneWidget);
+    await _finish(tester, state);
+
+    await _prepare(tester);
+    final usState = _state()..units = Units.us;
+    await tester.pumpWidget(_app(usState, const RecipeScreen(recipeId: 1)));
+    await _settle(tester);
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -440));
+    await _shoot(tester, '04f_recipe_us');
+    expect(find.text('1¾ lb'), findsOneWidget, reason: '800g chicken breast in US measures');
+    await _finish(tester, usState);
   });
 
   testWidgets('recipe page and cooking mode', (tester) async {

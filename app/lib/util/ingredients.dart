@@ -45,6 +45,16 @@ const _unitWords = <String, String>{
   'packets': 'packet', 'packet': 'packet', 'packs': 'packet', 'pack': 'packet',
   'jars': 'jar', 'jar': 'jar',
   'heads': 'head', 'head': 'head',
+  // single-word units in Spanish, Portuguese, French, Italian and German
+  'cucharadas': 'tbsp', 'cucharada': 'tbsp', 'cdas': 'tbsp', 'cda': 'tbsp', 'cucchiai': 'tbsp', 'cucchiaio': 'tbsp',
+  'cucharaditas': 'tsp', 'cucharadita': 'tsp', 'cdtas': 'tsp', 'cdta': 'tsp', 'cucchiaini': 'tsp', 'cucchiaino': 'tsp',
+  'tazas': 'cup', 'taza': 'cup', 'tasses': 'cup', 'tasse': 'cup', 'tassen': 'cup', 'tazze': 'cup', 'tazza': 'cup',
+  'gramos': 'g', 'gramo': 'g', 'grammes': 'g', 'gramme': 'g', 'gramm': 'g', 'grammi': 'g', 'grammo': 'g', 'gramas': 'g',
+  'litros': 'l', 'litro': 'l', 'liter': 'l', 'litri': 'l',
+  'pizcas': 'pinch', 'pizca': 'pinch', 'prise': 'pinch', 'pizzico': 'pinch', 'pitada': 'pinch',
+  'dientes': 'clove', 'diente': 'clove', 'gousses': 'clove', 'gousse': 'clove', 'spicchi': 'clove', 'spicchio': 'clove',
+  'zehen': 'clove', 'zehe': 'clove', 'dentes': 'clove',
+  'latas': 'can', 'lata': 'can', 'dose': 'can',
   'pints': 'pint', 'pint': 'pint', 'pt': 'pint',
   'quarts': 'quart', 'quart': 'quart', 'qt': 'quart',
   'gallons': 'gallon', 'gallon': 'gallon', 'gal': 'gallon',
@@ -73,6 +83,7 @@ const _plural = {
 const _number = r'(?:\d+\s+\d+/\d+|\d+/\d+|\d+(?:[.,]\d+)?\s*[½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞]|\d+(?:[.,]\d+)?|[½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞])';
 final _qty = RegExp('^\\s*($_number)(?:\\s*(?:-|–|—|to|or)\\s*($_number))?', caseSensitive: false);
 final _unitRe = RegExp(r'^\s*([A-Za-z]+)\.?(?=\s|$|\)|,)');
+final _connector = RegExp(r"^(?:of|de la|de los|de las|del|de|du|des|di|da|do)\s+|^d['’]", caseSensitive: false);
 final _flOz = RegExp(r'^\s*(fl\.?\s*oz)\.?(?=\s|$|\)|,)', caseSensitive: false);
 
 /// The unit right at the start of [text]: its short form ("cup", "g", "floz"), the words as written and where
@@ -226,8 +237,8 @@ String scaleIngredient(String text, double factor) {
   var end = match.end;
   final unit = _unitAt(text.substring(end));
   if (unit != null) end += unit.$3;
-  var name = text.substring(end).trim();
-  if (name.toLowerCase().startsWith('of ')) name = name.substring(3).trim();
+  // "2 cups of flour", "2 tazas de harina", "250 g de farine", "3 spicchi d'aglio", "200 g di spaghetti"
+  var name = text.substring(end).trim().replaceFirst(_connector, '').trim();
   if (name.isEmpty) return ('', text.trim());
   return (text.substring(0, end).trim(), name);
 }

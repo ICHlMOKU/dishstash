@@ -28,31 +28,31 @@ UNICODE_FRACTIONS = {
 UNIT_SPELLINGS = {
     # Persian captions shorten the spoons: ق‌چ (or ق چ) is a teaspoon, ق‌غ (or ق غ) a tablespoon.
     "tsp": ["teaspoons", "teaspoon", "tsps", "tsp", "t", "قاشق چای‌خوری", "قاشق چایخوری", "قاشق چای خوری",
-            "ق‌چ", "ق چ", "قچ", "ق.چ"],
+            "ق‌چ", "ق چ", "قچ", "ق.چ", "cucharaditas", "cucharadita", "cdtas", "cdta", "cdita", "cuillères à café", "cuillère à café", "c. à c.", "càc", "TL", "Teelöffel", "cucchiaini", "cucchiaino", "colheres de chá", "colher de chá", "çay kaşığı", "ملاعق صغيرة", "ملعقة صغيرة"],
     "tbsp": ["tablespoons", "tablespoon", "tbsps", "tbsp", "tbs", "tbl", "T", "قاشق غذاخوری", "قاشق غذا خوری",
-             "ق‌غ", "ق غ", "قغ", "ق.غ"],
-    "cup": ["cups", "cup", "c", "پیمانه", "لیوان", "فنجان", "فنجون"],
-    "g": ["grams", "gram", "gr", "g", "گرم"],
-    "kg": ["kilograms", "kilogram", "kilos", "kilo", "kgs", "kg", "کیلوگرم", "کیلو"],
+             "ق‌غ", "ق غ", "قغ", "ق.غ", "cucharadas", "cucharada", "cdas", "cda", "cuillères à soupe", "cuillère à soupe", "c. à s.", "càs", "EL", "Esslöffel", "cucchiai", "cucchiaio", "colheres de sopa", "colher de sopa", "yemek kaşığı", "ملاعق كبيرة", "ملعقة كبيرة"],
+    "cup": ["cups", "cup", "c", "پیمانه", "لیوان", "فنجان", "فنجون", "tazas", "taza", "tasses", "tasse", "Tassen", "tazze", "tazza", "xícaras", "xícara", "su bardağı", "bardak", "أكواب", "كوب"],
+    "g": ["grams", "gram", "gr", "g", "گرم", "gramos", "gramo", "grammes", "gramme", "Gramm", "grammi", "grammo", "gramas", "grama", "غرام", "جرام", "جم", "غ"],
+    "kg": ["kilograms", "kilogram", "kilos", "kilo", "kgs", "kg", "کیلوگرم", "کیلو", "kilogramos", "kilogrammes", "Kilogramm", "chilogrammi", "quilos", "quilo", "كيلوغرام", "كيلو", "كغ", "كجم"],
     "mg": ["milligrams", "milligram", "mg"],
-    "ml": ["millilitres", "milliliters", "millilitre", "milliliter", "mls", "ml", "میلی‌لیتر", "میلی لیتر"],
-    "l": ["litres", "liters", "litre", "liter", "l", "لیتر"],
+    "ml": ["millilitres", "milliliters", "millilitre", "milliliter", "mls", "ml", "میلی‌لیتر", "میلی لیتر", "mililitros", "mililitro", "Milliliter", "millilitri", "مليلتر", "مل"],
+    "l": ["litres", "liters", "litre", "liter", "l", "لیتر", "litros", "litro", "Liter", "litri", "لتر"],
     "oz": ["ounces", "ounce", "oz"],
     "fl oz": ["fluid ounces", "fluid ounce", "fl. oz", "fl oz"],
     "lb": ["pounds", "pound", "lbs", "lb"],
-    "pinch": ["pinches", "pinch"],
+    "pinch": ["pinches", "pinch", "pizcas", "pizca", "pincées", "pincée", "Prisen", "Prise", "pizzichi", "pizzico", "pitadas", "pitada", "tutam", "رشة"],
     "dash": ["dashes", "dash"],
-    "clove": ["cloves", "clove", "حبه"],
-    "can": ["cans", "can", "tins", "tin"],
+    "clove": ["cloves", "clove", "حبه", "dientes", "diente", "gousses", "gousse", "Zehen", "Zehe", "spicchi", "spicchio", "dentes", "dente", "diş", "فصوص", "فص"],
+    "can": ["cans", "can", "tins", "tin", "latas", "lata", "boîtes", "boîte", "Dosen", "Dose", "lattine", "lattina", "kutu", "علبة"],
     "jar": ["jars", "jar"],
-    "packet": ["packets", "packet", "packs", "pack", "pkg", "packages", "package", "بسته"],
-    "slice": ["slices", "slice"],
-    "bunch": ["bunches", "bunch"],
-    "handful": ["handfuls", "handful"],
+    "packet": ["packets", "packet", "packs", "pack", "pkg", "packages", "package", "بسته", "paquetes", "paquete", "sachets", "sachet", "Packungen", "Packung", "Päckchen", "bustine", "bustina", "pacotes", "pacote", "paket"],
+    "slice": ["slices", "slice", "rebanadas", "rebanada", "rodajas", "rodaja", "tranches", "tranche", "Scheiben", "Scheibe", "fette", "fetta", "fatias", "fatia", "dilim", "شرائح", "شريحة"],
+    "bunch": ["bunches", "bunch", "manojos", "manojo", "bottes", "botte", "Bund", "mazzi", "mazzo", "maços", "maço", "demet", "حزمة"],
+    "handful": ["handfuls", "handful", "puñados", "puñado", "poignées", "poignée", "Handvoll", "manciate", "manciata", "punhados", "punhado", "avuç", "حفنة"],
     "stick": ["sticks", "stick"],
     "sprig": ["sprigs", "sprig"],
     "head": ["heads", "head"],
-    "piece": ["pieces", "piece", "pcs", "pc", "عدد"],
+    "piece": ["pieces", "piece", "pcs", "pc", "عدد", "unidades", "unidad", "pièces", "pièce", "Stück", "pezzi", "pezzo", "unidade", "adet", "حبات", "حبة"],
     "drop": ["drops", "drop"],
     "sheet": ["sheets", "sheet"],
     "stalk": ["stalks", "stalk"],
@@ -153,7 +153,8 @@ def _match_unit(rest: str) -> tuple[str | None, str, str]:
             flags = 0 if spelling in ("T", "t") else re.IGNORECASE
         else:
             pattern = rf"^{re.escape(spelling)}\.?(?=\s|$|\)|,)"
-            flags = re.IGNORECASE
+            # German EL and TL are capitals; "el" is also Spanish for "the"
+            flags = 0 if spelling in ("EL", "TL") else re.IGNORECASE
         m = re.match(pattern, stripped, flags)
         if m:
             unit_text = m.group(0).strip()
@@ -200,7 +201,8 @@ def parse_ingredient(text: str) -> ParsedIngredient:
     unit, unit_text, remaining = _match_unit(rest)
     if unit is None:
         remaining = rest.strip()
-    remaining = re.sub(r"^of\s+", "", remaining, flags=re.IGNORECASE)
+    # "2 cups of flour", "2 tazas de harina", "250 g de farine", "3 spicchi d'aglio", "200 g di spaghetti"
+    remaining = re.sub(r"^(?:of|de\s+la|de\s+los|de\s+las|del|de|du|des|di|da|do)\s+|^d['’]", "", remaining, flags=re.IGNORECASE)
     return ParsedIngredient(low, high, unit, unit_text, remaining, original)
 
 

@@ -12,16 +12,35 @@ from dataclasses import dataclass
 
 # Marks people put after or around a heading: "For the sauce 👇", "برای کوبیده ✅👇", "❌نکات مهم❌", "Dough:"
 POINTERS = re.compile(r"[👇⬇↓✅✔☑❌⭐✨🔸🔹▪•:：]")
-LEADING_WORDS = re.compile(r"^(?:for\s+(?:the\s+)?|برای\s+|واسه\s+)", re.IGNORECASE)
-HEADING_START = re.compile(
-    r"^(?:for\s|برای\s|واسه\s|مواد\s+لازم|مواد\b|ingredients?\b|طرز\s+تهیه|دستور|method\b|instructions?\b|directions?\b"
-    r"|steps?\b|sauce\b|dough\b|filling\b|marinade\b|سس\b|خمیر\b|مواد\s+داخل|نکات|نکته|tips?\b|notes?\b)",
+LEADING_WORDS = re.compile(
+    r"^(?:for\s+(?:the\s+)?|برای\s+|واسه\s+|para\s+(?:el\s+|la\s+|los\s+|las\s+|o\s+|a\s+)?|pour\s+(?:la\s+|le\s+|les\s+)?"
+    r"|f[üu]r\s+(?:den\s+|die\s+|das\s+)?|per\s+(?:il\s+|la\s+|lo\s+|i\s+|le\s+)?)",
     re.IGNORECASE,
 )
-TIP_WORDS = re.compile(r"(?:نکات|نکته|ترفند|\btips?\b|\bnotes?\b)", re.IGNORECASE)
-METHOD_WORDS = re.compile(r"^(?:طرز\s+تهیه|دستور\s+پخت|method\b|instructions?\b|directions?\b|steps?\b)", re.IGNORECASE)
+HEADING_START = re.compile(
+    r"^(?:for\s|برای\s|واسه\s|مواد\s+لازم|مواد\b|ingredients?\b|طرز\s+تهیه|دستور|method\b|instructions?\b|directions?\b"
+    r"|steps?\b|sauce\b|dough\b|filling\b|marinade\b|سس\b|خمیر\b|مواد\s+داخل|نکات|نکته|tips?\b|notes?\b"
+    r"|ingredientes\b|ingr[ée]dients\b|zutaten\b|ingredienti\b|malzemeler\b|المكونات|المقادير|مكونات|مقادير"
+    r"|para\s|pour\s|f[üu]r\s|per\s|طريقة|preparaci[oó]n|pr[ée]paration|zubereitung|preparazione|modo\s+de|yap[ıi]l[ıi][şs][ıi])",
+    re.IGNORECASE,
+)
+TIP_WORDS = re.compile(
+    r"(?:نکات|نکته|ترفند|\btips?\b|\bnotes?\b|\bconsejos\b|\bnotas\b|\btrucos\b|\bastuces\b|\bconseils\b|\btipps\b"
+    r"|\bhinweise\b|\bconsigli\b|\bdicas\b|\b[iİ]pu[çc]lar[ıi]\b|\bnotlar\b|نصائح|ملاحظات)",
+    re.IGNORECASE,
+)
+METHOD_WORDS = re.compile(
+    r"^(?:طرز\s+تهیه|دستور\s+پخت|method\b|instructions?\b|directions?\b|steps?\b|preparaci[oó]n\b|elaboraci[oó]n\b"
+    r"|modo\s+de\s+(?:preparaci[oó]n|preparo|fazer)\b|instrucciones\b|pasos\b|pr[ée]paration\b|[ée]tapes\b|zubereitung\b"
+    r"|anleitung\b|preparazione\b|procedimento\b|preparo\b|yap[ıi]l[ıi][şs][ıi]\b|haz[ıi]rlan[ıi][şs][ıi]\b|طريقة|التحضير)",
+    re.IGNORECASE,
+)
 # The heading of the main ingredient list. It may carry a number: "مواد لازم برای ۸ نفر:", "Ingredients (serves 4):".
-MAIN_INGREDIENTS = re.compile(r"^(?:مواد\s+لازم|مواد\b|ingredients?\b)", re.IGNORECASE)
+MAIN_INGREDIENTS = re.compile(
+    r"^(?:مواد\s+لازم|مواد\b|ingredients?\b|ingredientes\b|ingr[ée]dients\b|zutaten\b|ingredienti\b|malzemeler\b"
+    r"|المكونات|المقادير|مكونات|مقادير)",
+    re.IGNORECASE,
+)
 # A line with a number in it: an amount, in Persian or Western digits.
 HAS_NUMBER = re.compile(r"\d|[۰-۹]")
 # The pipeline puts a video's spoken words after the caption under this line.

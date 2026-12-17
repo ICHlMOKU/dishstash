@@ -7,6 +7,7 @@ import '../theme.dart';
 import '../util/format.dart';
 import '../util/ingredient_icons.dart';
 import '../util/ingredients.dart';
+import '../util/units.dart';
 import '../widgets/common.dart';
 import '../widgets/nutrition_card.dart';
 import 'cook_screen.dart';
@@ -216,6 +217,9 @@ class _RecipeScreenState extends State<RecipeScreen> {
 
   List<Widget> _ingredientsSection(Recipe recipe, ThemeData theme) {
     final scheme = theme.colorScheme;
+    final units = AppScope.of(context).units;
+    // what each line weighs, when the nutrition estimate worked it out: lets cups of anything become grams
+    final weights = {for (final item in recipe.nutritionEstimate?.items ?? const <NutritionItem>[]) item.text: item.grams};
     final label = recipe.servings != null && _servings != null
         ? '$_servings serving${_servings == 1 ? '' : 's'}'
         : '${formatAmount(_multiplier, null)}×';
@@ -266,7 +270,12 @@ class _RecipeScreenState extends State<RecipeScreen> {
           children: [
             for (var n = 0; n < indexes.length; n++)
               _IngredientRow(
-                text: scaleIngredient(recipe.ingredients[indexes[n]].text, _factor),
+                text: showIngredient(
+                  recipe.ingredients[indexes[n]].text,
+                  factor: _factor,
+                  units: units,
+                  grams: weights[recipe.ingredients[indexes[n]].text],
+                ),
                 picked: _picked.contains(indexes[n]),
                 divider: n < indexes.length - 1,
                 onTap: () => setState(() {
@@ -283,6 +292,7 @@ class _RecipeScreenState extends State<RecipeScreen> {
 
   List<Widget> _stepsSection(Recipe recipe, ThemeData theme) {
     final scheme = theme.colorScheme;
+    final units = AppScope.of(context).units;
     if (recipe.steps.isEmpty) {
       return [Text('No steps in this recipe yet.', style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant))];
     }
@@ -320,7 +330,7 @@ class _RecipeScreenState extends State<RecipeScreen> {
               Expanded(
                 child: Padding(
                   padding: const EdgeInsets.only(top: 4),
-                  child: Text(step.text, textDirection: directionOf(step.text), style: theme.textTheme.bodyLarge),
+                  child: Text(showTemperatures(step.text, units), textDirection: directionOf(step.text), style: theme.textTheme.bodyLarge),
                 ),
               ),
             ],

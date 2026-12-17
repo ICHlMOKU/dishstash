@@ -1,0 +1,335 @@
+/// Shows a recipe's amounts in the measures the cook uses: as the recipe wrote them, metric (g, kg, ml, L, °C) or
+/// US (oz, lb, cups, tbsp, tsp, °F). Only the display changes; the recipe on the server keeps its own words.
+library;
+
+import 'ingredients.dart';
+
+enum Units {
+  asWritten('As written', 'Amounts stay the way the recipe wrote them'),
+  metric('Metric', 'Grams, kilograms, millilitres and litres, °C'),
+  us('US', 'Ounces, pounds, cups and spoons, °F');
+
+  const Units(this.label, this.detail);
+
+  final String label;
+  final String detail;
+
+  static Units fromName(String? name) => Units.values.firstWhere((u) => u.name == name, orElse: () => Units.asWritten);
+}
+
+const _gramsPer = {'g': 1.0, 'kg': 1000.0, 'mg': 0.001, 'oz': 28.3495, 'lb': 453.592};
+const _mlPer = {
+  'ml': 1.0,
+  'l': 1000.0,
+  'tsp': 4.92892,
+  'tbsp': 14.7868,
+  'cup': 236.588,
+  'floz': 29.5735,
+  'pint': 473.176,
+  'quart': 946.353,
+  'gallon': 3785.41,
+};
+const _metricUnits = {'g', 'kg', 'mg', 'ml', 'l'};
+const _usUnits = {'oz', 'lb', 'tsp', 'tbsp', 'cup', 'floz', 'pint', 'quart', 'gallon', 'stick'};
+const _gramsPerStickOfButter = 113.4;
+
+/// How much a millilitre of an ingredient weighs, and whether it is poured (shown in ml) or weighed (in g).
+class _Food {
+  const _Food(this.gramsPerMl, {this.liquid = false});
+
+  final double gramsPerMl;
+  final bool liquid;
+}
+
+/// Common ingredients measured by the cup or spoon, most specific names first ("brown sugar" before "sugar").
+/// Weights from the usual baking charts (a cup of plain flour 125 g, of sugar 200 g, of butter 227 g), rounded.
+const _foods = <(String, _Food)>[
+  ('coconut milk', _Food(0.97, liquid: true)),
+  ('coconut cream', _Food(0.97, liquid: true)),
+  ('buttermilk', _Food(1.03, liquid: true)),
+  ('evaporated milk', _Food(1.07, liquid: true)),
+  ('condensed milk', _Food(1.3, liquid: true)),
+  ('chocolate chip', _Food(0.72)),
+  ('chocolate', _Food(0.72)),
+  ('milk', _Food(1.03, liquid: true)),
+  ('cream cheese', _Food(0.98)),
+  ('sour cream', _Food(0.97)),
+  ('ice cream', _Food(0.55)),
+  ('cream', _Food(1.0, liquid: true)),
+  ('water', _Food(1.0, liquid: true)),
+  ('stock', _Food(1.0, liquid: true)),
+  ('broth', _Food(1.0, liquid: true)),
+  ('juice', _Food(1.03, liquid: true)),
+  ('vinegar', _Food(1.01, liquid: true)),
+  ('oil', _Food(0.92, liquid: true)),
+  ('soy sauce', _Food(1.15, liquid: true)),
+  ('fish sauce', _Food(1.2, liquid: true)),
+  ('worcestershire', _Food(1.1, liquid: true)),
+  ('wine', _Food(0.99, liquid: true)),
+  ('vanilla', _Food(0.88, liquid: true)),
+  ('maple syrup', _Food(1.32, liquid: true)),
+  ('syrup', _Food(1.33, liquid: true)),
+  ('instant espresso', _Food(0.36)),
+  ('instant coffee', _Food(0.36)),
+  ('espresso powder', _Food(0.36)),
+  ('coffee granule', _Food(0.36)),
+  ('coffee', _Food(1.0, liquid: true)),
+  ('espresso', _Food(1.0, liquid: true)),
+  ('cocoa', _Food(0.36)),
+  ('almond flour', _Food(0.41)),
+  ('almond meal', _Food(0.41)),
+  ('coconut flour', _Food(0.48)),
+  ('cornflour', _Food(0.54)),
+  ('cornstarch', _Food(0.54)),
+  ('corn starch', _Food(0.54)),
+  ('flour', _Food(0.53)),
+  ('brown sugar', _Food(0.9)),
+  ('powdered sugar', _Food(0.51)),
+  ('icing sugar', _Food(0.51)),
+  ('confectioners', _Food(0.51)),
+  ('sugar', _Food(0.85)),
+  ('peanut butter', _Food(1.09)),
+  ('butter', _Food(0.96)),
+  ('ghee', _Food(0.9)),
+  ('margarine', _Food(0.96)),
+  ('honey', _Food(1.42)),
+  ('yoghurt', _Food(1.04)),
+  ('yogurt', _Food(1.04)),
+  ('mayonnaise', _Food(0.93)),
+  ('mayo', _Food(0.93)),
+  ('tahini', _Food(1.0)),
+  ('tomato paste', _Food(1.1)),
+  ('baking powder', _Food(0.81)),
+  ('baking soda', _Food(0.97)),
+  ('bicarbonate', _Food(0.97)),
+  ('bicarb', _Food(0.97)),
+  ('yeast', _Food(0.65)),
+  ('kosher salt', _Food(0.6)),
+  ('salt', _Food(1.22)),
+  ('rice', _Food(0.78)),
+  ('oat', _Food(0.38)),
+  ('quinoa', _Food(0.72)),
+  ('lentil', _Food(0.81)),
+  ('couscous', _Food(0.73)),
+  ('panko', _Food(0.21)),
+  ('breadcrumb', _Food(0.46)),
+  ('bread crumb', _Food(0.46)),
+  ('parmesan', _Food(0.42)),
+  ('cheese', _Food(0.48)),
+  ('raisin', _Food(0.61)),
+  ('coconut', _Food(0.36)),
+  ('walnut', _Food(0.5)),
+  ('almond', _Food(0.6)),
+  ('pecan', _Food(0.42)),
+  ('cashew', _Food(0.58)),
+  ('pistachio', _Food(0.52)),
+  ('nut', _Food(0.5)),
+  ('cinnamon', _Food(0.53)),
+  ('cumin', _Food(0.42)),
+  ('paprika', _Food(0.46)),
+  ('turmeric', _Food(0.63)),
+  ('nutmeg', _Food(0.47)),
+  ('cardamom', _Food(0.41)),
+  ('ground coriander', _Food(0.36)),
+  ('ground ginger', _Food(0.37)),
+  ('chili powder', _Food(0.54)),
+  ('chilli powder', _Food(0.54)),
+  ('garlic powder', _Food(0.63)),
+  ('onion powder', _Food(0.5)),
+  ('black pepper', _Food(0.47)),
+  ('white pepper', _Food(0.5)),
+];
+
+final _foodPatterns = [
+  for (final (name, food) in _foods) (name, RegExp('\\b${RegExp.escape(name)}(?:s|es)?\\b'), food),
+];
+
+/// The ingredient in [rest] (" plain flour, sifted"), looked up by its words before any comma or bracket.
+(String, _Food)? _foodIn(String rest) {
+  var words = rest.toLowerCase();
+  final cut = words.indexOf(RegExp(r'[,(]'));
+  if (cut >= 0) words = words.substring(0, cut);
+  for (final (name, pattern, food) in _foodPatterns) {
+    if (pattern.hasMatch(words)) return (name, food);
+  }
+  return null;
+}
+
+/// The ingredient line as it should be shown: its amount multiplied by [factor] and, unless [units] is
+/// [Units.asWritten], in metric or US measures. [grams] is what the whole line weighs as the recipe wrote it, when
+/// the nutrition estimate knows; it turns spoons and cups of something not in the table above into grams.
+/// A line that can't be converted (no amount, a pinch, a can, a Persian line) is only scaled.
+String showIngredient(String text, {double factor = 1, Units units = Units.asWritten, double? grams}) {
+  if (units == Units.asWritten) return scaleIngredient(text, factor);
+  final amount = readAmount(text);
+  final unit = amount?.unit;
+  if (amount == null || unit == null) return scaleIngredient(text, factor);
+  final low = amount.low * factor;
+  final high = amount.high == null ? null : amount.high! * factor;
+  final food = _foodIn(amount.rest);
+  final converted = units == Units.metric
+      ? _toMetric(unit, low, high, food, grams == null ? null : grams * factor)
+      : _toUs(unit, low, high, food?.$2);
+  if (converted == null) return scaleIngredient(text, factor);
+  return '${amount.leading}$converted${amount.rest}';
+}
+
+double? _times(double? value, double by) => value == null ? null : value * by;
+
+String? _toMetric(String unit, double low, double? high, (String, _Food)? found, double? grams) {
+  if (_metricUnits.contains(unit)) return null;
+  final food = found?.$2;
+  if (unit == 'stick') {
+    return found?.$1 == 'butter' ? _metricWeight(low * _gramsPerStickOfButter, _times(high, _gramsPerStickOfButter)) : null;
+  }
+  // "6 oz milk" in a US recipe is fluid ounces
+  if (unit == 'oz' && food != null && food.liquid) {
+    return _metricVolume(low * _mlPer['floz']!, _times(high, _mlPer['floz']!));
+  }
+  final gramsPer = _gramsPer[unit];
+  if (gramsPer != null) return _metricWeight(low * gramsPer, _times(high, gramsPer));
+  final mlPer = _mlPer[unit];
+  if (mlPer == null) return null;
+  if (food != null) {
+    return food.liquid
+        ? _metricVolume(low * mlPer, _times(high, mlPer))
+        : _metricWeight(low * mlPer * food.gramsPerMl, _times(high, mlPer * food.gramsPerMl));
+  }
+  if (grams != null && grams > 0 && high == null) return _metricWeight(grams, null);
+  // a spoon of something we can't weigh stays a spoon: metric kitchens use them too
+  if (unit == 'tsp' || unit == 'tbsp') return null;
+  return _metricVolume(low * mlPer, _times(high, mlPer));
+}
+
+String? _toUs(String unit, double low, double? high, _Food? food) {
+  if (_usUnits.contains(unit)) return null;
+  final mlPer = _mlPer[unit];
+  if (mlPer != null) return _usVolume(low * mlPer, _times(high, mlPer));
+  final gramsPer = _gramsPer[unit];
+  if (gramsPer == null || unit == 'mg') return null;
+  if (food != null) {
+    // flour, sugar, butter, milk… are measured by the cup and spoon in US kitchens
+    return _usVolume(low * gramsPer / food.gramsPerMl, _times(high, gramsPer / food.gramsPerMl));
+  }
+  return _usWeight(low * gramsPer, _times(high, gramsPer));
+}
+
+String _trim(double value, int places) {
+  var text = value.toStringAsFixed(places);
+  if (text.contains('.')) {
+    text = text.replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '');
+  }
+  return text;
+}
+
+/// A metric number the way a cook reads it: 3.5 g, 28 g, 225 g, 240 ml.
+String _metricNumber(double value, {required bool volume}) {
+  if (value < 1) {
+    final text = _trim(value, 1);
+    return text == '0' ? '0.1' : text;
+  }
+  if (value < 10) return _trim((value * 2).round() / 2, 1);
+  if (value < 25 || (!volume && value < 100)) return value.round().toString();
+  if (value < 100) return ((value / 5).round() * 5).toString();
+  return volume ? ((value / 10).round() * 10).toString() : ((value / 5).round() * 5).toString();
+}
+
+String _big(double value) => _trim((value / 1000 * 20).round() / 20, 2);
+
+String _metricWeight(double low, double? high) {
+  final kilos = (high ?? low) >= 1000;
+  String one(double grams) => kilos ? _big(grams) : _metricNumber(grams, volume: false);
+  final number = high == null ? one(low) : '${one(low)}–${one(high)}';
+  return '$number ${kilos ? 'kg' : 'g'}';
+}
+
+String _metricVolume(double low, double? high) {
+  final litres = (high ?? low) >= 1000;
+  String one(double ml) => litres ? _big(ml) : _metricNumber(ml, volume: true);
+  final number = high == null ? one(low) : '${one(low)}–${one(high)}';
+  return '$number ${litres ? 'L' : 'ml'}';
+}
+
+const _cupSteps = [0.0, 1 / 8, 1 / 4, 1 / 3, 1 / 2, 2 / 3, 3 / 4, 1.0];
+const _cupGlyphs = ['', '⅛', '¼', '⅓', '½', '⅔', '¾', ''];
+const _teaspoonSteps = [0.0, 1 / 8, 1 / 4, 1 / 2, 3 / 4, 1.0];
+const _teaspoonGlyphs = ['', '⅛', '¼', '½', '¾', ''];
+const _quarterSteps = [0.0, 1 / 4, 1 / 2, 3 / 4, 1.0];
+const _quarterGlyphs = ['', '¼', '½', '¾', ''];
+const _halfSteps = [0.0, 1 / 2, 1.0];
+const _halfGlyphs = ['', '½', ''];
+
+/// [value] rounded to the nearest of the fractions in [steps], written with fraction glyphs: 1¾, ⅓, 2.
+/// Never 0: anything smaller shows as the smallest step.
+String _fraction(double value, List<double> steps, List<String> glyphs) {
+  var whole = value.floor();
+  final rest = value - whole;
+  var best = 0;
+  for (var i = 1; i < steps.length; i++) {
+    if ((steps[i] - rest).abs() < (steps[best] - rest).abs()) best = i;
+  }
+  if (best == steps.length - 1) {
+    whole += 1;
+    best = 0;
+  }
+  if (whole == 0 && best == 0) return glyphs[1];
+  if (best == 0) return '$whole';
+  return whole == 0 ? glyphs[best] : '$whole${glyphs[best]}';
+}
+
+String _usVolume(double lowMl, double? highMl) {
+  final top = highMl ?? lowMl;
+  // under a tablespoon in teaspoons, under a quarter cup in tablespoons, then cups
+  final (unit, per, steps, glyphs) = top < 14
+      ? ('tsp', _mlPer['tsp']!, _teaspoonSteps, _teaspoonGlyphs)
+      : top < 59
+          ? ('tbsp', _mlPer['tbsp']!, _halfSteps, _halfGlyphs)
+          : ('cup', _mlPer['cup']!, _cupSteps, _cupGlyphs);
+  String one(double ml) => _fraction(ml / per, steps, glyphs);
+  final number = highMl == null ? one(lowMl) : '${one(lowMl)}–${one(highMl)}';
+  final label = unit == 'cup' && top / per > 1.06 ? 'cups' : unit;
+  return '$number $label';
+}
+
+String _usWeight(double lowGrams, double? highGrams) {
+  final pounds = (highGrams ?? lowGrams) >= _gramsPer['lb']!;
+  String one(double grams) {
+    if (pounds) return _fraction(grams / _gramsPer['lb']!, _quarterSteps, _quarterGlyphs);
+    final ounces = grams / _gramsPer['oz']!;
+    if (ounces < 1) {
+      final text = _trim(ounces, 1);
+      return text == '0' ? '0.1' : text;
+    }
+    return ounces < 4 ? _fraction(ounces, _quarterSteps, _quarterGlyphs) : _fraction(ounces, _halfSteps, _halfGlyphs);
+  }
+
+  final number = highGrams == null ? one(lowGrams) : '${one(lowGrams)}–${one(highGrams)}';
+  return '$number ${pounds ? 'lb' : 'oz'}';
+}
+
+final _degreeTemperature = RegExp(
+  r'(\d{2,3})\s*(?:°|º|˚|degrees?\s+)\s*(c|f|celsius|fahrenheit|centigrade)\b',
+  caseSensitive: false,
+);
+final _bareTemperature = RegExp(r'\b(\d{3})\s?([CF])\b');
+
+/// Oven and cooking temperatures in a step, in °C for [Units.metric] and °F for [Units.us]: "Bake at 350°F" →
+/// "Bake at 175°C". Oven temperatures round to 5 °C or 25 °F; lower ones (a roast's inside) to the degree.
+String showTemperatures(String text, Units units) {
+  if (units == Units.asWritten) return text;
+  String convert(Match match) {
+    final value = double.parse(match.group(1)!);
+    final fahrenheit = match.group(2)!.toLowerCase().startsWith('f');
+    if (units == Units.metric && fahrenheit) {
+      final celsius = (value - 32) * 5 / 9;
+      return '${celsius >= 100 ? (celsius / 5).round() * 5 : celsius.round()}°C';
+    }
+    if (units == Units.us && !fahrenheit) {
+      final f = value * 9 / 5 + 32;
+      return '${f >= 250 ? (f / 25).round() * 25 : f.round()}°F';
+    }
+    return match.group(0)!;
+  }
+
+  return text.replaceAllMapped(_degreeTemperature, convert).replaceAllMapped(_bareTemperature, convert);
+}
