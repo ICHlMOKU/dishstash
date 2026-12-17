@@ -2,7 +2,7 @@
 
 Save recipes from Instagram, TikTok, YouTube and any website to your own server, and cook from them on your phone. Dishstash is a self-hosted recipe app: an Android app plus a small server that runs in Docker on any machine you keep on: a Linux server, a NAS (Unraid, TrueNAS, Synology, QNAP), a mini PC or a Raspberry Pi with a 64-bit system. Local AI through Ollama is optional.
 
-> **Dishstash works best with an AI switched on.** Without one, it reads recipe websites and well-laid-out captions. With one, it also reads messy captions, recipes that are only spoken in the video, pasted text and scanned pages in any language, works out nutrition and finds cheaper swaps. Use free local [Ollama](https://ollama.com) on your own machine, or your own Google Gemini, ChatGPT or Claude key; set it up in the app under Settings → Smart import ([how](docs/smart-import.md)).
+> **Dishstash works best with an AI switched on.** Without one, it reads recipe websites and well-laid-out captions. With one, it also reads messy captions, recipes that are only spoken in the video, pasted text and scanned pages in any language, works out nutrition and finds cheaper swaps. Use free local [Ollama](https://ollama.com) on your own machine, or your own Google Gemini, ChatGPT or Claude key; set it up in the app under Settings → Smart import ([how](https://github.com/ICHlMOKU/dishstash/wiki/Smart-import)).
 
 ## What it does
 
@@ -20,7 +20,7 @@ Save recipes from Instagram, TikTok, YouTube and any website to your own server,
 - **People.** The first account is the admin. Add people in Settings, or they join by tapping an invite to a shared folder or list.
 - **Instagram, TikTok and Facebook sign-in.** For posts that need it, sign in once in Settings → Smart import on the site's own page; the server then downloads those videos as you.
 
-**The full guide, step by step: [docs](docs/README.md).**
+**The full guide, step by step: [the wiki](https://github.com/ICHlMOKU/dishstash/wiki).**
 
 ## Install the server
 
