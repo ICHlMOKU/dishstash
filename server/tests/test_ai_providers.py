@@ -150,3 +150,20 @@ def test_default_models_are_the_quick_cheap_ones():
     gemini = sorted(["gemini-3.5-flash", "gemini-3.8-flash", "gemini-3.8-flash-lite", "gemini-4-argon"], key=ai_providers._newest_first)
     assert ai_providers.default_model("gemini", gemini) == "gemini-3.8-flash"
     assert ai_providers.default_model("gemini", gemini, current="gemini-3.5-flash") == "gemini-3.5-flash"
+
+
+def test_gemini_models_are_read_from_either_field_and_a_wrong_key_says_so(clean_ai, monkeypatch):
+    web = FakeWeb({"generativelanguage.googleapis.com/v1beta/models?": Answer(200, {"models": [
+        {"name": "models/gemini-3.8-flash", "supportedActions": ["generateContent", "countTokens"]},
+        {"name": "models/gemini-3.6-flash", "supportedGenerationMethods": ["generateContent"]},
+        {"name": "models/text-embedding-005", "supportedActions": ["embedContent"]},
+    ]})})
+    monkeypatch.setattr(ai_providers.httpx, "Client", web)
+    assert ai_providers.list_models("gemini", key="AIza-good") == ["gemini-3.8-flash", "gemini-3.6-flash"]
+
+    wrong = FakeWeb({"generativelanguage.googleapis.com": Answer(400, {"error": {
+        "code": 400, "message": "API key not valid. Please pass a valid API key.", "status": "INVALID_ARGUMENT",
+        "details": [{"reason": "API_KEY_INVALID"}]}})})
+    monkeypatch.setattr(ai_providers.httpx, "Client", wrong)
+    with pytest.raises(ai_providers.AIUnavailable, match="refused the key"):
+        ai_providers.list_models("gemini", key="AIza-wrong")

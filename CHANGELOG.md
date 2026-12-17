@@ -3,6 +3,13 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [Unreleased]
+
+### Server
+- Gemini: models are read from either `supportedGenerationMethods` or `supportedActions` in Google's model list.
+- A wrong Gemini key now says "refused the key" (Google answers a wrong key with 400 API_KEY_INVALID).
+- Testing an AI in Settings writes the reason it failed to the server log.
+
 ## [1.4.0] - 2026-12-18
 
 ### Added

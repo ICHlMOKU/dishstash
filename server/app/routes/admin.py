@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import time
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
@@ -11,6 +12,7 @@ from pydantic import BaseModel
 from .. import ai, ai_providers, auth, db, settings
 
 router = APIRouter(prefix="/api")
+log = logging.getLogger("dishstash.settings")
 
 
 class NewUser(BaseModel):
@@ -216,7 +218,9 @@ async def test_provider(kind: str, body: ProviderTest, user=Depends(auth.admin_u
     try:
         await run_in_threadpool(ai_providers.test_and_turn_on, kind, body.url, body.key)
     except ai_providers.AIUnavailable as exc:
+        log.warning("Testing %s failed: %s", ai_providers.NAMES[kind], exc)
         raise HTTPException(400, str(exc)) from exc
+    log.info("Tested %s: working, saved and switched on", ai_providers.NAMES[kind])
     return get_settings(user)
 
 

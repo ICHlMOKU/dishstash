@@ -203,7 +203,10 @@ def _send(provider: Provider, method: str, url: str, timeout: float, **kwargs) -
             response = client.request(method, url, **kwargs)
     except httpx.HTTPError as exc:
         raise AIUnavailable(f"couldn't reach {provider.name} ({exc.__class__.__name__})") from exc
-    if response.status_code in (401, 403):
+    if response.status_code in (401, 403) or (
+        # Gemini answers a wrong key with 400 and the reason API_KEY_INVALID.
+        response.status_code == 400 and ("API_KEY_INVALID" in response.text or "API key not valid" in response.text)
+    ):
         raise AIUnavailable(f"{provider.name} refused the key")
     if response.status_code == 429:
         raise AIUnavailable(f"{provider.name} is out of quota or busy right now")
@@ -359,10 +362,12 @@ def list_models(kind: str, url: str = "", key: str = "") -> list[str]:
         names = [m.get("id", "") for m in data.get("data", [])]
     else:
         data = _send(probe, "GET", f"{GEMINI_URL}/models?pageSize=200", 20.0, headers={"x-goog-api-key": key})
+        # The model list names what each model can do as supportedGenerationMethods; Google's own samples now
+        # read supportedActions instead (docs read 2026-12-18), so either is accepted.
         names = [
             str(m.get("name", "")).removeprefix("models/")
             for m in data.get("models", [])
-            if "generateContent" in (m.get("supportedGenerationMethods") or [])
+            if "generateContent" in ((m.get("supportedGenerationMethods") or []) + (m.get("supportedActions") or []))
         ]
         names = [n for n in names if n.startswith("gemini") and not any(s in n for s in _SKIP_GEMINI)]
     return sorted({n for n in names if n}, key=_newest_first)
