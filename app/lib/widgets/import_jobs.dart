@@ -50,7 +50,7 @@ class _JobCard extends StatelessWidget {
     final String title;
     final String detail;
     if (job.busy) {
-      background = theme.colorScheme.surfaceContainerLow;
+      background = theme.colorScheme.surfaceContainerLowest;
       leading = const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.5));
       title = 'Saving from ${_label()}…';
       detail = 'You can keep using the app.';

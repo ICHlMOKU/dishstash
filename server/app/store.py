@@ -27,6 +27,7 @@ def recipe_summary(row) -> dict:
         "image": image_url(row["image"]),
         "source_kind": row["source_kind"],
         "total_minutes": row["total_minutes"],
+        "has_video": bool(row["video"]),
         "owner_id": row["owner_id"],
         "created_at": row["created_at"],
     }

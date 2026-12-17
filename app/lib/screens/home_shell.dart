@@ -8,6 +8,7 @@ import '../state/app_state.dart';
 import '../theme.dart';
 import '../util/format.dart';
 import '../widgets/common.dart';
+import 'add_sheet.dart';
 import 'folders_tab.dart';
 import 'groceries_tab.dart';
 import 'incoming.dart';
@@ -103,7 +104,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     return Scaffold(
       body: IndexedStack(
         index: _tab,
@@ -118,19 +118,128 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (_copiedLink != null) _CopiedLinkBar(url: _copiedLink!, onImport: _importCopied, onDismiss: () => setState(() => _copiedLink = null)),
-          NavigationBar(
-            selectedIndex: _tab,
-            backgroundColor: theme.colorScheme.surface,
-            indicatorColor: theme.colorScheme.primaryContainer,
-            onDestinationSelected: (index) => setState(() => _tab = index),
-            destinations: const [
-              NavigationDestination(icon: Icon(Icons.restaurant_menu_outlined), selectedIcon: Icon(Icons.restaurant_menu), label: 'Recipes'),
-              NavigationDestination(icon: Icon(Icons.folder_outlined), selectedIcon: Icon(Icons.folder), label: 'Folders'),
-              NavigationDestination(icon: Icon(Icons.calendar_month_outlined), selectedIcon: Icon(Icons.calendar_month), label: 'Plan'),
-              NavigationDestination(icon: Icon(Icons.shopping_basket_outlined), selectedIcon: Icon(Icons.shopping_basket), label: 'Groceries'),
-            ],
+          _Dock(
+            tab: _tab,
+            onTab: (index) => setState(() => _tab = index),
+            onAdd: () => showAddSheet(context),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// The floating menu bar: two tabs, the saffron + for saving a recipe, two tabs.
+class _Dock extends StatelessWidget {
+  const _Dock({required this.tab, required this.onTab, required this.onAdd});
+
+  final int tab;
+  final ValueChanged<int> onTab;
+  final VoidCallback onAdd;
+
+  static const _tabs = [
+    (Icons.restaurant_menu_outlined, Icons.restaurant_menu, 'Recipes'),
+    (Icons.folder_outlined, Icons.folder, 'Folders'),
+    (Icons.calendar_month_outlined, Icons.calendar_month, 'Plan'),
+    (Icons.shopping_basket_outlined, Icons.shopping_basket, 'Groceries'),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.only(bottom: 10),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 6, 14, 0),
+        child: Container(
+          height: 70,
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          decoration: BoxDecoration(
+            color: scheme.surfaceContainerLowest,
+            borderRadius: BorderRadius.circular(35),
+            border: dark ? Border.all(color: scheme.outlineVariant) : null,
+            boxShadow: dark
+                ? null
+                : [BoxShadow(color: Palette.inkLight.withValues(alpha: 0.12), blurRadius: 28, offset: const Offset(0, 10))],
+          ),
+          child: Row(
+            children: [
+              _tabButton(context, 0),
+              _tabButton(context, 1),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: Tooltip(
+                  message: 'Add recipe',
+                  child: Material(
+                    color: Palette.saffron,
+                    shape: const CircleBorder(),
+                    child: InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: onAdd,
+                      child: const SizedBox(
+                        width: 54,
+                        height: 54,
+                        child: Icon(Icons.add_rounded, color: Palette.onSaffron, size: 30),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              _tabButton(context, 2),
+              _tabButton(context, 3),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _tabButton(BuildContext context, int index) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final (icon, selectedIcon, label) = _tabs[index];
+    final on = tab == index;
+    final color = on ? scheme.onSurface : scheme.onSurfaceVariant;
+    return Expanded(
+      child: Semantics(
+        button: true,
+        selected: on,
+        label: label,
+        excludeSemantics: true,
+        child: InkResponse(
+          key: ValueKey('tab-$label'),
+          onTap: () => onTab(index),
+          radius: 34,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                width: 46,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: on ? scheme.primaryContainer : Colors.transparent,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Icon(on ? selectedIcon : icon, size: 22, color: on ? scheme.onPrimaryContainer : color),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  fontSize: 11.5,
+                  height: 1.2,
+                  fontWeight: on ? FontWeight.w800 : FontWeight.w600,
+                  color: color,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

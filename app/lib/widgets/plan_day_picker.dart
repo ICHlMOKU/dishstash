@@ -60,7 +60,7 @@ class _PlanDayPickerState extends State<PlanDayPicker> {
                           Text(day == today ? 'Today' : shortDayLabel(day).split(' ').first,
                               style: theme.textTheme.bodySmall?.copyWith(color: selected ? Palette.onSaffron : null)),
                           Text('${day.day}',
-                              style: TextStyle(fontFamily: titleFont, fontSize: 20, color: selected ? Palette.onSaffron : theme.colorScheme.onSurface)),
+                              style: TextStyle(fontFamily: titleFont, fontWeight: FontWeight.w800, fontSize: 20, color: selected ? Palette.onSaffron : theme.colorScheme.onSurface)),
                         ],
                       ),
                     ),

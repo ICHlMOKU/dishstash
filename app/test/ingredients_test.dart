@@ -14,6 +14,17 @@ void main() {
     expect(scaleIngredient('3 eggs', 1), '3 eggs');
   });
 
+  test('splits the amount off for the amount column', () {
+    expect(splitAmount('800g chicken breast, cubed'), ('800g', 'chicken breast, cubed'));
+    expect(splitAmount('2 cups of flour'), ('2 cups', 'flour'));
+    expect(splitAmount('¼ tsp ground saffron, bloomed in 2 tbsp hot water'), ('¼ tsp', 'ground saffron, bloomed in 2 tbsp hot water'));
+    expect(splitAmount('1 large onion, grated'), ('1', 'large onion, grated'));
+    expect(splitAmount('1-2 cloves garlic'), ('1-2 cloves', 'garlic'));
+    expect(splitAmount('Salt to taste'), ('', 'Salt to taste'));
+    expect(splitAmount('سینه مرغ نصف'), ('', 'سینه مرغ نصف'));
+    expect(splitAmount('3'), ('', '3'));
+  });
+
   test('reads fractions the way cooks write them', () {
     expect(parseNumber('1 1/2'), 1.5);
     expect(parseNumber('1½'), 1.5);
@@ -22,6 +33,13 @@ void main() {
     expect(formatAmount(0.25, 'cup'), '¼');
     expect(formatAmount(2 / 3, 'cup'), '⅔');
     expect(formatAmount(1250, 'g'), '1250');
+  });
+
+  test('lines Persian text up on the right', () {
+    expect(directionOf('سینه مرغ نصف')?.name, 'rtl');
+    expect(directionOf('2 قاشق نمک')?.name, 'rtl');
+    expect(directionOf('2 cups flour')?.name, 'ltr');
+    expect(directionOf('½ ·'), isNull);
   });
 
   test('finds the link in shared text', () {

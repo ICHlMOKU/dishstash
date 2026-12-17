@@ -156,7 +156,7 @@ class _CookScreenState extends State<CookScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('$index', style: const TextStyle(fontFamily: titleFont, fontSize: 64, height: 1, color: Palette.saffron)),
+                        Text('$index', style: const TextStyle(fontFamily: titleFont, fontWeight: FontWeight.w800, fontSize: 64, height: 1, color: Palette.saffron)),
                         const SizedBox(height: 20),
                         Text(steps[index - 1].text, style: theme.textTheme.bodyLarge?.copyWith(fontSize: 26, height: 1.45)),
                       ],

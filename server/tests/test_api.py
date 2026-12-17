@@ -64,6 +64,7 @@ def test_manual_recipe_edit_and_search(clients):
     assert r.json()["ingredients"][0]["text"] == "500g lamb shoulder, cubed"
     found = owner.get("/api/recipes", params={"q": "dried limes"}).json()
     assert [x["id"] for x in found] == [recipe["id"]]
+    assert found[0]["has_video"] is False
     assert owner.get("/api/recipes", params={"q": "chocolate"}).json() == []
     # photo upload
     r = owner.post(f"/api/recipes/{recipe['id']}/image", files={"file": ("dish.jpg", small_jpeg(), "image/jpeg")})
@@ -467,6 +468,8 @@ def test_instagram_video_is_listened_to_with_the_caption(clients, monkeypatch):
         assert whole.status_code == 200 and len(whole.content) == 12 + 256 * 40
         part = owner.get(recipe["video"], headers={"Range": "bytes=0-11"})
         assert part.status_code == 206 and part.content == b"\x00\x00\x00\x18ftypmp42"  # the player can seek
+        listed = {x["id"]: x for x in owner.get("/api/recipes").json()}
+        assert listed[recipe["id"]]["has_video"] is True  # the home screen marks it as a video
         meta_prompt = heard["prompts"][0]
         assert PERSIAN_CAPTION.splitlines()[0] in meta_prompt
         assert "What is said in the video:\nاول حرارت بالا" in meta_prompt

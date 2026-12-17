@@ -26,9 +26,10 @@ final _shotKey = GlobalKey();
 final Map<String, Uint8List> _pictures = {};
 
 const _recipes = [
-  {'id': 1, 'title': 'Joojeh Kabab', 'image': '/images/1.jpg', 'source_kind': 'instagram', 'total_minutes': 45},
+  {'id': 9, 'title': 'کوبیده مرغ دو رنگ', 'image': '/images/6.jpg', 'source_kind': 'instagram', 'total_minutes': 50, 'has_video': true},
+  {'id': 1, 'title': 'Joojeh Kabab', 'image': '/images/1.jpg', 'source_kind': 'instagram', 'total_minutes': 45, 'has_video': true},
   {'id': 2, 'title': 'Ghormeh Sabzi', 'image': '/images/2.jpg', 'source_kind': 'web', 'total_minutes': 200},
-  {'id': 3, 'title': 'Crispy Garlic Butter Chicken Thighs', 'image': '/images/3.jpg', 'source_kind': 'tiktok', 'total_minutes': 35},
+  {'id': 3, 'title': 'Crispy Garlic Butter Chicken Thighs', 'image': '/images/3.jpg', 'source_kind': 'tiktok', 'total_minutes': 35, 'has_video': true},
   {'id': 4, 'title': 'Lemon Butter Spaghetti', 'image': '/images/4.jpg', 'source_kind': 'instagram', 'total_minutes': 20},
   {'id': 5, 'title': 'Saffron Rice with Tahdig', 'image': '/images/5.jpg', 'source_kind': 'youtube', 'total_minutes': 90},
   {'id': 6, 'title': 'Shirazi Salad', 'image': '/images/6.jpg', 'source_kind': 'manual', 'total_minutes': 10},
@@ -41,6 +42,7 @@ final _detail = {
   'title': 'Joojeh Kabab',
   'description': 'Saffron and lemon chicken skewers, charred on the grill and served with buttery rice.',
   'image': '/images/1.jpg',
+  'video': '/videos/1.mp4',
   'source_url': 'https://www.instagram.com/p/example/',
   'source_kind': 'instagram',
   'author': 'saffron.kitchen',
@@ -73,6 +75,39 @@ final _detail = {
   'folders': [
     {'id': 1, 'name': 'Persian classics'},
   ],
+};
+
+final _persian = {
+  'id': 9,
+  'title': 'کوبیده مرغ دو رنگ',
+  'description': '',
+  'image': '/images/6.jpg',
+  'video': '/videos/9.mp4',
+  'source_url': 'https://www.instagram.com/p/example2/',
+  'source_kind': 'instagram',
+  'author': 'food_.arezou',
+  'servings': null,
+  'yields_text': '',
+  'prep_minutes': null,
+  'cook_minutes': null,
+  'total_minutes': 50,
+  'ingredients': [
+    {'text': 'سینه مرغ نصف', 'group': 'برای کوبیده مرغ'},
+    {'text': 'ران مرغ ۱ عدد', 'group': 'برای کوبیده مرغ'},
+    {'text': 'پیاز رنده شده ۱ عدد', 'group': 'برای کوبیده مرغ'},
+    {'text': 'جعفری خرد شده ۱ پیمانه', 'group': 'برای کوبیده سبزی'},
+    {'text': 'فلفل دلمه ای رنده شده ۱ عدد', 'group': 'برای کوبیده سبزی'},
+  ],
+  'steps': [
+    {'text': 'مرغ را با پیاز رنده شده چرخ کنید.', 'group': null},
+  ],
+  'nutrition': <String, String>{},
+  'notes': '',
+  'share_token': null,
+  'owner_id': 1,
+  'owner_name': 'Sam',
+  'can_edit': true,
+  'folders': <Map<String, Object>>[],
 };
 
 final _folders = [
@@ -140,6 +175,8 @@ http.Client _fakeServer() {
     Object? body;
     if (path == '/api/recipes') {
       body = _recipes;
+    } else if (path == '/api/recipes/9') {
+      body = _persian;
     } else if (path.startsWith('/api/recipes/')) {
       body = _detail;
     } else if (path == '/api/imports') {
@@ -178,25 +215,25 @@ AppState _state() {
 
 Future<ByteData> _fileBytes(String path) async => ByteData.sublistView(await File(path).readAsBytes());
 
-/// The phone's own fonts (Roboto and the Material icons ship inside the Flutter SDK) plus the app's title font.
+/// The Material icons (they ship inside the Flutter SDK) plus the app's own fonts.
 Future<void> _loadFonts() async {
   final root = Platform.environment['FLUTTER_ROOT'] ?? '';
-  final fonts = '$root/bin/cache/artifacts/material_fonts';
-  final icons = File('$fonts/MaterialIcons-Regular.otf');
+  final icons = File('$root/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf');
   if (icons.existsSync()) {
     await (FontLoader('MaterialIcons')..addFont(_fileBytes(icons.path))).load();
   }
-  await (FontLoader('YoungSerif')..addFont(rootBundle.load('assets/fonts/YoungSerif-Regular.ttf'))).load();
-  final body = FontLoader('Roboto');
-  var found = false;
-  for (final weight in ['Light', 'Regular', 'Medium', 'Bold']) {
-    final file = File('$fonts/Roboto-$weight.ttf');
-    if (file.existsSync()) {
-      body.addFont(_fileBytes(file.path));
-      found = true;
+  const families = {
+    'PlusJakartaSans': ['Regular', 'Medium', 'SemiBold', 'Bold', 'ExtraBold'],
+    'BricolageGrotesque': ['Bold', 'ExtraBold'],
+    'Vazirmatn': ['Regular', 'Medium', 'Bold', 'ExtraBold'],
+  };
+  for (final entry in families.entries) {
+    final loader = FontLoader(entry.key);
+    for (final weight in entry.value) {
+      loader.addFont(rootBundle.load('assets/fonts/${entry.key}-$weight.ttf'));
     }
+    await loader.load();
   }
-  if (found) await body.load();
 }
 
 /// A top-down "plate on a table" picture standing in for a recipe photo.
@@ -328,7 +365,7 @@ Future<void> _finish(WidgetTester tester, AppState state) async {
   debugDisableShadows = true;
 }
 
-Finder _tab(String label) => find.descendant(of: find.byType(NavigationBar), matching: find.text(label)).first;
+Finder _tab(String label) => find.byKey(ValueKey('tab-$label'));
 
 void main() {
   testWidgets('home, folders, plan and groceries', (tester) async {
@@ -337,7 +374,7 @@ void main() {
     await tester.pumpWidget(_app(state, const HomeShell()));
     await _shoot(tester, '01_recipes');
 
-    await tester.tap(find.byType(FloatingActionButton));
+    await tester.tap(find.byTooltip('Add recipe'));
     await _shoot(tester, '02_add_recipe');
     await tester.tapAt(const Offset(200, 80));
     await _settle(tester);
@@ -356,9 +393,19 @@ void main() {
     final state = _state();
     await tester.pumpWidget(_app(state, const RecipeScreen(recipeId: 1)));
     await _shoot(tester, '03_recipe');
-    await tester.drag(find.byType(CustomScrollView), const Offset(0, -760));
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -440));
     await _shoot(tester, '04_recipe_ingredients');
+    await tester.tap(find.text('Steps'));
+    await _shoot(tester, '04b_recipe_steps');
     await _finish(tester, state);
+
+    await _prepare(tester);
+    final persianState = _state();
+    await tester.pumpWidget(_app(persianState, const RecipeScreen(recipeId: 9)));
+    await _settle(tester);
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -300));
+    await _shoot(tester, '04c_recipe_persian');
+    await _finish(tester, persianState);
 
     await _prepare(tester);
     final cookState = _state();

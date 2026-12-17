@@ -16,8 +16,14 @@ final messengerKey = GlobalKey<ScaffoldMessengerState>();
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   LicenseRegistry.addLicense(() async* {
-    final text = await rootBundle.loadString('assets/fonts/YoungSerif-OFL.txt');
-    yield LicenseEntryWithLineBreaks(const ['Young Serif font'], text);
+    for (final (name, file) in const [
+      ('Plus Jakarta Sans font', 'PlusJakartaSans'),
+      ('Bricolage Grotesque font', 'BricolageGrotesque'),
+      ('Vazirmatn font', 'Vazirmatn'),
+    ]) {
+      final text = await rootBundle.loadString('assets/fonts/$file-OFL.txt');
+      yield LicenseEntryWithLineBreaks([name], text);
+    }
   });
   final state = AppState();
   runApp(DishstashApp(state: state));

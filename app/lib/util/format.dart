@@ -79,3 +79,17 @@ String? firstUrl(String text) {
   }
   return url;
 }
+
+final _rtlLetter = RegExp(r'[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]');
+final _ltrLetter = RegExp(r'[A-Za-z\u00C0-\u024F]');
+
+/// Right to left for text that starts in Persian, Arabic or Hebrew letters, so it lines up on the right;
+/// left to right for text that starts in Latin letters; null when there are no letters to go by.
+TextDirection? directionOf(String text) {
+  for (final rune in text.runes) {
+    final letter = String.fromCharCode(rune);
+    if (_rtlLetter.hasMatch(letter)) return TextDirection.rtl;
+    if (_ltrLetter.hasMatch(letter)) return TextDirection.ltr;
+  }
+  return null;
+}

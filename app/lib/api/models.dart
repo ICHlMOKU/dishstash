@@ -66,6 +66,7 @@ class RecipeSummary {
     this.image,
     this.sourceKind = 'manual',
     this.totalMinutes,
+    this.hasVideo = false,
     this.ownerId = 0,
     this.addedByName = '',
     this.canRemove = false,
@@ -77,6 +78,7 @@ class RecipeSummary {
         image: _strOrNull(json['image']),
         sourceKind: _str(json['source_kind']).isEmpty ? 'manual' : _str(json['source_kind']),
         totalMinutes: _intOrNull(json['total_minutes']),
+        hasVideo: _bool(json['has_video']),
         ownerId: _int(json['owner_id']),
         addedByName: _str(json['added_by_name']),
         canRemove: _bool(json['can_remove']),
@@ -87,6 +89,7 @@ class RecipeSummary {
   final String? image;
   final String sourceKind;
   final int? totalMinutes;
+  final bool hasVideo;
   final int ownerId;
   final String addedByName;
   final bool canRemove;

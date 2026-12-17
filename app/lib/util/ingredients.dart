@@ -174,3 +174,20 @@ String scaleIngredient(String text, double factor) {
   final leading = text.substring(0, text.length - text.trimLeft().length);
   return '$leading$amount$rest';
 }
+
+/// Splits an ingredient line into its amount and what it is, for the amount column:
+/// "800g chicken breast, cubed" → ("800g", "chicken breast, cubed"), "2 cups of flour" → ("2 cups", "flour").
+/// A line that doesn't start with an amount comes back whole, with an empty amount.
+(String, String) splitAmount(String text) {
+  final match = _qty.firstMatch(text);
+  if (match == null) return ('', text.trim());
+  var end = match.end;
+  final unitMatch = _unitRe.firstMatch(text.substring(end));
+  if (unitMatch != null && _unitWords.containsKey((unitMatch.group(1) ?? '').toLowerCase())) {
+    end += unitMatch.end;
+  }
+  var name = text.substring(end).trim();
+  if (name.toLowerCase().startsWith('of ')) name = name.substring(3).trim();
+  if (name.isEmpty) return ('', text.trim());
+  return (text.substring(0, end).trim(), name);
+}

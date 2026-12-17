@@ -44,7 +44,7 @@ class NetImage extends StatelessWidget {
   }
 }
 
-/// A recipe tile: photo, title in the serif, and where it came from.
+/// A recipe tile: a card with the photo on top, where it came from on the photo, then the title and how long it takes.
 class RecipeCard extends StatelessWidget {
   const RecipeCard({super.key, required this.recipe, required this.onTap, this.onLongPress, this.selected});
 
@@ -56,63 +56,108 @@ class RecipeCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final meta = [
-      if (recipe.totalMinutes != null) minutesText(recipe.totalMinutes),
-      sourceName(recipe.sourceKind),
-    ].join('  ·  ');
-    // The title always gets room for two lines, so photos in the same row line up;
+    final scheme = theme.colorScheme;
+    final scaler = MediaQuery.textScalerOf(context);
+    final minutes = minutesText(recipe.totalMinutes);
+    // The title always gets room for two lines and the time one, so photos in the same row line up;
     // the photo takes whatever height is left, so the tile never spills out of its space.
-    final titleHeight = MediaQuery.textScalerOf(context).scale(16) * 1.2 * 2 + 1;
-    return GestureDetector(
-      onTap: onTap,
-      onLongPress: onLongPress,
-      behavior: HitTestBehavior.opaque,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                ClipRRect(borderRadius: BorderRadius.circular(18), child: NetImage(recipe.image)),
-                if (selected != null)
-                  Positioned(
-                    top: 10,
-                    right: 10,
-                    child: Container(
-                      width: 28,
-                      height: 28,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: selected! ? Palette.saffron : Colors.white.withValues(alpha: 0.85),
-                        border: Border.all(color: selected! ? Palette.saffron : theme.colorScheme.outline, width: 2),
-                      ),
-                      child: selected! ? const Icon(Icons.check, size: 18, color: Palette.onSaffron) : null,
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 8),
-          SizedBox(
-            height: titleHeight,
-            child: Text(
-              recipe.title,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontFamily: titleFont, fontSize: 16, height: 1.2),
-            ),
-          ),
-          const SizedBox(height: 3),
-          Row(
+    final titleHeight = scaler.scale(15) * 1.25 * 2 + 1;
+    final metaHeight = scaler.scale(13) * 1.4 + 1;
+    return DecoratedBox(
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(22), boxShadow: softShadow(context)),
+      child: Material(
+        color: scheme.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(22),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          onLongPress: onLongPress,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(sourceIcon(recipe.sourceKind), size: 14, color: theme.colorScheme.onSurfaceVariant),
-              const SizedBox(width: 4),
               Expanded(
-                child: Text(meta, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    NetImage(recipe.image),
+                    Positioned(top: 8, left: 8, child: SourceBadge(kind: recipe.sourceKind, video: recipe.hasVideo)),
+                    if (selected != null)
+                      Positioned(
+                        top: 8,
+                        right: 8,
+                        child: Container(
+                          width: 28,
+                          height: 28,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: selected! ? Palette.saffron : Colors.white.withValues(alpha: 0.9),
+                            border: Border.all(color: selected! ? Palette.saffron : Palette.mutedLight, width: 2),
+                          ),
+                          child: selected! ? const Icon(Icons.check, size: 18, color: Palette.onSaffron) : null,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      height: titleHeight,
+                      child: Text(
+                        recipe.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleSmall?.copyWith(fontSize: 15, height: 1.25),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    SizedBox(
+                      height: metaHeight,
+                      child: minutes.isEmpty
+                          ? null
+                          : Row(
+                              children: [
+                                Icon(Icons.schedule_rounded, size: 14, color: scheme.onSurfaceVariant),
+                                const SizedBox(width: 4),
+                                Expanded(
+                                  child: Text(minutes, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall),
+                                ),
+                              ],
+                            ),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A small white pill on a photo saying where the recipe came from, with a play mark when its video is saved.
+class SourceBadge extends StatelessWidget {
+  const SourceBadge({super.key, required this.kind, this.video = false});
+
+  final String kind;
+  final bool video;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = kind == 'manual' ? 'Yours' : sourceName(kind);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(6, 4, 9, 4),
+      decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.92), borderRadius: BorderRadius.circular(20)),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(video ? Icons.play_arrow_rounded : sourceIcon(kind), size: 14, color: Palette.inkLight),
+          const SizedBox(width: 3),
+          Text(label, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, height: 1.1, color: Palette.inkLight)),
         ],
       ),
     );
@@ -121,23 +166,26 @@ class RecipeCard extends StatelessWidget {
 
 /// Two-column grid of recipe cards.
 class RecipeGrid extends StatelessWidget {
-  const RecipeGrid({super.key, required this.recipes, required this.onTap, this.onLongPress, this.selectedIds});
+  const RecipeGrid({super.key, required this.recipes, required this.onTap, this.onLongPress, this.selectedIds, this.bottomPadding = 120});
 
   final List<RecipeSummary> recipes;
   final void Function(RecipeSummary) onTap;
   final void Function(RecipeSummary)? onLongPress;
   final Set<int>? selectedIds;
 
+  /// Room left under the last row, so a floating button never covers it.
+  final double bottomPadding;
+
   @override
   Widget build(BuildContext context) {
     return SliverPadding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 120),
+      padding: EdgeInsets.fromLTRB(16, 4, 16, bottomPadding),
       sliver: SliverGrid(
         gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
           maxCrossAxisExtent: 240,
-          mainAxisSpacing: 20,
+          mainAxisSpacing: 14,
           crossAxisSpacing: 14,
-          childAspectRatio: 0.62,
+          childAspectRatio: 0.7,
         ),
         delegate: SliverChildBuilderDelegate(
           (context, index) {
@@ -190,7 +238,7 @@ class EmptyState extends StatelessWidget {
   }
 }
 
-/// A screen title in the serif, used at the top of each tab.
+/// A screen title in the heading font, used at the top of each tab.
 class PageTitle extends StatelessWidget {
   const PageTitle(this.text, {super.key});
 
@@ -352,7 +400,7 @@ class Avatar extends StatelessWidget {
       height: size,
       alignment: Alignment.center,
       decoration: BoxDecoration(color: Theme.of(context).colorScheme.primaryContainer, shape: BoxShape.circle),
-      child: Text(letter, style: TextStyle(fontFamily: titleFont, fontSize: size * 0.45, color: Theme.of(context).colorScheme.onPrimaryContainer)),
+      child: Text(letter, style: TextStyle(fontFamily: titleFont, fontWeight: FontWeight.w800, fontSize: size * 0.45, color: Theme.of(context).colorScheme.onPrimaryContainer)),
     );
   }
 }
