@@ -3,6 +3,21 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [Unreleased]
+
+### Fixed (server)
+- Adding a Persian recipe to the grocery list added one row instead of one per ingredient: every Persian
+  name looked the same to the list's matching, so each merged into the first. Names in any language now match
+  only themselves.
+- Persian amounts written after the name ("کره ۲۰ گرم", "پیاز نگینی ۲.۵ پیمانه", "شیر حدودا ۳ لیوان") are read
+  as amounts on the grocery list, and the short spoons ق‌غ / ق غ (tablespoon) and ق‌چ / ق چ (teaspoon) and
+  بسته (packet) are understood.
+- A caption whose ingredient heading has a number ("مواد لازم برای ۸ نفر:") lost its whole ingredient list, and
+  the sections of its tips were read as the recipe. The numbered heading is now recognised, an ingredient list
+  with no heading is kept, and sections under a tips heading stay tips. Without AI, "برای ۸ نفر" also sets the
+  servings.
+- The AI is told what ق‌غ and ق‌چ mean and to write them out.
+
 ## [1.5.0] - 2026-12-18
 
 ### Added

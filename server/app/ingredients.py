@@ -26,8 +26,11 @@ UNICODE_FRACTIONS = {
 
 # canonical unit -> spellings that mean it
 UNIT_SPELLINGS = {
-    "tsp": ["teaspoons", "teaspoon", "tsps", "tsp", "t", "قاشق چای‌خوری", "قاشق چایخوری", "قاشق چای خوری"],
-    "tbsp": ["tablespoons", "tablespoon", "tbsps", "tbsp", "tbs", "tbl", "T", "قاشق غذاخوری", "قاشق غذا خوری"],
+    # Persian captions shorten the spoons: ق‌چ (or ق چ) is a teaspoon, ق‌غ (or ق غ) a tablespoon.
+    "tsp": ["teaspoons", "teaspoon", "tsps", "tsp", "t", "قاشق چای‌خوری", "قاشق چایخوری", "قاشق چای خوری",
+            "ق‌چ", "ق چ", "قچ", "ق.چ"],
+    "tbsp": ["tablespoons", "tablespoon", "tbsps", "tbsp", "tbs", "tbl", "T", "قاشق غذاخوری", "قاشق غذا خوری",
+             "ق‌غ", "ق غ", "قغ", "ق.غ"],
     "cup": ["cups", "cup", "c", "پیمانه", "لیوان", "فنجان", "فنجون"],
     "g": ["grams", "gram", "gr", "g", "گرم"],
     "kg": ["kilograms", "kilogram", "kilos", "kilo", "kgs", "kg", "کیلوگرم", "کیلو"],
@@ -42,7 +45,7 @@ UNIT_SPELLINGS = {
     "clove": ["cloves", "clove", "حبه"],
     "can": ["cans", "can", "tins", "tin"],
     "jar": ["jars", "jar"],
-    "packet": ["packets", "packet", "packs", "pack", "pkg", "packages", "package"],
+    "packet": ["packets", "packet", "packs", "pack", "pkg", "packages", "package", "بسته"],
     "slice": ["slices", "slice"],
     "bunch": ["bunches", "bunch"],
     "handful": ["handfuls", "handful"],
@@ -158,11 +161,38 @@ def _match_unit(rest: str) -> tuple[str | None, str, str]:
     return None, "", stripped
 
 
+# Persian lines put the amount last: "کره ۲۰ گرم", "پیاز نگینی ۲.۵ پیمانه", "شیر حدودا ۳ لیوان".
+_PERSIAN_LETTERS = re.compile(r"[\u0600-\u06FF]")
+_TRAILING_QTY_RE = re.compile(
+    rf"^(?P<name>.*?[^\d\s.,/])\s*(?P<low>{_NUMBER})(?:\s*(?:-|–|—|تا|الی)\s*(?P<high>{_NUMBER}))?(?P<rest>\D*)$"
+)
+_ABOUT = re.compile(r"\s+(?:حدودا|حدوداً|حدود|تقریبا|تقریباً)$")
+
+
+def _trailing_amount(original: str) -> ParsedIngredient | None:
+    """A Persian line whose amount comes after the name, read as if the amount came first."""
+    if not _PERSIAN_LETTERS.search(original):
+        return None
+    m = _TRAILING_QTY_RE.match(original.replace("٫", "."))
+    if not m:
+        return None
+    low = parse_number(m.group("low"))
+    if low is None:
+        return None
+    high = parse_number(m.group("high")) if m.group("high") else None
+    rest = m.group("rest").strip()
+    unit, unit_text, remaining = _match_unit(rest) if rest else (None, "", "")
+    if remaining:
+        return None  # more words after the amount: not an amount at the end
+    name = _ABOUT.sub("", m.group("name").strip(" -–:،"))
+    return ParsedIngredient(low, high, unit, unit_text, name, original)
+
+
 def parse_ingredient(text: str) -> ParsedIngredient:
     original = text.strip()
     m = _QTY_RE.match(original)
     if not m:
-        return ParsedIngredient(None, None, None, "", original, original)
+        return _trailing_amount(original) or ParsedIngredient(None, None, None, "", original, original)
     low = parse_number(m.group("low"))
     high = parse_number(m.group("high")) if m.group("high") else None
     rest = original[m.end():]

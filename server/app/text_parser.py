@@ -28,6 +28,8 @@ STEP_NUMBER = re.compile(r"^\s*(?:step\s*)?(\d{1,2})\s*[.):\-–]\s*|^\s*step\s*
 BULLET = re.compile(r"^\s*(?:[-•*▪●◦‣–—+>~]|‣|⁃)\s*")
 SERVES = re.compile(r"\b(?:serves|servings?|makes|yield(?:s)?|portions?|feeds)\s*[:\-]?\s*(?:about\s+)?(\d{1,3})(?:\s*[-–to]+\s*(\d{1,3}))?", re.IGNORECASE)
 SERVES_AFTER = re.compile(r"\b(\d{1,3})\s*(?:servings|serves|portions|people)\b", re.IGNORECASE)
+# "مواد لازم برای ۸ نفر" (ingredients for 8 people)
+SERVES_PERSIAN = re.compile(r"برای\s+(\d{1,3})\s+نفر")
 TIME_PATTERNS = {
     "prep": re.compile(r"\bprep(?:aration)?(?:\s+time)?\s*[:\-]?\s*(?P<v>[\d.,½¼¾\s]+)\s*(?P<u>h(?:ou)?rs?|hr|h|min(?:ute)?s?|m)\b", re.IGNORECASE),
     "cook": re.compile(r"\bcook(?:ing)?(?:\s+time)?\s*[:\-]?\s*(?P<v>[\d.,½¼¾\s]+)\s*(?P<u>h(?:ou)?rs?|hr|h|min(?:ute)?s?|m)\b", re.IGNORECASE),
@@ -81,7 +83,8 @@ def _clean_line(line: str) -> str:
 
 
 PERSIAN_LETTERS = re.compile(r"[\u0600-\u06FF]")
-INGREDIENTS_WORD = re.compile(r"^مواد(?:\s+لازم)?$")
+# "مواد", "مواد لازم", "مواد لازم برای ۸ نفر": the main list, no group name
+INGREDIENTS_WORD = re.compile(r"^مواد(?:\s+لازم)?\b")
 
 
 def _persian_heading(raw: str) -> tuple[str, str | None] | None:
@@ -213,7 +216,7 @@ def parse_text(text: str, title_hint: str | None = None) -> dict:
     full = "\n".join(lines)
     servings = None
     yields_text = ""
-    m = SERVES.search(full) or SERVES_AFTER.search(full)
+    m = SERVES.search(full) or SERVES_AFTER.search(full) or SERVES_PERSIAN.search(full)
     if m:
         servings = int(m.group(1))
         yields_text = m.group(0).strip()
@@ -268,6 +271,10 @@ def parse_text(text: str, title_hint: str | None = None) -> dict:
             continue
 
         persian_head = _persian_heading(raw_for.get(line, line))
+        if persian_head is not None and section == "notes" and persian_head == ("ingredients", persian_head[1]) and persian_head[1]:
+            # "سس قرمز:" under "نکته‌های امتحانی:" is a section of the tips, not a new part of the recipe
+            notes.append(persian_head[1])
+            continue
         if persian_head is not None:
             saw_heading = True
             section, name = persian_head
