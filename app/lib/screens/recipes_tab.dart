@@ -330,7 +330,7 @@ class _FilterRow extends StatelessWidget {
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
         itemCount: filters.length,
-        separatorBuilder: (context, index) => const SizedBox(width: 12),
+        separatorBuilder: (context, index) => const SizedBox(width: 4),
         itemBuilder: (context, index) {
           final filter = filters[index];
           final on = filter.id == selected;
@@ -343,7 +343,7 @@ class _FilterRow extends StatelessWidget {
               onTap: () => onSelect(filter.id),
               behavior: HitTestBehavior.opaque,
               child: SizedBox(
-                width: 64,
+                width: 76,
                 child: Column(
                   children: [
                     AnimatedContainer(
@@ -363,6 +363,7 @@ class _FilterRow extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodySmall?.copyWith(
+                        fontSize: 12,
                         fontWeight: on ? FontWeight.w800 : FontWeight.w600,
                         color: on ? scheme.onSurface : scheme.onSurfaceVariant,
                       ),
