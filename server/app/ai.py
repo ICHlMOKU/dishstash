@@ -186,7 +186,8 @@ def language_rule(text: str) -> str:
         if language.startswith("Persian"):
             # Persian captions shorten the spoons; written out, the amounts read the same everywhere in the app.
             rule += (" In amounts, ق‌غ or ق غ means قاشق غذاخوری (tablespoon) and ق‌چ or ق چ means قاشق چای‌خوری "
-                     "(teaspoon): write them out in full. Keep every ingredient with its amount.")
+                     "(teaspoon): write them out in full. Keep every ingredient with its amount, written amount first: "
+                     "۱ قاشق چای‌خوری پاپریکا, not پاپریکا: ۱ قاشق چای‌خوری.")
         return rule
     return "Write everything in the language of the text."
 

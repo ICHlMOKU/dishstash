@@ -30,7 +30,8 @@ TIP_WORDS = re.compile(
     re.IGNORECASE,
 )
 METHOD_WORDS = re.compile(
-    r"^(?:طرز\s+تهیه|دستور\s+پخت|method\b|instructions?\b|directions?\b|steps?\b|preparaci[oó]n\b|elaboraci[oó]n\b"
+    # "زمان پخت و درجه" (cooking time and temperature) and the like hold the method, not ingredients
+    r"^(?:طرز\s+تهیه|دستور\s+پخت|دستور\s+تهیه|زمان\s+پخت|روش\s+پخت|طرز\s+پخت|نحوه\s+پخت|مراحل|method\b|instructions?\b|directions?\b|steps?\b|preparaci[oó]n\b|elaboraci[oó]n\b"
     r"|modo\s+de\s+(?:preparaci[oó]n|preparo|fazer)\b|instrucciones\b|pasos\b|pr[ée]paration\b|[ée]tapes\b|zubereitung\b"
     r"|anleitung\b|preparazione\b|procedimento\b|preparo\b|yap[ıi]l[ıi][şs][ıi]\b|haz[ıi]rlan[ıi][şs][ıi]\b|طريقة|التحضير)",
     re.IGNORECASE,
@@ -43,6 +44,17 @@ MAIN_INGREDIENTS = re.compile(
 )
 # A line with a number in it: an amount, in Persian or Western digits.
 HAS_NUMBER = re.compile(r"\d|[۰-۹]")
+
+
+def is_plain_ingredients_heading(name: str) -> bool:
+    """ "مواد لازم", "Ingredients", "مواد لازم برای ۸ نفر", "Zutaten für 4 Personen": the recipe's one ingredient
+    list, which needs no group name. "مواد اولیه" (the main ingredients) or "Ingredients for the sauce" name a
+    group and keep it (seen 2026-12-18: a chicken ham lost its "مواد اولیه" heading)."""
+    found = MAIN_INGREDIENTS.match(name)
+    if not found:
+        return False
+    rest = name[found.end():].strip(" :-–()")
+    return not rest or (bool(HAS_NUMBER.search(rest)) and len(rest.split()) <= 4)
 # The pipeline puts a video's spoken words after the caption under this line.
 SPOKEN_HEADING = "What is said in the video:"
 NOT_LETTERS = re.compile(r"[^\w\s'’&/\-\u0600-\u06FF\u200c]", re.UNICODE)
@@ -95,7 +107,7 @@ def split_parts(text: str) -> list[Part]:
                 kind = "method" if METHOD_WORDS.match(name) else "part"
             if name == SPOKEN_HEADING:
                 cleaned = "the video"
-            elif MAIN_INGREDIENTS.match(name):
+            elif is_plain_ingredients_heading(name):
                 cleaned = ""
             else:
                 cleaned = LEADING_WORDS.sub("", name).strip() or name

@@ -3,6 +3,17 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [Unreleased]
+
+### Fixed (server)
+- Listening to videos failed on every post since the server image picked up PyAV 19 ("open() got an
+  unexpected keyword argument 'metadata_errors'"); PyAV is held below 19 until faster-whisper catches up.
+- A named ingredient group such as "مواد اولیه" (the main ingredients) kept its name; only a plain
+  "مواد لازم" / "Ingredients" heading (with or without the servings) has none.
+- "زمان پخت و درجه" (cooking time and temperature) and similar headings are read as method, not as
+  ingredients.
+- The AI writes Persian ingredients amount first ("۱ قاشق چای‌خوری پاپریکا").
+
 ## [1.6.0] - 2026-12-18
 
 ### Added

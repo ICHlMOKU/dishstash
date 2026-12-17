@@ -467,3 +467,25 @@ def test_persian_amounts_after_the_name_and_shortened_spoons():
     assert grocery("ورق لازانیا ۱ بسته") == ("ورق لازانیا", "1 packet")
     assert grocery("۳۵۰گرم چرخ کرده") == ("چرخ کرده", "350 g")
     assert grocery("Oven at 180") == ("Oven at 180", "")  # only Persian lines put the amount last
+
+
+def test_named_ingredient_groups_keep_their_name_and_cooking_time_is_method():
+    # Seen 2026-12-18 on a chicken ham: "Reading 5 parts one at a time: مقدار مواد برای براین, , ادویه‌ها, نکته,
+    # زمان پخت و درجه". "مواد اولیه" (the main ingredients) had lost its name, and "زمان پخت و درجه" (cooking
+    # time and temperature) was read as ingredients, which made an ingredient "مرغ".
+    from app.parts import split_parts
+    from app import text_parser
+
+    caption = (
+        "ژامبون مرغ خونگی 🍗\nمقدار مواد برای براین:\n۸۰۰ گرم آب\n۵۰ گرم نمک\n۳ برگ بو\n"
+        "مواد اولیه:\n۲ تکه سینه مرغ\n۲ ق غ روغن زیتون\nادویه‌ها:\n۲ ق چ پاپریکا\n۱ ق چ فلفل سیاه\n"
+        "نکته:\nمرغ رو حداقل ۱۲ ساعت توی براین بذارید.\nزمان پخت و درجه:\nمرغ رو با دمای ۱۸۰ درجه ۳۰ دقیقه بپزید."
+    )
+    assert [(p.name, p.kind) for p in split_parts(caption)] == [
+        ("مقدار مواد برای براین", "part"), ("مواد اولیه", "part"), ("ادویه‌ها", "part"),
+        ("نکته", "tips"), ("زمان پخت و درجه", "method"),
+    ]
+    recipe = text_parser.parse_text(caption)
+    groups = [item["group"] for item in recipe["ingredients"]]
+    assert "مواد اولیه" in groups and "زمان پخت و درجه" not in groups
+    assert not any(item["text"] == "مرغ" for item in recipe["ingredients"])

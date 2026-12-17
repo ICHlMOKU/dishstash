@@ -6,7 +6,7 @@ import re
 import unicodedata
 
 from .ingredients import parse_ingredient
-from .parts import LEADING_WORDS, METHOD_WORDS, TIP_WORDS
+from .parts import LEADING_WORDS, METHOD_WORDS, TIP_WORDS, is_plain_ingredients_heading
 from .parts import heading as part_heading
 
 INGREDIENT_HEADINGS = re.compile(
@@ -110,8 +110,7 @@ def _clean_line(line: str) -> str:
 
 
 PERSIAN_LETTERS = re.compile(r"[\u0600-\u06FF]")
-# "مواد", "مواد لازم", "مواد لازم برای ۸ نفر": the main list, no group name
-INGREDIENTS_WORD = re.compile(r"^(?:مواد(?:\s+لازم)?|المكونات|المقادير|مكونات|مقادير)\b")
+
 
 
 def _persian_heading(raw: str) -> tuple[str, str | None] | None:
@@ -130,7 +129,8 @@ def _persian_heading(raw: str) -> tuple[str, str | None] | None:
     if METHOD_WORDS.match(name):
         return "steps", None
     group = LEADING_WORDS.sub("", name).strip()
-    return "ingredients", (None if not group or INGREDIENTS_WORD.match(group) else group)
+    # "مواد لازم برای ۸ نفر" is the one list, no group name; "مواد اولیه" names a group
+    return "ingredients", (None if not group or is_plain_ingredients_heading(group) else group)
 
 
 def _is_hashtag_line(line: str) -> bool:
