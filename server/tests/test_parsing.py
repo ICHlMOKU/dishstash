@@ -40,6 +40,14 @@ def test_grocery_lines_and_aisles():
     assert ingredients.merge_amounts("200 g", ingredients.to_grocery("2 cups flour")) is None
 
 
+def test_persian_units_on_the_grocery_list():
+    # "۳۵۰گرم چرخ کرده" used to land on the list as "350 · گرم چرخ کرده"
+    assert (lambda g: (g.name, g.amount))(ingredients.to_grocery("۳۵۰گرم چرخ کرده")) == ("چرخ کرده", "350 g")
+    assert (lambda g: (g.name, g.amount))(ingredients.to_grocery("۲ قاشق غذاخوری رب گوجه")) == ("رب گوجه", "2 tbsp")
+    assert (lambda g: (g.name, g.amount))(ingredients.to_grocery("1 پیمانه برنج", 2)) == ("برنج", "2 cups")
+    assert (lambda g: (g.name, g.amount))(ingredients.to_grocery("۳ حبه سیر")) == ("سیر", "3 cloves")
+
+
 def test_caption_with_headings():
     caption = (
         "Crispy Garlic Chicken 🍗🔥 Ready in 30 minutes!\n\nIngredients:\n- 6 chicken thighs\n- 4 tbsp butter\n"

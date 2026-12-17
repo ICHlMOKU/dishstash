@@ -356,18 +356,79 @@ class _IngredientRow extends StatelessWidget {
   }
 }
 
-/// The bar fixed to the bottom: the grocery basket (showing how many you picked) and Start cooking.
+/// The bar fixed to the bottom. With nothing picked: "Add all" (every ingredient to the grocery list) and Start cooking.
+/// With ingredients picked: one big "Add 3 to groceries" button, and a cross to unpick them.
 class _CookBar extends StatelessWidget {
-  const _CookBar({required this.picked, required this.onGroceries, required this.onCook});
+  const _CookBar({required this.picked, required this.onGroceries, required this.onClearPicks, required this.onCook});
 
   final int picked;
   final VoidCallback onGroceries;
+  final VoidCallback onClearPicks;
   final VoidCallback? onCook;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
+    const label = TextStyle(fontFamily: bodyFont, fontSize: 16, fontWeight: FontWeight.w800);
+    final List<Widget> buttons;
+    if (picked > 0) {
+      buttons = [
+        IconButton.filledTonal(
+          tooltip: 'Unpick all',
+          onPressed: onClearPicks,
+          style: IconButton.styleFrom(
+            fixedSize: const Size(56, 56),
+            backgroundColor: scheme.surfaceContainerLow,
+            foregroundColor: scheme.onSurface,
+          ),
+          icon: const Icon(Icons.close_rounded),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: FilledButton.icon(
+            onPressed: onGroceries,
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(56),
+              backgroundColor: Palette.saffron,
+              foregroundColor: Palette.onSaffron,
+              textStyle: label,
+            ),
+            icon: const Icon(Icons.add_shopping_cart_rounded),
+            label: Text('Add $picked to groceries'),
+          ),
+        ),
+      ];
+    } else {
+      buttons = [
+        FilledButton.icon(
+          onPressed: onGroceries,
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(0, 56),
+            padding: const EdgeInsets.symmetric(horizontal: 18),
+            backgroundColor: scheme.surfaceContainerLow,
+            foregroundColor: scheme.onSurface,
+            textStyle: label,
+          ),
+          icon: const Icon(Icons.shopping_basket_outlined),
+          label: const Text('Add all'),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: FilledButton.icon(
+            onPressed: onCook,
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(56),
+              backgroundColor: Palette.saffron,
+              foregroundColor: Palette.onSaffron,
+              textStyle: label,
+            ),
+            icon: const Icon(Icons.local_fire_department_rounded),
+            label: const Text('Start cooking'),
+          ),
+        ),
+      ];
+    }
     return Container(
       decoration: BoxDecoration(
         color: scheme.surfaceContainerLowest,
@@ -378,48 +439,7 @@ class _CookBar extends StatelessWidget {
         top: false,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-          child: Row(
-            children: [
-              Tooltip(
-                message: picked == 0 ? 'Add to groceries' : 'Add $picked to groceries',
-                child: Material(
-                  color: scheme.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(18),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(18),
-                    onTap: onGroceries,
-                    child: SizedBox(
-                      width: 56,
-                      height: 56,
-                      child: Center(
-                        child: Badge(
-                          isLabelVisible: picked > 0,
-                          label: Text('$picked'),
-                          backgroundColor: Palette.saffron,
-                          textColor: Palette.onSaffron,
-                          child: Icon(Icons.shopping_basket_outlined, color: scheme.onSurface),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: FilledButton.icon(
-                  onPressed: onCook,
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size.fromHeight(56),
-                    backgroundColor: Palette.saffron,
-                    foregroundColor: Palette.onSaffron,
-                    textStyle: const TextStyle(fontFamily: bodyFont, fontSize: 17, fontWeight: FontWeight.w800),
-                  ),
-                  icon: const Icon(Icons.local_fire_department_rounded),
-                  label: const Text('Start cooking'),
-                ),
-              ),
-            ],
-          ),
+          child: Row(children: buttons),
         ),
       ),
     );

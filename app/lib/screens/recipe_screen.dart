@@ -185,7 +185,11 @@ class _RecipeScreenState extends State<RecipeScreen> {
       ),
       bottomNavigationBar: _CookBar(
         picked: _picked.length,
-        onGroceries: () => actions.addToGroceries(_factor, _picked.isEmpty ? null : (_picked.toList()..sort())),
+        onGroceries: () async {
+          final added = await actions.addToGroceries(_factor, _picked.isEmpty ? null : (_picked.toList()..sort()));
+          if (added && mounted) setState(_picked.clear);
+        },
+        onClearPicks: () => setState(_picked.clear),
         onCook: canCook
             ? () => Navigator.of(context).push(MaterialPageRoute<void>(
                   builder: (_) => CookScreen(recipe: recipe, factor: _factor),

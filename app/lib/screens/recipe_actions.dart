@@ -101,15 +101,16 @@ class RecipeActions {
     }
   }
 
-  Future<void> addToGroceries(double factor, List<int>? indexes) async {
+  /// Adds the picked ingredients (or all of them) to a grocery list. True when they were added.
+  Future<bool> addToGroceries(double factor, List<int>? indexes) async {
     if (recipe.ingredients.isEmpty) {
       showMessage(context, 'This recipe has no ingredients to add.');
-      return;
+      return false;
     }
     final api = _state.api;
     try {
       final lists = listOf(await api.get('/api/lists'), GroceryListSummary.fromJson);
-      if (lists.isEmpty || !context.mounted) return;
+      if (lists.isEmpty || !context.mounted) return false;
       var target = lists.first;
       if (lists.length > 1) {
         final picked = await openSheet<GroceryListSummary>(context, (sheet) {
@@ -134,7 +135,7 @@ class RecipeActions {
             ),
           );
         });
-        if (picked == null) return;
+        if (picked == null) return false;
         target = picked;
       }
       final result = await api.post('/api/lists/${target.id}/recipes', {
@@ -142,9 +143,12 @@ class RecipeActions {
         'factor': factor,
         'indexes': indexes,
       }) as Map;
-      if (context.mounted) showMessage(context, 'Added ${result['added']} items to ${target.name}.');
+      final added = result['added'] as int? ?? 0;
+      if (context.mounted) showMessage(context, 'Added ${added == 1 ? '1 item' : '$added items'} to ${target.name}.');
+      return true;
     } catch (e) {
       if (context.mounted) showError(context, e);
+      return false;
     }
   }
 

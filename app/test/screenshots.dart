@@ -169,11 +169,18 @@ const _busyJob = {
   'recipe': null,
 };
 
+/// What the app asked the fake server to add to a grocery list, so a test can check it arrived.
+final _groceryAdds = <Map<String, dynamic>>[];
+
 http.Client _fakeServer() {
   return MockClient((request) async {
     final path = request.url.path;
     Object? body;
-    if (path == '/api/recipes') {
+    if (request.method == 'POST' && path == '/api/lists/1/recipes') {
+      final sent = Map<String, dynamic>.from(jsonDecode(request.body) as Map);
+      _groceryAdds.add(sent);
+      body = {'added': (sent['indexes'] as List?)?.length ?? 7};
+    } else if (path == '/api/recipes') {
       body = _recipes;
     } else if (path == '/api/recipes/9') {
       body = _persian;
@@ -397,6 +404,22 @@ void main() {
     await _shoot(tester, '04_recipe_ingredients');
     await tester.tap(find.text('Steps'));
     await _shoot(tester, '04b_recipe_steps');
+
+    // Picking ingredients turns the bottom bar into one clear button, and tapping it sends just those.
+    await tester.tap(find.text('Ingredients'));
+    await _settle(tester);
+    await tester.tap(find.text('chicken breast, cubed'));
+    await tester.tap(find.text('large onion, grated'));
+    await _shoot(tester, '04d_recipe_picked');
+    expect(find.text('Add 2 to groceries'), findsOneWidget);
+    _groceryAdds.clear();
+    await tester.tap(find.text('Add 2 to groceries'));
+    await _settle(tester);
+    expect(_groceryAdds, hasLength(1));
+    expect(_groceryAdds.single['recipe_id'], 1);
+    expect(_groceryAdds.single['indexes'], [0, 1]);
+    expect(find.text('Add 2 to groceries'), findsNothing, reason: 'the picks clear once they are on the list');
+    expect(find.text('Start cooking'), findsOneWidget);
     await _finish(tester, state);
 
     await _prepare(tester);
