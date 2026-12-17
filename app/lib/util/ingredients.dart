@@ -50,7 +50,7 @@ const _unitWords = <String, String>{
   'cucharaditas': 'tsp', 'cucharadita': 'tsp', 'cdtas': 'tsp', 'cdta': 'tsp', 'cucchiaini': 'tsp', 'cucchiaino': 'tsp',
   'tazas': 'cup', 'taza': 'cup', 'tasses': 'cup', 'tasse': 'cup', 'tassen': 'cup', 'tazze': 'cup', 'tazza': 'cup',
   'gramos': 'g', 'gramo': 'g', 'grammes': 'g', 'gramme': 'g', 'gramm': 'g', 'grammi': 'g', 'grammo': 'g', 'gramas': 'g',
-  'litros': 'l', 'litro': 'l', 'liter': 'l', 'litri': 'l',
+  'litros': 'l', 'litro': 'l', 'litri': 'l',
   'pizcas': 'pinch', 'pizca': 'pinch', 'prise': 'pinch', 'pizzico': 'pinch', 'pitada': 'pinch',
   'dientes': 'clove', 'diente': 'clove', 'gousses': 'clove', 'gousse': 'clove', 'spicchi': 'clove', 'spicchio': 'clove',
   'zehen': 'clove', 'zehe': 'clove', 'dentes': 'clove',

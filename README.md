@@ -18,6 +18,8 @@ Save recipes from Instagram, TikTok, YouTube and any website to your own server,
 - **People.** The first account is the admin. Add people in Settings, or they join by tapping an invite to a shared folder or list.
 - **Instagram, TikTok and Facebook sign-in.** For posts that need it, sign in once in Settings → Smart import on the site's own page; the server then downloads those videos as you.
 
+**The full guide, step by step: [docs](docs/README.md).**
+
 ## Install the server
 
 The image is `ghcr.io/ichlmoku/dishstash:latest`, for 64-bit Intel/AMD (`amd64`) and 64-bit ARM (`arm64`).
