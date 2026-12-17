@@ -198,6 +198,31 @@ def embed_page_with_context_json() -> str:
     )
 
 
+def test_persian_caption_without_ai_keeps_every_part():
+    # Without Ollama the simple reader must still keep both parts of the two-colour kebab
+    # (it used to keep one line and push the chicken part into the description).
+    recipe = parse_text(PERSIAN_CAPTION)
+    assert recipe["title"] == "این کباب دو رنگ رو واسه هر کسی درست کنی دلشو می‌بری"
+    assert [(i["text"], i["group"]) for i in recipe["ingredients"]] == [
+        ("نصف یک سینه مرغ کامل و یک عدد ران کامل", "کوبیده مرغ"),
+        ("جعفری یک فنجون خرد شده", "کوبیده مرغ"),
+        ("۳۵۰گرم چرخ کرده", "کوبیده"),
+    ]
+    assert recipe["description"] == ""
+
+
+def test_persian_method_and_tips_without_ai():
+    text = (
+        "کوکو سبزی\nمواد لازم:\nسبزی کوکو ۵۰۰ گرم\nتخم مرغ ۴ عدد\n"
+        "طرز تهیه 👇\nسبزی را با تخم مرغ هم بزنید و در تابه سرخ کنید\n❌نکات مهم❌\nتابه باید داغ باشد"
+    )
+    recipe = parse_text(text)
+    assert recipe["title"] == "کوکو سبزی"
+    assert [(i["text"], i["group"]) for i in recipe["ingredients"]] == [("سبزی کوکو ۵۰۰ گرم", None), ("تخم مرغ ۴ عدد", None)]
+    assert [s["text"] for s in recipe["steps"]] == ["سبزی را با تخم مرغ هم بزنید و در تابه سرخ کنید"]
+    assert recipe["notes"] == "تابه باید داغ باشد"
+
+
 def test_instagram_embed_json_gives_caption_picture_and_video(monkeypatch):
     calls = []
     client = FakeClient({"/embed/captioned/": embed_page_with_context_json()})
