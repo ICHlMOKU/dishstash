@@ -229,6 +229,74 @@ def _instagram_embed(url: str) -> Post | None:
     )
 
 
+# Facebook answers a plain request for a share link (facebook.com/share/r/…) with 400. Asked the way a browser asks
+# (the Sec-Fetch headers), it answers 200 with the reel's real address (og:url), its whole caption in og:title
+# ("caption | Page | Facebook"; og:description is cut short), the picture, and a direct link to the video (og:video).
+# Measured on Tower 2026-12-18 for /share/r/1CjRi8rC7c/ → /reel/2372125616952366/. yt-dlp on that reel without a
+# sign-in: "No video found", so this page is read first and yt-dlp is only asked when a Facebook sign-in is saved.
+BROWSER_HEADERS = {
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "en-AU,en;q=0.9",
+    "Sec-Fetch-Mode": "navigate",
+    "Sec-Fetch-Dest": "document",
+    "Sec-Fetch-Site": "none",
+    "Sec-Fetch-User": "?1",
+    "Upgrade-Insecure-Requests": "1",
+}
+
+
+def _facebook_page(url: str) -> Post | None:
+    """A Facebook reel, video or share link read like a browser: real address, caption, page name, picture, video link."""
+    try:
+        with _client() as client:
+            jar = _saved_login("facebook")
+            if jar is not None:
+                client.cookies = jar
+            response = client.get(url, headers=BROWSER_HEADERS)
+    except httpx.HTTPError as exc:
+        log.info("Facebook page %s couldn't be read: %s", url, exc)
+        return None
+    if response.status_code != 200:
+        log.info("Facebook page %s answered %s", url, response.status_code)
+        return None
+    soup = BeautifulSoup(response.text, "html.parser")
+
+    def meta(name: str) -> str:
+        tag = soup.find("meta", attrs={"property": name}) or soup.find("meta", attrs={"name": name})
+        return html_lib.unescape(tag["content"]).strip() if tag and tag.get("content") else ""
+
+    canonical = soup.find("link", attrs={"rel": "canonical"})
+    real = meta("og:url") or (canonical.get("href", "") if canonical else "") or str(response.url)
+    if "facebook.com" not in real or "/login" in real:
+        real = url
+    pieces = [piece.strip() for piece in meta("og:title").split(" | ")]
+    author = ""
+    if len(pieces) >= 3 and pieces[-1].lower() == "facebook":
+        author = pieces[-2]
+        pieces = pieces[:-2]
+    elif len(pieces) == 2 and pieces[-1].lower() == "facebook":
+        pieces = pieces[:-1]
+    from_title = " | ".join(pieces).strip()
+    from_description = meta("og:description").removesuffix("...").rstrip()
+    caption = max((from_title, from_description), key=len)
+    video = meta("og:video:secure_url") or meta("og:video") or meta("og:video:url")
+    log.info(
+        "Facebook page %s: %s bytes, real address %s, caption %s characters, video link %s",
+        url, len(response.text), real, len(caption), "found" if video else "missing",
+    )
+    if not caption and not video:
+        return None
+    return Post(
+        url=real,
+        platform="facebook",
+        caption=caption,
+        author=author,
+        image_url=meta("og:image"),
+        is_video=bool(video) or any(part in real for part in ("/reel", "/videos/", "/watch")),
+        video_url=video,
+    )
+
+
 def _open_graph(url: str, platform: str) -> Post | None:
     headers = {"User-Agent": "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)"}
     try:
@@ -305,11 +373,8 @@ def _is_short_link(url: str) -> bool:
     host = (parsed.hostname or "").lower()
     if host in ("vm.tiktok.com", "vt.tiktok.com", "pin.it", "fb.watch", "youtu.be"):
         return True
-    if host.endswith("tiktok.com") and "/t/" in url:
-        return True
-    # The Facebook app shares reels and videos as facebook.com/share/r/…, /share/v/… or /share/p/…,
-    # which only lead to the post itself after a redirect.
-    return host.endswith("facebook.com") and parsed.path.startswith("/share/")
+    # Facebook's share links (facebook.com/share/r/…) are read by _facebook_page, which asks as a browser does.
+    return host.endswith("tiktok.com") and "/t/" in url
 
 
 def _saved_login(platform: str) -> http.cookiejar.MozillaCookieJar | None:
@@ -344,7 +409,8 @@ def resolve_short_link(url: str) -> str:
 
 
 def fetch_post(url: str, platform: str) -> Post:
-    url = resolve_short_link(url)
+    if platform != "facebook":
+        url = resolve_short_link(url)
     best: Post | None = None
 
     def consider(candidate: Post | None) -> bool:
@@ -375,6 +441,17 @@ def fetch_post(url: str, platform: str) -> Post:
         if info:
             consider(_from_ytdlp(info, url, platform))
         consider(_open_graph(url, platform))
+    elif platform == "facebook":
+        page = _facebook_page(url)
+        if page:
+            consider(page)
+            url = page.url
+        if settings.cookies_path("facebook").exists():
+            info = _ytdlp_info(url, platform)  # signed in, yt-dlp can add the whole description
+            if info:
+                consider(_from_ytdlp(info, url, platform))
+        if best is None:
+            consider(_open_graph(url, platform))
     else:
         info = _ytdlp_info(url, platform)
         if info:

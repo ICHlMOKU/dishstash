@@ -92,7 +92,14 @@ def _import_page(url: str, html: str) -> dict:
 def import_social(url: str, platform: str) -> dict:
     post = social.fetch_post(url, platform)
     # The video is saved so it plays in the app, and listened to for the steps said out loud.
+    log.info(
+        "%s post %s: caption %s characters, %s",
+        PLATFORM_NAMES.get(platform, platform), post.url, len(post.caption or ""),
+        ("video link found" if post.video_url else "video") if post.is_video else "no video",
+    )
     video = videos.fetch(post.url, platform, post.video_url) if post.is_video else None
+    if post.is_video and not video:
+        log.warning("The %s video couldn't be saved; the recipe is read from the caption only", PLATFORM_NAMES.get(platform, platform))
     try:
         recipe = _read_social(post, platform, video)
     except BaseException:

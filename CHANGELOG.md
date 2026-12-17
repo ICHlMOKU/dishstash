@@ -6,6 +6,11 @@ the version is the app's version.
 ## [Unreleased]
 
 ### Server
+- Facebook reels and videos work without signing in: the page is read the way a browser reads it, which gives the
+  reel's real address, the whole caption and a direct link to the video. With a Facebook sign-in, the video
+  downloader is also asked for the full description.
+- Each social import says in the log how the post was read (caption length, video or not) and when its video
+  couldn't be saved.
 - Gemini: the request asks for JSON with Google's named value `APPLICATION_JSON` (the text "application/json"
   was refused with 400), and a model that doesn't know the newer request form falls back to the older one.
 

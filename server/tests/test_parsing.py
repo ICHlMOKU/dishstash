@@ -165,40 +165,58 @@ def test_tiktok_oembed(monkeypatch):
     assert len(recipe["ingredients"]) == 4
 
 
-def test_facebook_share_links_are_followed_with_the_saved_sign_in(monkeypatch, tmp_path):
+def test_facebook_share_link_is_read_like_a_browser_without_signing_in(monkeypatch, tmp_path, fixture_text):
     from app import settings
 
-    class Redirecting:
-        def __init__(self, to):
-            self.to = to
-            self.cookies = None
+    client = FakeClient({"facebook.com/share/r/1CjRi8rC7c": fixture_text("facebook_share.html")})
+    monkeypatch.setattr(social, "_client", lambda: client)
+    monkeypatch.setattr(settings, "cookies_path", lambda platform: tmp_path / f"{platform}_cookies.txt")
 
-        def __enter__(self):
-            return self
+    def no_ytdlp(url, platform):
+        raise AssertionError("without a Facebook sign-in yt-dlp finds no video, so it isn't asked")
 
-        def __exit__(self, *args):
-            return False
+    monkeypatch.setattr(social, "_ytdlp_info", no_ytdlp)
+    post = social.fetch_post("https://www.facebook.com/share/r/1CjRi8rC7c/", "facebook")
+    assert client.last_headers["Sec-Fetch-Mode"] == "navigate"  # without it Facebook answers 400
+    assert post.url == "https://www.facebook.com/reel/2372125616952366/"
+    assert post.author == "Coffee Drinks Daily"
+    assert post.caption.startswith("One little teaspoon of butter")
+    assert "6 oz milk $0.24" in post.caption and "| Facebook" not in post.caption  # the whole caption, from og:title
+    assert post.is_video and post.video_url.startswith("https://video.fbne3-1.fna.fbcdn.net/") and "&oh=" in post.video_url
+    assert post.image_url.startswith("https://scontent.fbne3-1.fna.fbcdn.net/")
+    assert not social._is_short_link("https://www.facebook.com/share/r/1CjRi8rC7c/")
 
-        def get(self, url):
-            self.asked = url
-            return FakeResponse("", url=self.to)
 
-    reel = "https://www.facebook.com/reel/1234567890123456/"
-    client = Redirecting(reel)
+def test_facebook_with_a_sign_in_also_asks_ytdlp_and_keeps_the_video_link(monkeypatch, tmp_path, fixture_text):
+    from app import settings
+
+    client = FakeClient({"facebook.com/share/r/": fixture_text("facebook_share.html")})
     monkeypatch.setattr(social, "_client", lambda: client)
     monkeypatch.setattr(settings, "cookies_path", lambda platform: tmp_path / f"{platform}_cookies.txt")
     (tmp_path / "facebook_cookies.txt").write_text(
         "# Netscape HTTP Cookie File\n.facebook.com\tTRUE\t/\tTRUE\t4102444800\tc_user\t1000123\n"
     )
-    assert social.platform_of("https://www.facebook.com/share/r/1AbCdEfGh/") == "facebook"
-    assert social.resolve_short_link("https://www.facebook.com/share/r/1AbCdEfGh/") == reel
-    assert [c.name for c in client.cookies] == ["c_user"]  # the share link was opened signed in
+    asked = []
+    long_description = "One little teaspoon of butter totally changes the game! " * 8
 
-    # Signed out, Facebook answers with its login page: keep the share link rather than the login page.
-    monkeypatch.setattr(social, "_client", lambda: Redirecting("https://www.facebook.com/login/?next=x"))
-    assert social.resolve_short_link("https://www.facebook.com/share/v/9XyZ/") == "https://www.facebook.com/share/v/9XyZ/"
-    # Ordinary post links are left alone.
-    assert social.resolve_short_link(reel) == reel
+    def ytdlp(url, platform):
+        asked.append(url)
+        return {"description": long_description, "uploader": "Coffee Drinks Daily", "duration": 31, "formats": [{}]}
+
+    monkeypatch.setattr(social, "_ytdlp_info", ytdlp)
+    post = social.fetch_post("https://www.facebook.com/share/r/1CjRi8rC7c/", "facebook")
+    assert asked == ["https://www.facebook.com/reel/2372125616952366/"]  # the real address, not the share link
+    assert [c.name for c in client.cookies] == ["c_user"]  # the page was opened signed in
+    assert post.caption == long_description.strip()
+    assert post.video_url.startswith("https://video.fbne3-1.fna.fbcdn.net/")  # kept from the page
+
+
+def test_a_facebook_login_page_is_not_taken_for_the_post(monkeypatch, tmp_path):
+    from app import settings
+
+    monkeypatch.setattr(social, "_client", lambda: FakeClient({"facebook.com": "<html><head><title>Log in to Facebook</title></head></html>"}))
+    monkeypatch.setattr(settings, "cookies_path", lambda platform: tmp_path / f"{platform}_cookies.txt")
+    assert social._facebook_page("https://www.facebook.com/share/r/X/") is None
 
 
 def test_platform_detection():
