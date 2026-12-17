@@ -1,4 +1,5 @@
 import io
+import json
 import time
 
 import pytest
@@ -519,15 +520,17 @@ def test_ollama_request_is_capped_and_thinking_is_off(monkeypatch):
             sent.update(json)
             return Response()
 
+    from app import ai_providers
+
     settings.put("ollama_url", "http://ollama.local:11434")
     settings.put("ollama_model", "qwen3:4b")
-    monkeypatch.setattr(ai.httpx, "Client", Client)
-    monkeypatch.setattr(ai, "_can_think", lambda url, model: True)
+    monkeypatch.setattr(ai_providers.httpx, "Client", Client)
+    monkeypatch.setattr(ai_providers, "_can_think", lambda url, model: True)
     try:
         assert ai._chat("hello", {"type": "object"}) == {"is_recipe": True}
         assert sent["options"]["num_predict"] == ai.MAX_ANSWER_TOKENS
         assert sent["think"] is False
-        monkeypatch.setattr(ai, "_can_think", lambda url, model: False)
+        monkeypatch.setattr(ai_providers, "_can_think", lambda url, model: False)
         sent.clear()
         ai._chat("hello", {"type": "object"})
         assert "think" not in sent
@@ -583,3 +586,85 @@ def test_older_database_gets_the_video_column(tmp_path, monkeypatch):
         assert (old / "videos").is_dir()
     finally:
         db.reset_connection()
+
+
+from tests.test_ai_providers import Answer, FakeWeb, clean_ai  # noqa: E402,F401  (clean_ai is a fixture)
+
+
+def test_ai_test_saves_the_key_switches_it_on_and_never_shows_it(clients, clean_ai, monkeypatch):
+    from app import ai_providers, settings
+
+    owner, guest = clients
+    web = FakeWeb({
+        "api.anthropic.com/v1/models": Answer(200, {"data": [{"id": "claude-sonnet-5-5"}, {"id": "claude-haiku-5-5"}, {"id": "claude-opus-5-5"}]}),
+        "api.anthropic.com/v1/messages": Answer(200, {"content": [{"type": "text", "text": '{"ok": true}'}]}),
+        "api.openai.com/v1/models": Answer(401, {"error": {"message": "Incorrect API key"}}),
+    })
+    monkeypatch.setattr(ai_providers.httpx, "Client", web)
+    settings.put("ollama_url", "http://ollama.local:11434")
+    settings.put("ollama_model", "gemma3:4b")
+
+    assert guest.post("/api/settings/ai/claude/test", json={"key": "sk-ant-secret-9999"}).status_code == 403
+    saved = owner.post("/api/settings/ai/claude/test", json={"key": "sk-ant-secret-9999"}).json()
+    claude = saved["ai_providers"][0]
+    assert claude["kind"] == "claude"  # a newly added AI goes first
+    assert claude["enabled"] is True and claude["ready"] is True
+    assert claude["model"] == "claude-haiku-5-5"  # the cheap, quick one by default
+    assert claude["key_hint"] == "…9999"
+    assert "sk-ant-secret-9999" not in json.dumps(owner.get("/api/settings").json())
+    assert owner.get("/api/auth/status").json()["ai_enabled"] is True
+
+    refused = owner.post("/api/settings/ai/openai/test", json={"key": "sk-wrong-0000"})
+    assert refused.status_code == 400 and "refused the key" in refused.json()["detail"]
+    assert ai_providers.load("openai").key == ""  # a key that failed is not kept
+
+    changed = owner.put("/api/settings/ai/claude", json={"model": "claude-sonnet-5-5", "enabled": False}).json()
+    claude = next(p for p in changed["ai_providers"] if p["kind"] == "claude")
+    assert claude["model"] == "claude-sonnet-5-5" and claude["enabled"] is False
+    assert owner.put("/api/settings/ai/claude", json={"model": "made-up"}).status_code == 400
+    assert owner.put("/api/settings/ai/gemini", json={"enabled": True}).status_code == 400  # not tested yet
+
+    ordered = owner.put("/api/settings/ai-order", json={"order": ["ollama", "claude"]}).json()
+    assert [p["kind"] for p in ordered["ai_providers"]] == ["ollama", "claude", "gemini", "openai"]
+
+    removed = owner.delete("/api/settings/ai/claude").json()
+    claude = next(p for p in removed["ai_providers"] if p["kind"] == "claude")
+    assert claude["has_key"] is False and claude["enabled"] is False
+
+
+from tests.test_nutrition import fake_ai, small_table  # noqa: E402,F401  (small_table is a fixture)
+
+
+def test_nutrition_runs_in_the_background_and_is_kept_with_the_recipe(clients, small_table, monkeypatch):
+    from app import ai, settings
+
+    owner, _ = clients
+    recipe = owner.post("/api/recipes", json={"title": "Chicken and onion", "servings": 2,
+                                              "ingredients": ["500g chicken breast", "1 onion"]}).json()
+    assert owner.post(f"/api/recipes/{recipe['id']}/nutrition").status_code == 503  # no AI on
+
+    settings.put("ollama_url", "http://ollama.local:11434")
+    settings.put("ollama_model", "gemma3:4b")
+    monkeypatch.setattr(ai, "_chat", fake_ai(
+        {"servings": 2, "items": [{"number": 1, "food": "chicken breast raw", "grams": 500}, {"number": 2, "food": "onion raw", "grams": 150}]},
+        {"picks": [{"number": 1, "choice": 1}, {"number": 2, "choice": 1}]},
+    ))
+    try:
+        started = owner.post(f"/api/recipes/{recipe['id']}/nutrition").json()
+        assert started["status"] in ("working", "done")
+        for _ in range(100):
+            state = owner.get(f"/api/recipes/{recipe['id']}/nutrition").json()
+            if state["status"] != "working":
+                break
+            time.sleep(0.05)
+        assert state["status"] == "done", state
+        assert state["estimate"]["per_serving"]["kcal"] == 330
+        assert owner.get(f"/api/recipes/{recipe['id']}").json()["nutrition_estimate"]["per_serving"]["kcal"] == 330
+
+        # Changing the ingredients makes the old numbers wrong, so they are cleared.
+        full = owner.get(f"/api/recipes/{recipe['id']}").json()
+        owner.put(f"/api/recipes/{recipe['id']}", json={**full, "ingredients": ["500g chicken breast", "2 onions"]})
+        assert owner.get(f"/api/recipes/{recipe['id']}").json()["nutrition_estimate"] is None
+    finally:
+        settings.put("ollama_url", "")
+        settings.put("ollama_model", "")

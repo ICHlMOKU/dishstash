@@ -1,4 +1,5 @@
 import 'package:dishstash/util/format.dart';
+import 'package:dishstash/util/ingredient_icons.dart';
 import 'package:dishstash/util/ingredients.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -33,6 +34,34 @@ void main() {
     expect(formatAmount(0.25, 'cup'), '¼');
     expect(formatAmount(2 / 3, 'cup'), '⅔');
     expect(formatAmount(1250, 'g'), '1250');
+  });
+
+  test('every ingredient gets a picture, in English and in Persian', () {
+    const expected = {
+      '800g chicken breast, cubed': 'chicken',
+      '4 cloves garlic, crushed': 'garlic',
+      '2 eggplants': 'eggplant',
+      '3 eggs': 'egg',
+      '500 ml chicken stock': 'broth',
+      '2 tbsp tomato paste': 'jar',
+      'Salt and pepper to taste': 'salt',
+      '1 red capsicum': 'bell_pepper',
+      '2 tbsp peanut butter': 'nuts',
+      'نصف یک سینه مرغ کامل و یک عدد ران کامل': 'chicken',
+      'جعفری یک فنجون خرد شده': 'herb',
+      'تخم مرغ ۲ عدد': 'egg',
+      'سیب زمینی ۳ عدد': 'potato',
+      'آب لیمو': 'lemon',
+      'آب ۲ لیوان': 'water',
+      'ماهیچه گوسفندی': 'lamb',
+      'جوجه کباب': 'chicken',
+      'هلو': 'peach',
+      'نان بربری': 'flatbread',
+      'به اندازه لازم نمک': 'salt',
+      '1 tbsp sugar': 'bowl',
+    };
+    expected.forEach((line, icon) => expect(ingredientIconName(line), icon, reason: line));
+    expect(ingredientIcon('1 onion'), 'assets/ingredients/onion.png');
   });
 
   test('lines Persian text up on the right', () {

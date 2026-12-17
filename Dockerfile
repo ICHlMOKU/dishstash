@@ -1,3 +1,9 @@
+# The USDA food table nutrition is worked out from (public domain). Built once, on the build machine itself,
+# so the ARM image doesn't have to read the 54 MB download under emulation.
+FROM --platform=$BUILDPLATFORM python:3.12-slim AS foods
+COPY server/tools/build_foods.py /build_foods.py
+RUN python /build_foods.py /foods.json.gz
+
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -16,6 +22,7 @@ COPY server/requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r /app/requirements.txt
 
 COPY server/app /app/app
+COPY --from=foods /foods.json.gz /app/data/foods.json.gz
 COPY docker/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 

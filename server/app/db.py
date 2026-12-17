@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS recipes (
     ingredients TEXT NOT NULL DEFAULT '[]',
     steps TEXT NOT NULL DEFAULT '[]',
     nutrition TEXT NOT NULL DEFAULT '{}',
+    nutrition_estimate TEXT,
     notes TEXT NOT NULL DEFAULT '',
     share_token TEXT UNIQUE,
     created_at TEXT NOT NULL,
@@ -190,8 +191,12 @@ def init() -> None:
     c = conn()
     c.executescript(SCHEMA)
     # databases made before videos were kept get the column added
-    if "video" not in [row[1] for row in c.execute("PRAGMA table_info(recipes)")]:
+    columns = [row[1] for row in c.execute("PRAGMA table_info(recipes)")]
+    if "video" not in columns:
         c.execute("ALTER TABLE recipes ADD COLUMN video TEXT")
+    # and those made before nutrition was worked out get its column
+    if "nutrition_estimate" not in columns:
+        c.execute("ALTER TABLE recipes ADD COLUMN nutrition_estimate TEXT")
     c.execute(
         "UPDATE jobs SET status='failed', message='The server restarted while this was importing. Try again.', updated_at=? "
         "WHERE status IN ('queued','working')",

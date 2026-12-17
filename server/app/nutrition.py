@@ -1,0 +1,299 @@
+"""Works out a recipe's calories, protein, carbs and fat per serving.
+
+The AI never guesses the numbers. It does two things it is good at:
+1. turns each ingredient line (in any language) into an English food name and its weight in grams;
+2. picks, for each one, the matching food from a short list found in the USDA food table.
+The nutrients then come from USDA FoodData Central (SR Legacy, public domain), per 100 g, times the grams.
+"""
+
+from __future__ import annotations
+
+import gzip
+import json
+import logging
+import os
+import re
+import threading
+from dataclasses import dataclass
+from pathlib import Path
+
+from . import ai, db
+
+log = logging.getLogger("dishstash.nutrition")
+
+FOODS_PATH = Path(os.environ.get("DISHSTASH_FOODS") or Path(__file__).resolve().parent.parent / "data" / "foods.json.gz")
+SOURCE = "USDA FoodData Central (SR Legacy)"
+NUTRIENTS = ("kcal", "protein", "fat", "carbs", "fiber", "sugar", "sodium")
+DAILY_KCAL = 2000
+
+WEIGH_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "servings": {"type": "integer"},
+        "items": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "number": {"type": "integer"},
+                    "food": {"type": "string"},
+                    "grams": {"type": "number"},
+                },
+                "required": ["number", "food", "grams"],
+            },
+        },
+    },
+    "required": ["servings", "items"],
+}
+
+PICK_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "picks": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"number": {"type": "integer"}, "choice": {"type": "integer"}},
+                "required": ["number", "choice"],
+            },
+        }
+    },
+    "required": ["picks"],
+}
+
+WEIGH_PROMPT = """Here are the ingredients of the recipe "{title}"{servings_line}, numbered. They may be in any language.
+For every numbered line give:
+- food: the plain English name of the food as a nutrition database would list it, with "raw" or "cooked" when it
+  matters, e.g. "chicken breast raw", "onion raw", "plain flour", "olive oil", "greek yogurt plain", "parsley fresh";
+- grams: the weight in grams of the amount in the line. Estimate household measures (a cup of flour is about 125 g,
+  a tablespoon of oil about 14 g, a medium onion about 150 g). Use a small amount for "to taste" or "a pinch"
+  (about 1 g), and 0 for water or when the line is not a food.
+Also give servings: how many servings the recipe makes{servings_hint}.
+
+Ingredients:
+{lines}
+"""
+
+PICK_PROMPT = """For each numbered food below, pick the database entry that is the same food in the same state
+(raw or cooked, fresh or dried). Answer with the entry's number as choice, or 0 when none of them is that food.
+
+{blocks}
+"""
+
+
+@dataclass
+class Food:
+    fdc_id: int
+    description: str
+    per_100g: dict[str, float]
+    words: frozenset[str]
+
+
+_foods: list[Food] | None = None
+_index: dict[str, list[int]] = {}
+_lock = threading.Lock()
+
+
+def _stem(word: str) -> str:
+    if len(word) > 4 and word.endswith("ies"):
+        return word[:-3] + "y"
+    if len(word) > 4 and word.endswith(("oes", "ches", "shes")):
+        return word[:-2]
+    if len(word) > 3 and word.endswith("s") and not word.endswith("ss"):
+        return word[:-1]
+    return word
+
+
+def _words(text: str) -> list[str]:
+    return [_stem(w) for w in re.findall(r"[a-z]+", text.lower()) if len(w) > 1]
+
+
+def foods() -> list[Food]:
+    global _foods
+    with _lock:
+        if _foods is None:
+            if not FOODS_PATH.exists():
+                raise ai.AIUnavailable("The food table is missing from this server. Update the server image.")
+            with gzip.open(FOODS_PATH, "rt", encoding="utf-8") as handle:
+                rows = json.load(handle)
+            loaded = []
+            index: dict[str, list[int]] = {}
+            for row in rows:
+                food = Food(int(row[0]), row[1], dict(zip(NUTRIENTS, (float(v or 0) for v in row[2:9]))), frozenset(_words(row[1])))
+                for word in food.words:
+                    index.setdefault(word, []).append(len(loaded))
+                loaded.append(food)
+            _index.clear()
+            _index.update(index)
+            _foods = loaded
+            log.info("Loaded %s foods from %s", len(loaded), FOODS_PATH.name)
+        return _foods
+
+
+COOKED = {"cooked", "boiled", "fried", "roasted", "baked", "grilled", "steamed", "braised", "stewed"}
+
+
+def search(name: str, limit: int = 6) -> list[Food]:
+    """Foods in the table most like the name: sharing the most words, the main food named first, raw unless cooked."""
+    table = foods()
+    wanted = _words(name)
+    if not wanted:
+        return []
+    counts: dict[int, int] = {}
+    for word in set(wanted):
+        for i in _index.get(word, []):
+            counts[i] = counts.get(i, 0) + 1
+    cooked = bool(COOKED & set(wanted))
+
+    def score(i: int) -> float:
+        food = table[i]
+        first = _words(food.description.split(",")[0])
+        value = counts[i] * 10.0
+        value += 6.0 if first and first[0] in wanted else 0.0  # "Onions, raw" for "onion raw"
+        value += 3.0 if wanted[0] in first else 0.0
+        if not cooked and "raw" in food.words:
+            value += 2.0
+        if cooked and COOKED & food.words:
+            value += 2.0
+        value -= len(food.words) * 0.3  # plainer entries over long, specific ones
+        return value
+
+    best = sorted(counts, key=score, reverse=True)[:limit]
+    return [table[i] for i in best]
+
+
+def _servings(recipe: dict, answer: dict) -> int:
+    if recipe.get("servings"):
+        return int(recipe["servings"])
+    try:
+        guessed = int(answer.get("servings") or 0)
+    except (TypeError, ValueError):
+        guessed = 0
+    return guessed if 0 < guessed <= 50 else 1
+
+
+def work_out(recipe: dict) -> dict:
+    """The nutrition estimate for a recipe dict with title, servings and ingredients ({"text"})."""
+    lines = [str(item.get("text", "")).strip() for item in recipe.get("ingredients") or []]
+    lines = [line for line in lines if line]
+    if not lines:
+        raise ai.AIUnavailable("This recipe has no ingredients to work out nutrition from.")
+    numbered = "\n".join(f"{i + 1}. {line}" for i, line in enumerate(lines))
+    servings = recipe.get("servings")
+    weighed = ai._chat(
+        WEIGH_PROMPT.format(
+            title=recipe.get("title") or "",
+            servings_line=f" (serves {servings})" if servings else "",
+            servings_hint=f"; the recipe says {servings}" if servings else "",
+            lines=numbered,
+        ),
+        WEIGH_SCHEMA,
+        timeout=180.0,
+    )
+    items: dict[int, dict] = {}
+    for entry in weighed.get("items") or []:
+        try:
+            number = int(entry.get("number"))
+            grams = float(entry.get("grams") or 0)
+        except (TypeError, ValueError):
+            continue
+        food = str(entry.get("food") or "").strip()
+        if 1 <= number <= len(lines) and food and 0 < grams <= 5000:
+            items[number] = {"food": food, "grams": grams, "options": search(food)}
+
+    asked = {n: item for n, item in items.items() if item["options"]}
+    picks: dict[int, int] = {}
+    if asked:
+        blocks = []
+        for number, item in asked.items():
+            options = "\n".join(f"   {k + 1}. {food.description}" for k, food in enumerate(item["options"]))
+            blocks.append(f"{number}. {item['food']}\n{options}")
+        answer = ai._chat(PICK_PROMPT.format(blocks="\n\n".join(blocks)), PICK_SCHEMA, timeout=180.0)
+        for pick in answer.get("picks") or []:
+            try:
+                picks[int(pick.get("number"))] = int(pick.get("choice"))
+            except (TypeError, ValueError):
+                continue
+
+    totals = dict.fromkeys(NUTRIENTS, 0.0)
+    breakdown = []
+    for number, line in enumerate(lines, start=1):
+        item = items.get(number)
+        choice = picks.get(number, 0)
+        if item is None or not (1 <= choice <= len(item["options"])):
+            breakdown.append({"text": line, "food": "", "grams": item["grams"] if item else 0, "kcal": 0})
+            continue
+        food = item["options"][choice - 1]
+        share = item["grams"] / 100.0
+        for nutrient in NUTRIENTS:
+            totals[nutrient] += food.per_100g.get(nutrient, 0.0) * share
+        breakdown.append({
+            "text": line,
+            "food": food.description,
+            "grams": round(item["grams"]),
+            "kcal": round(food.per_100g.get("kcal", 0.0) * share),
+        })
+
+    count = _servings(recipe, weighed)
+    matched = sum(1 for row in breakdown if row["food"])
+    if not matched:
+        raise ai.AIUnavailable("None of the ingredients could be matched to the food table.")
+    per_serving = {
+        "kcal": round(totals["kcal"] / count),
+        "protein": round(totals["protein"] / count, 1),
+        "fat": round(totals["fat"] / count, 1),
+        "carbs": round(totals["carbs"] / count, 1),
+        "fiber": round(totals["fiber"] / count, 1),
+        "sugar": round(totals["sugar"] / count, 1),
+        "sodium": round(totals["sodium"] / count),
+    }
+    return {
+        "per_serving": per_serving,
+        "servings": count,
+        "daily_percent": round(per_serving["kcal"] * 100 / DAILY_KCAL),
+        "matched": matched,
+        "total": len(lines),
+        "items": breakdown,
+        "source": SOURCE,
+        "made_at": db.now(),
+    }
+
+
+# --- running it in the background, so a slow AI doesn't hold up the app's request ---------------------------
+
+_jobs: dict[int, dict] = {}
+_jobs_lock = threading.Lock()
+
+
+def status(recipe_id: int) -> dict:
+    with _jobs_lock:
+        return dict(_jobs.get(recipe_id) or {"status": "idle", "message": ""})
+
+
+def start(recipe_id: int, recipe: dict) -> dict:
+    with _jobs_lock:
+        if (_jobs.get(recipe_id) or {}).get("status") == "working":
+            return dict(_jobs[recipe_id])
+        _jobs[recipe_id] = {"status": "working", "message": ""}
+    threading.Thread(target=_run, args=(recipe_id, recipe), daemon=True, name=f"nutrition-{recipe_id}").start()
+    return status(recipe_id)
+
+
+def _run(recipe_id: int, recipe: dict) -> None:
+    try:
+        estimate = work_out(recipe)
+    except ai.AIUnavailable as exc:
+        log.warning("Nutrition for recipe %s failed: %s", recipe_id, exc)
+        with _jobs_lock:
+            _jobs[recipe_id] = {"status": "failed", "message": str(exc)}
+        return
+    except Exception as exc:  # a bug must not leave the app waiting forever
+        log.exception("Nutrition for recipe %s failed", recipe_id)
+        with _jobs_lock:
+            _jobs[recipe_id] = {"status": "failed", "message": f"Couldn't work out nutrition ({exc.__class__.__name__})."}
+        return
+    db.execute("UPDATE recipes SET nutrition_estimate = ? WHERE id = ?", (json.dumps(estimate), recipe_id))
+    log.info("Nutrition for recipe %s: %s kcal per serving, %s of %s ingredients matched",
+             recipe_id, estimate["per_serving"]["kcal"], estimate["matched"], estimate["total"])
+    with _jobs_lock:
+        _jobs[recipe_id] = {"status": "done", "message": ""}

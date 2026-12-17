@@ -5,8 +5,10 @@ import '../native.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../util/format.dart';
+import '../util/ingredient_icons.dart';
 import '../util/ingredients.dart';
 import '../widgets/common.dart';
+import '../widgets/nutrition_card.dart';
 import 'cook_screen.dart';
 import 'recipe_actions.dart';
 import 'video_screen.dart';
@@ -104,7 +106,8 @@ class _RecipeScreenState extends State<RecipeScreen> {
     final scheme = theme.colorScheme;
     final state = AppScope.of(context);
     final actions = RecipeActions(context: context, recipe: recipe, onChanged: _replace, onReload: _load);
-    final hasNotes = recipe.notes.isNotEmpty || recipe.nutrition.isNotEmpty || recipe.folders.isNotEmpty || !recipe.canEdit;
+    final estimate = recipe.nutritionEstimate;
+    final hasNotes = recipe.notes.isNotEmpty || recipe.nutrition.isNotEmpty || estimate != null || recipe.folders.isNotEmpty || !recipe.canEdit;
     final sections = ['Ingredients', 'Steps', if (hasNotes) 'Notes'];
     final section = _section < sections.length ? _section : 0;
     final hasPicture = recipe.image != null || recipe.video != null;
@@ -170,6 +173,18 @@ class _RecipeScreenState extends State<RecipeScreen> {
                       _ActionPill(icon: Icons.calendar_month_outlined, label: 'Plan it', onTap: actions.addToPlan),
                       _ActionPill(icon: Icons.folder_outlined, label: 'Folder', onTap: actions.chooseFolders),
                       if (state.aiEnabled) _ActionPill(icon: Icons.savings_outlined, label: 'Make it cheaper', onTap: actions.makeCheaper),
+                      if (estimate != null || state.aiEnabled)
+                        _ActionPill(
+                          icon: Icons.pie_chart_outline_rounded,
+                          label: estimate == null ? 'Nutrition' : '${estimate.kcal.round()} kcal',
+                          onTap: () => showNutrition(
+                            context,
+                            recipeId: recipe.id,
+                            existing: estimate,
+                            canWorkOut: state.aiEnabled,
+                            onMade: _load,
+                          ),
+                        ),
                     ],
                   ),
                   const SizedBox(height: 24),
@@ -318,7 +333,12 @@ class _RecipeScreenState extends State<RecipeScreen> {
 
   List<Widget> _notesSection(Recipe recipe, ThemeData theme) {
     final scheme = theme.colorScheme;
+    final estimate = recipe.nutritionEstimate;
     return [
+      if (estimate != null) ...[
+        NutritionCard(estimate: estimate),
+        const SizedBox(height: 22),
+      ],
       if (recipe.notes.isNotEmpty)
         _Card(
           padding: const EdgeInsets.all(16),

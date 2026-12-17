@@ -1,13 +1,14 @@
-"""Talks to the Ollama server on Unraid for smart imports and cheaper-ingredient ideas."""
+"""Smart import: turns captions, pages and spoken videos into recipes, and suggests cheaper ingredients.
+
+Which AI answers (Ollama, Gemini, Claude, ChatGPT) and in what order is up to ai_providers.
+"""
 
 from __future__ import annotations
 
-import json
 import logging
 
-import httpx
-
-from . import parts, settings
+from . import ai_providers, parts
+from .ai_providers import MAX_ANSWER_TOKENS, AIUnavailable  # noqa: F401  (used by other modules and tests)
 
 log = logging.getLogger("dishstash.ai")
 
@@ -171,10 +172,6 @@ Ingredients:
 """
 
 
-class AIUnavailable(Exception):
-    pass
-
-
 PERSIAN_LETTERS = set("پچژگکی")
 
 
@@ -190,60 +187,12 @@ def language_rule(text: str) -> str:
 
 
 def configured() -> bool:
-    cfg = settings.ai_settings()
-    return bool(cfg["ollama_url"] and cfg["ollama_model"])
-
-
-# A whole recipe as JSON is well under this many tokens. Without a limit, a small model that starts repeating
-# itself keeps writing until the request times out (seen 2026-12-17: 9,379 tokens and a 4-minute wait).
-MAX_ANSWER_TOKENS = 4096
-
-_thinking: dict[tuple[str, str], bool] = {}
-
-
-def _can_think(url: str, model: str) -> bool:
-    """Whether the model has a thinking mode, which has to be switched off for quick, direct answers."""
-    key = (url, model)
-    if key not in _thinking:
-        try:
-            response = httpx.post(url.rstrip("/") + "/api/show", json={"model": model}, timeout=15.0)
-            capabilities = response.json().get("capabilities") or []
-        except (httpx.HTTPError, ValueError, AttributeError):
-            return False
-        _thinking[key] = "thinking" in capabilities
-    return _thinking[key]
+    """At least one AI is switched on and set up."""
+    return bool(ai_providers.active())
 
 
 def _chat(prompt: str, schema: dict, timeout: float = 240.0) -> dict:
-    cfg = settings.ai_settings()
-    if not cfg["ollama_url"] or not cfg["ollama_model"]:
-        raise AIUnavailable("Smart import isn't set up. Add your Ollama address in Settings.")
-    url = cfg["ollama_url"].rstrip("/") + "/api/chat"
-    payload = {
-        "model": cfg["ollama_model"],
-        "messages": [{"role": "user", "content": prompt}],
-        "format": schema,
-        "stream": False,
-        "options": {"temperature": 0, "num_ctx": 8192, "num_predict": MAX_ANSWER_TOKENS},
-        "keep_alive": "10m",
-    }
-    if _can_think(cfg["ollama_url"], cfg["ollama_model"]):
-        payload["think"] = False
-    try:
-        with httpx.Client(timeout=timeout) as client:
-            response = client.post(url, json=payload)
-    except httpx.HTTPError as exc:
-        raise AIUnavailable(f"Couldn't reach Ollama at {cfg['ollama_url']}: {exc}") from exc
-    if response.status_code != 200:
-        raise AIUnavailable(f"Ollama answered with an error ({response.status_code}): {response.text[:200]}")
-    try:
-        answer = response.json()
-        if answer.get("done_reason") == "length":
-            log.warning("Ollama stopped at the %s-token limit; the answer may be cut short", MAX_ANSWER_TOKENS)
-        content = answer["message"]["content"]
-        return json.loads(content)
-    except (KeyError, ValueError, TypeError) as exc:
-        raise AIUnavailable("Ollama gave an answer that couldn't be read.") from exc
+    return ai_providers.chat(prompt, schema, timeout)
 
 
 def _as_int(value):
@@ -356,7 +305,4 @@ def cheaper_swaps(title: str, ingredients: list[dict]) -> list[dict]:
 
 
 def list_models(url: str) -> list[str]:
-    with httpx.Client(timeout=10.0) as client:
-        response = client.get(url.rstrip("/") + "/api/tags")
-        response.raise_for_status()
-        return [m.get("name", "") for m in response.json().get("models", []) if m.get("name")]
+    return ai_providers.list_models("ollama", url=url)

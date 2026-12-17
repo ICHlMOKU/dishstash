@@ -3,6 +3,23 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.4.0] - 2026-12-18
+
+### Added
+- AI choices in Settings → Smart import: Ollama, Google Gemini, Claude and ChatGPT, each with its own switch.
+  Paste a key and tap Test: when it works it is saved and switched on. Several can be on at once; the top one is
+  asked first and the next one takes over if it fails. Move an AI up to ask it earlier; pick each one's model.
+  Keys stay on the server; the app only shows their last four characters.
+- Nutrition: calories, protein, carbs and fat per serving, with fiber, sugar and sodium. The AI names and weighs
+  each ingredient (in any language) and picks the matching food; the numbers come from the USDA FoodData
+  Central table (SR Legacy, public domain) built into the server. Shown on the recipe page and in Notes, with an
+  ingredient-by-ingredient breakdown. Changing the ingredients clears the old numbers.
+- Pictures in front of ingredients (Microsoft Fluent emoji, MIT licence), matched from English and Persian names.
+
+### Changed
+- The tick for picking an ingredient for the grocery list is now on the right of the row.
+- "Listen to videos" and its accuracy save as soon as they are changed.
+
 ## [1.3.0] - 2026-12-18
 
 ### Added

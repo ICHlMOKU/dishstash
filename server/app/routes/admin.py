@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
-from .. import ai, auth, db, settings
+from .. import ai, ai_providers, auth, db, settings
 
 router = APIRouter(prefix="/api")
 
@@ -36,6 +36,20 @@ class TestBody(BaseModel):
 
 class PlatformLogin(BaseModel):
     cookies: str
+
+
+class ProviderTest(BaseModel):
+    url: str | None = None  # Ollama's address
+    key: str | None = None  # a cloud AI's API key; left out to test the key already saved
+
+
+class ProviderChange(BaseModel):
+    enabled: bool | None = None
+    model: str | None = None
+
+
+class ProviderOrder(BaseModel):
+    order: list[str]
 
 
 # The cookie that shows a sign-in really happened on each site.
@@ -102,6 +116,7 @@ def get_settings(user=Depends(auth.admin_user)):
         "instagram_login": settings.cookies_path("instagram").exists(),
         "tiktok_login": settings.cookies_path("tiktok").exists(),
         "facebook_login": settings.cookies_path("facebook").exists(),
+        "ai_providers": [ai_providers.public(p) for p in ai_providers.all_providers()],
     }
 
 
@@ -185,4 +200,51 @@ def delete_login(platform: str, user=Depends(auth.admin_user)):
     if platform not in settings.LOGIN_PLATFORMS:
         raise HTTPException(404, "Sign-in is only for Instagram, TikTok and Facebook.")
     settings.cookies_path(platform).unlink(missing_ok=True)
+    return get_settings(user)
+
+
+def _provider_kind(kind: str) -> str:
+    if kind not in ai_providers.KINDS:
+        raise HTTPException(404, "That AI isn't one Dishstash knows.")
+    return kind
+
+
+@router.post("/settings/ai/{kind}/test")
+async def test_provider(kind: str, body: ProviderTest, user=Depends(auth.admin_user)):
+    """Check the address or key; when it works it is saved and switched on."""
+    kind = _provider_kind(kind)
+    try:
+        await run_in_threadpool(ai_providers.test_and_turn_on, kind, body.url, body.key)
+    except ai_providers.AIUnavailable as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return get_settings(user)
+
+
+@router.put("/settings/ai/{kind}")
+def change_provider(kind: str, body: ProviderChange, user=Depends(auth.admin_user)):
+    provider = ai_providers.load(_provider_kind(kind))
+    if body.model is not None:
+        model = body.model.strip()
+        if not model or (provider.models and model not in provider.models):
+            raise HTTPException(400, "Pick one of the models listed.")
+        provider.model = model
+    if body.enabled is not None:
+        if body.enabled and not provider.ready:
+            raise HTTPException(400, f"Test {provider.name} first, then it can be switched on.")
+        provider.enabled = body.enabled
+    ai_providers.save(provider)
+    return get_settings(user)
+
+
+@router.delete("/settings/ai/{kind}")
+def remove_provider(kind: str, user=Depends(auth.admin_user)):
+    """Forget the key (or Ollama's address) and switch that AI off."""
+    provider = ai_providers.Provider(_provider_kind(kind))
+    ai_providers.save(provider)
+    return get_settings(user)
+
+
+@router.put("/settings/ai-order")
+def change_order(body: ProviderOrder, user=Depends(auth.admin_user)):
+    ai_providers.set_order(body.order)
     return get_settings(user)

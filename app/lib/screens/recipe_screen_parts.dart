@@ -173,6 +173,7 @@ class _Facts extends StatelessWidget {
       ('Cook', minutesText(recipe.cookMinutes)),
       if (!both) ('Total', minutesText(recipe.totalMinutes)),
       if (recipe.servings != null) ('Serves', '${recipe.servings}') else ('Makes', recipe.yieldsText),
+      if (recipe.nutritionEstimate != null) ('Calories', '${recipe.nutritionEstimate!.kcal.round()}'),
     ].where((fact) => fact.$2.isNotEmpty).toList();
     if (facts.isEmpty) return const SizedBox.shrink();
     final theme = Theme.of(context);
@@ -309,7 +310,8 @@ class _AmountStepper extends StatelessWidget {
   }
 }
 
-/// One ingredient: a tick circle for picking it, what it is, and the amount in its own column on the right.
+/// One ingredient, laid out like Osta: its picture, what it is, the amount in its own column, and a tick circle
+/// on the right for picking it for the grocery list.
 class _IngredientRow extends StatelessWidget {
   const _IngredientRow({required this.text, required this.picked, required this.divider, required this.onTap});
 
@@ -323,33 +325,37 @@ class _IngredientRow extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final (amount, name) = splitAmount(text);
-    return InkWell(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 13),
-        decoration: divider ? BoxDecoration(border: Border(bottom: BorderSide(color: scheme.outlineVariant))) : null,
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 150),
-              width: 22,
-              height: 22,
-              margin: const EdgeInsets.only(top: 1, right: 12),
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: picked ? Palette.saffron : Colors.transparent,
-                border: Border.all(color: picked ? Palette.saffron : scheme.outline, width: 2),
+    return Semantics(
+      checked: picked,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          decoration: divider ? BoxDecoration(border: Border(bottom: BorderSide(color: scheme.outlineVariant))) : null,
+          child: Row(
+            children: [
+              Image.asset(ingredientIcon(name), width: 34, height: 34, excludeFromSemantics: true),
+              const SizedBox(width: 12),
+              Expanded(child: Text(name, textDirection: directionOf(name), style: theme.textTheme.bodyLarge)),
+              if (amount.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(left: 12),
+                  child: Text(amount, style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w700, color: scheme.tertiary)),
+                ),
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 150),
+                width: 24,
+                height: 24,
+                margin: const EdgeInsets.only(left: 12),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: picked ? Palette.saffron : Colors.transparent,
+                  border: Border.all(color: picked ? Palette.saffron : scheme.outline.withValues(alpha: 0.6), width: 2),
+                ),
+                child: picked ? const Icon(Icons.check, size: 16, color: Palette.onSaffron) : null,
               ),
-              child: picked ? const Icon(Icons.check, size: 15, color: Palette.onSaffron) : null,
-            ),
-            Expanded(child: Text(name, textDirection: directionOf(name), style: theme.textTheme.bodyLarge)),
-            if (amount.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(left: 12),
-                child: Text(amount, style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w700, color: scheme.tertiary)),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     );

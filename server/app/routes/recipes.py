@@ -9,7 +9,7 @@ from fastapi import APIRouter, Body, Depends, File, HTTPException, Request, Uplo
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
-from .. import ai, auth, db, images, store
+from .. import ai, auth, db, images, nutrition, store
 
 router = APIRouter(prefix="/api")
 
@@ -170,7 +170,34 @@ def apply_cheaper(recipe_id: int, body: ApplySwaps, user=Depends(auth.current_us
     addition = "Cheaper swaps:\n" + "\n".join(changed)
     notes = f"{notes}\n\n{addition}".strip()
     db.execute(
-        "UPDATE recipes SET ingredients = ?, notes = ?, updated_at = ? WHERE id = ?",
+        "UPDATE recipes SET ingredients = ?, notes = ?, nutrition_estimate = NULL, updated_at = ? WHERE id = ?",
         (json.dumps(ingredients), notes[:4000], db.now(), recipe_id),
     )
     return store.recipe_full(db.one("SELECT * FROM recipes WHERE id = ?", (recipe_id,)), user["id"])
+
+
+@router.post("/recipes/{recipe_id}/nutrition")
+def start_nutrition(recipe_id: int, user=Depends(auth.current_user)):
+    """Start working out calories, protein, carbs and fat per serving; the app then asks for the status."""
+    row = store.get_visible_recipe(recipe_id, user["id"])
+    if not ai.configured():
+        raise HTTPException(503, "Nutrition needs an AI. Turn one on in Settings → Smart import.")
+    recipe = {
+        "title": row["title"],
+        "servings": row["servings"],
+        "ingredients": json.loads(row["ingredients"] or "[]"),
+    }
+    if not recipe["ingredients"]:
+        raise HTTPException(400, "This recipe has no ingredients to work out nutrition from.")
+    return nutrition.start(recipe_id, recipe)
+
+
+@router.get("/recipes/{recipe_id}/nutrition")
+def nutrition_status(recipe_id: int, user=Depends(auth.current_user)):
+    row = store.get_visible_recipe(recipe_id, user["id"])
+    state = nutrition.status(recipe_id)
+    try:
+        state["estimate"] = json.loads(row["nutrition_estimate"]) if row["nutrition_estimate"] else None
+    except ValueError:
+        state["estimate"] = None
+    return state

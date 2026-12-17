@@ -24,6 +24,8 @@ void main() {
       final text = await rootBundle.loadString('assets/fonts/$file-OFL.txt');
       yield LicenseEntryWithLineBreaks([name], text);
     }
+    final emoji = await rootBundle.loadString('assets/ingredients/LICENSE-fluentui-emoji.txt');
+    yield LicenseEntryWithLineBreaks(const ['Fluent Emoji pictures (Microsoft)'], emoji);
   });
   final state = AppState();
   runApp(DishstashApp(state: state));

@@ -9,6 +9,7 @@ import 'package:dishstash/api/models.dart';
 import 'package:dishstash/screens/cook_screen.dart';
 import 'package:dishstash/screens/home_shell.dart';
 import 'package:dishstash/screens/recipe_screen.dart';
+import 'package:dishstash/screens/smart_import_screen.dart';
 import 'package:dishstash/state/app_state.dart';
 import 'package:dishstash/theme.dart';
 import 'package:dishstash/util/format.dart';
@@ -66,7 +67,19 @@ final _detail = {
     {'text': 'Thread onto skewers and grill for 10 to 12 minutes, turning often, until charred at the edges.', 'group': null},
     {'text': 'Brush with melted butter, sprinkle with sumac and serve with rice and grilled tomatoes.', 'group': null},
   ],
-  'nutrition': {'Calories': '410 kcal', 'Protein': '46 g', 'Fat': '18 g', 'Carbs': '9 g'},
+  'nutrition': <String, String>{},
+  'nutrition_estimate': {
+    'per_serving': {'kcal': 412, 'protein': 46.2, 'fat': 18.4, 'carbs': 9.1, 'fiber': 1.2, 'sugar': 5.6, 'sodium': 420},
+    'servings': 4,
+    'daily_percent': 21,
+    'matched': 7,
+    'total': 7,
+    'items': [
+      {'text': '800g chicken breast, cubed', 'food': 'Chicken, broilers or fryers, breast, meat only, raw', 'grams': 800, 'kcal': 960},
+      {'text': '1 large onion, grated', 'food': 'Onions, raw', 'grams': 150, 'kcal': 60},
+    ],
+    'source': 'USDA FoodData Central (SR Legacy)',
+  },
   'notes': 'Soak wooden skewers for 30 minutes so they don\'t burn.',
   'share_token': null,
   'owner_id': 1,
@@ -108,6 +121,27 @@ final _persian = {
   'owner_name': 'Sam',
   'can_edit': true,
   'folders': <Map<String, Object>>[],
+};
+
+final _settings = {
+  'transcribe': true,
+  'whisper_model': 'small',
+  'instagram_login': true,
+  'tiktok_login': false,
+  'facebook_login': false,
+  'ai_providers': [
+    {'kind': 'gemini', 'name': 'Google Gemini', 'enabled': true, 'ready': true, 'url': '', 'model': 'gemini-3.8-flash',
+      'models': ['gemini-3.8-flash', 'gemini-3.6-flash'], 'has_key': true, 'key_hint': '…k3Qa',
+      'note': 'Has a free tier. On the free tier Google may use what you send to improve its products.'},
+    {'kind': 'ollama', 'name': 'Ollama', 'enabled': true, 'ready': true, 'url': 'http://192.168.1.20:11434', 'model': 'gemma3:4b',
+      'models': ['gemma3:4b'], 'has_key': false, 'key_hint': '',
+      'note': 'Runs on your own server. Free and private; slower on a small graphics card.'},
+    {'kind': 'claude', 'name': 'Claude', 'enabled': false, 'ready': true, 'url': '', 'model': 'claude-haiku-5-5',
+      'models': ['claude-haiku-5-5'], 'has_key': true, 'key_hint': '…9f2c',
+      'note': 'Paid per use, a fraction of a cent per recipe with Haiku.'},
+    {'kind': 'openai', 'name': 'ChatGPT', 'enabled': false, 'ready': false, 'url': '', 'model': '', 'models': <String>[],
+      'has_key': false, 'key_hint': '', 'note': 'Paid per use, a fraction of a cent per recipe with GPT-5 mini.'},
+  ],
 };
 
 final _folders = [
@@ -200,6 +234,8 @@ http.Client _fakeServer() {
       body = _list;
     } else if (path == '/api/plan') {
       body = {'slots': ['Breakfast', 'Lunch', 'Dinner', 'Snack'], 'start': '', 'days': 7, 'entries': _plan()};
+    } else if (path == '/api/settings') {
+      body = _settings;
     } else if (path == '/api/auth/status') {
       body = {'setup_needed': false, 'user': {'id': 1, 'username': 'sam', 'display_name': 'Sam', 'is_admin': true}, 'ai_enabled': true};
     }
@@ -420,6 +456,9 @@ void main() {
     expect(_groceryAdds.single['indexes'], [0, 1]);
     expect(find.text('Add 2 to groceries'), findsNothing, reason: 'the picks clear once they are on the list');
     expect(find.text('Start cooking'), findsOneWidget);
+    await tester.tap(find.text('Notes'));
+    await _shoot(tester, '04e_recipe_nutrition');
+    expect(find.text('412 kcal'), findsWidgets);
     await _finish(tester, state);
 
     await _prepare(tester);
@@ -444,6 +483,17 @@ void main() {
     }
     await _shoot(tester, '05_cooking_mode');
     await _finish(tester, cookState);
+  });
+
+  testWidgets('smart import: one card per AI', (tester) async {
+    await _prepare(tester);
+    final state = _state();
+    await tester.pumpWidget(_app(state, const SmartImportScreen()));
+    await _shoot(tester, '11_smart_import');
+    expect(find.text('On · asked first'), findsOneWidget);
+    expect(find.text('On · asked if the ones above fail'), findsOneWidget);
+    expect(find.text('Key saved …9f2c', skipOffstage: false), findsOneWidget);
+    await _finish(tester, state);
   });
 
   testWidgets('dark mode', (tester) async {

@@ -1,11 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../api/models.dart';
 import '../native.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
+import '../widgets/ai_provider_card.dart';
 import '../widgets/common.dart';
 
-/// Admin: point smart import at Ollama, choose its model, and sign the server in to Instagram, TikTok and Facebook.
+/// Admin: the AIs smart import may use (each with its own switch, tried in order), listening to videos,
+/// and signing the server in to Instagram, TikTok and Facebook.
 class SmartImportScreen extends StatefulWidget {
   const SmartImportScreen({super.key});
 
@@ -14,17 +17,12 @@ class SmartImportScreen extends StatefulWidget {
 }
 
 class _SmartImportScreenState extends State<SmartImportScreen> {
-  final _url = TextEditingController();
-  List<String> _models = [];
-  String _model = '';
+  List<AiProvider> _providers = [];
   bool _transcribe = true;
   String _whisper = 'small';
   final Map<String, bool> _signedIn = {'instagram': false, 'tiktok': false, 'facebook': false};
   String? _signingIn;
   bool _loaded = false;
-  bool _checking = false;
-  bool _saving = false;
-  String? _checkMessage;
 
   @override
   void initState() {
@@ -32,70 +30,57 @@ class _SmartImportScreenState extends State<SmartImportScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
   }
 
-  @override
-  void dispose() {
-    _url.dispose();
-    super.dispose();
-  }
-
   Future<void> _load() async {
     try {
       final data = await AppScope.read(context).api.get('/api/settings') as Map;
       if (!mounted) return;
       setState(() {
-        _url.text = (data['ollama_url'] ?? '').toString();
-        _model = (data['ollama_model'] ?? '').toString();
-        _transcribe = data['transcribe'] == true;
-        _whisper = (data['whisper_model'] ?? 'small').toString();
-        _readSignIns(data);
+        _read(data);
         _loaded = true;
       });
-      if (_url.text.isNotEmpty) await _check();
     } catch (e) {
       if (mounted) showError(context, e);
     }
   }
 
-  Future<void> _check() async {
-    final api = AppScope.read(context).api;
+  void _read(Map data) {
+    _providers = AiProvider.listFrom(data);
+    _transcribe = data['transcribe'] == true;
+    _whisper = (data['whisper_model'] ?? 'small').toString();
+    _readSignIns(data);
+  }
+
+  /// After any change to an AI: show the server's new settings and let the rest of the app know
+  /// whether smart import is on (it decides whether "Make it cheaper" and "Nutrition" show).
+  Future<void> _onSettings(Map data) async {
+    setState(() => _read(data));
+    await AppScope.read(context).refreshStatus();
+  }
+
+  Future<void> _moveUp(int index) async {
+    final order = _providers.map((p) => p.kind).toList();
+    final kind = order.removeAt(index);
+    order.insert(index - 1, kind);
+    try {
+      final data = await AppScope.read(context).api.put('/api/settings/ai-order', {'order': order}) as Map;
+      if (mounted) await _onSettings(data);
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  Future<void> _saveListening({bool? transcribe, String? whisper}) async {
     setState(() {
-      _checking = true;
-      _checkMessage = null;
+      if (transcribe != null) _transcribe = transcribe;
+      if (whisper != null) _whisper = whisper;
     });
     try {
-      final data = await api.post('/api/settings/test-ai', {'ollama_url': _url.text.trim()}) as Map;
-      final models = (data['models'] as List).map((m) => m.toString()).toList();
-      if (!mounted) return;
-      setState(() {
-        _models = models;
-        if (_model.isEmpty && models.isNotEmpty) _model = models.first;
-        _checkMessage = models.isEmpty
-            ? 'Ollama answered, but it has no models yet. Add one in Ollama first, for example gemma3:4b.'
-            : 'Connected. Pick the model to use.';
-      });
-    } catch (e) {
-      if (mounted) setState(() => _checkMessage = e.toString());
-    } finally {
-      if (mounted) setState(() => _checking = false);
-    }
-  }
-
-  Future<void> _save() async {
-    final state = AppScope.read(context);
-    setState(() => _saving = true);
-    try {
-      await state.api.put('/api/settings', {
-        'ollama_url': _url.text.trim(),
-        'ollama_model': _url.text.trim().isEmpty ? '' : _model,
-        'transcribe': _transcribe,
-        'whisper_model': _whisper,
-      });
-      await state.refreshStatus();
-      if (mounted) showMessage(context, state.aiEnabled ? 'Smart import is on.' : 'Smart import is off.');
+      await AppScope.read(context).api.put('/api/settings', {
+        'transcribe': transcribe,
+        'whisper_model': whisper,
+      }..removeWhere((key, value) => value == null));
     } catch (e) {
       if (mounted) showError(context, e);
-    } finally {
-      if (mounted) setState(() => _saving = false);
     }
   }
 
@@ -172,54 +157,28 @@ class _SmartImportScreenState extends State<SmartImportScreen> {
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
               children: [
                 Text(
-                  'Smart import uses Ollama on your server to turn messy captions, pasted text, scanned pages and '
-                  'spoken videos into clean recipes, and to suggest cheaper ingredients. Without it, Dishstash still '
+                  'Smart import uses AI to turn messy captions, pasted text, scanned pages and spoken videos into clean '
+                  'recipes, to work out nutrition and to suggest cheaper ingredients. Turn on one AI or several: the top '
+                  'one that is on is asked first, and the next one takes over if it fails. Without any, Dishstash still '
                   'reads recipe websites and well-laid-out captions.',
                   style: theme.textTheme.bodyMedium,
                 ),
-                const SizedBox(height: 20),
-                TextField(
-                  controller: _url,
-                  keyboardType: TextInputType.url,
-                  autocorrect: false,
-                  decoration: fieldDecoration(context, label: 'Ollama address', hint: 'http://192.168.1.20:11434'),
-                ),
-                const SizedBox(height: 10),
-                OutlinedButton.icon(
-                  onPressed: _checking ? null : _check,
-                  icon: const Icon(Icons.wifi_tethering),
-                  label: Text(_checking ? 'Checking…' : 'Check connection'),
-                ),
-                if (_checkMessage != null) ...[
-                  const SizedBox(height: 8),
-                  Text(_checkMessage!, style: theme.textTheme.bodySmall),
-                ],
-                if (_models.isNotEmpty) ...[
-                  const SizedBox(height: 16),
-                  Text('Model', style: theme.textTheme.titleMedium),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final model in _models)
-                        ChoiceChip(
-                          label: Text(model),
-                          selected: model == _model,
-                          showCheckmark: false,
-                          selectedColor: Palette.saffron,
-                          labelStyle: TextStyle(color: model == _model ? Palette.onSaffron : theme.colorScheme.onSurface),
-                          onSelected: (_) => setState(() => _model = model),
-                        ),
-                    ],
+                const SizedBox(height: 16),
+                for (var i = 0; i < _providers.length; i++)
+                  AiProviderCard(
+                    key: ValueKey('ai-${_providers[i].kind}'),
+                    provider: _providers[i],
+                    position: i + 1,
+                    firstOn: _providers.indexWhere((p) => p.enabled && p.ready) == i,
+                    onSettings: _onSettings,
+                    onMoveUp: i == 0 ? null : () => _moveUp(i),
                   ),
-                ],
-                const SizedBox(height: 20),
+                const SizedBox(height: 12),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   value: _transcribe,
                   activeThumbColor: Palette.saffron,
-                  onChanged: (value) => setState(() => _transcribe = value),
+                  onChanged: (value) => _saveListening(transcribe: value),
                   title: const Text('Listen to videos'),
                   subtitle: const Text("Write down what's said in each saved video and read the recipe from it together with the caption."),
                 ),
@@ -235,15 +194,9 @@ class _SmartImportScreenState extends State<SmartImportScreen> {
                       ButtonSegment(value: 'small', label: Text('Most accurate')),
                     ],
                     selected: {_whisper == 'medium' ? 'small' : _whisper},
-                    onSelectionChanged: (value) => setState(() => _whisper = value.first),
+                    onSelectionChanged: (value) => _saveListening(whisper: value.first),
                   ),
                 ],
-                const SizedBox(height: 20),
-                FilledButton(
-                  style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-                  onPressed: _saving ? null : _save,
-                  child: Text(_saving ? 'Saving…' : 'Save'),
-                ),
                 const SizedBox(height: 36),
                 Text('Instagram, TikTok and Facebook', style: theme.textTheme.titleLarge),
                 const SizedBox(height: 6),

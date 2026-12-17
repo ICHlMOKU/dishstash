@@ -120,6 +120,7 @@ class Recipe {
     this.ingredients = const [],
     this.steps = const [],
     this.nutrition = const {},
+    this.nutritionEstimate,
     this.notes = '',
     this.shareToken,
     this.ownerId = 0,
@@ -151,6 +152,9 @@ class Recipe {
       ingredients: _maps(json['ingredients']).map(Line.fromJson).toList(),
       steps: _maps(json['steps']).map(Line.fromJson).toList(),
       nutrition: nutrition,
+      nutritionEstimate: json['nutrition_estimate'] is Map
+          ? NutritionEstimate.fromJson(Map<String, dynamic>.from(json['nutrition_estimate'] as Map))
+          : null,
       notes: _str(json['notes']),
       shareToken: _strOrNull(json['share_token']),
       ownerId: _int(json['owner_id']),
@@ -178,6 +182,9 @@ class Recipe {
   final List<Line> ingredients;
   final List<Line> steps;
   final Map<String, String> nutrition;
+
+  /// Calories, protein, carbs and fat per serving worked out on the server; null until someone asks for it.
+  final NutritionEstimate? nutritionEstimate;
   final String notes;
   final String? shareToken;
   final int ownerId;
@@ -430,3 +437,129 @@ class Member {
 }
 
 List<T> listOf<T>(dynamic data, T Function(Map<String, dynamic>) build) => _maps(data).map(build).toList();
+
+/// One AI smart import can use (Ollama, Google Gemini, Claude or ChatGPT), as the server shows it:
+/// never the key itself, only its last four characters.
+class AiProvider {
+  AiProvider({
+    required this.kind,
+    required this.name,
+    this.enabled = false,
+    this.ready = false,
+    this.url = '',
+    this.model = '',
+    this.models = const [],
+    this.hasKey = false,
+    this.keyHint = '',
+    this.note = '',
+  });
+
+  factory AiProvider.fromJson(Map<String, dynamic> json) => AiProvider(
+        kind: _str(json['kind']),
+        name: _str(json['name']),
+        enabled: _bool(json['enabled']),
+        ready: _bool(json['ready']),
+        url: _str(json['url']),
+        model: _str(json['model']),
+        models: (json['models'] as List? ?? const []).map(_str).where((m) => m.isNotEmpty).toList(),
+        hasKey: _bool(json['has_key']),
+        keyHint: _str(json['key_hint']),
+        note: _str(json['note']),
+      );
+
+  final String kind;
+  final String name;
+  final bool enabled;
+  final bool ready;
+  final String url;
+  final String model;
+  final List<String> models;
+  final bool hasKey;
+  final String keyHint;
+  final String note;
+
+  bool get isOllama => kind == 'ollama';
+
+  /// The settings answer lists the AIs in the order they are tried.
+  static List<AiProvider> listFrom(Map data) => (data['ai_providers'] as List? ?? const [])
+      .whereType<Map>()
+      .map((item) => AiProvider.fromJson(Map<String, dynamic>.from(item)))
+      .toList();
+}
+
+
+/// Nutrition per serving, worked out from the ingredients: the AI names and weighs each one,
+/// the numbers come from the USDA food table.
+class NutritionEstimate {
+  NutritionEstimate({
+    required this.kcal,
+    required this.protein,
+    required this.fat,
+    required this.carbs,
+    this.fiber = 0,
+    this.sugar = 0,
+    this.sodium = 0,
+    this.servings = 1,
+    this.dailyPercent = 0,
+    this.matched = 0,
+    this.total = 0,
+    this.items = const [],
+    this.source = '',
+  });
+
+  factory NutritionEstimate.fromJson(Map<String, dynamic> json) {
+    final per = json['per_serving'] is Map ? Map<String, dynamic>.from(json['per_serving'] as Map) : <String, dynamic>{};
+    double number(dynamic value) => value is num ? value.toDouble() : double.tryParse('$value') ?? 0;
+    return NutritionEstimate(
+      kcal: number(per['kcal']),
+      protein: number(per['protein']),
+      fat: number(per['fat']),
+      carbs: number(per['carbs']),
+      fiber: number(per['fiber']),
+      sugar: number(per['sugar']),
+      sodium: number(per['sodium']),
+      servings: _intOrNull(json['servings']) ?? 1,
+      dailyPercent: _int(json['daily_percent']),
+      matched: _int(json['matched']),
+      total: _int(json['total']),
+      items: _maps(json['items'])
+          .map((item) => NutritionItem(_str(item['text']), _str(item['food']), number(item['grams']), number(item['kcal'])))
+          .toList(),
+      source: _str(json['source']),
+    );
+  }
+
+  final double kcal;
+  final double protein;
+  final double fat;
+  final double carbs;
+  final double fiber;
+  final double sugar;
+  final double sodium;
+  final int servings;
+  final int dailyPercent;
+  final int matched;
+  final int total;
+  final List<NutritionItem> items;
+  final String source;
+
+  /// Share of the calories from carbs, protein and fat (4, 4 and 9 kcal per gram), as whole percents.
+  (int, int, int) get calorieShares {
+    final carbKcal = carbs * 4;
+    final proteinKcal = protein * 4;
+    final fatKcal = fat * 9;
+    final sum = carbKcal + proteinKcal + fatKcal;
+    if (sum <= 0) return (0, 0, 0);
+    return ((carbKcal * 100 / sum).round(), (proteinKcal * 100 / sum).round(), (fatKcal * 100 / sum).round());
+  }
+}
+
+/// One ingredient line in the nutrition breakdown: which food it was matched to, its weight and calories.
+class NutritionItem {
+  NutritionItem(this.text, this.food, this.grams, this.kcal);
+
+  final String text;
+  final String food;
+  final double grams;
+  final double kcal;
+}

@@ -58,6 +58,7 @@ def recipe_full(row, user_id: int) -> dict:
         "ingredients": _json(row["ingredients"], []),
         "steps": _json(row["steps"], []),
         "nutrition": _json(row["nutrition"], {}),
+        "nutrition_estimate": _json(row["nutrition_estimate"], None),
         "notes": row["notes"],
         "share_token": row["share_token"],
         "owner_id": row["owner_id"],
@@ -163,6 +164,8 @@ def update_recipe(recipe_id: int, data: dict) -> None:
         "UPDATE recipes SET title=:title, description=:description, source_url=:source_url, source_kind=:source_kind, "
         "author=:author, servings=:servings, yields_text=:yields_text, prep_minutes=:prep_minutes, cook_minutes=:cook_minutes, "
         "total_minutes=:total_minutes, ingredients=:ingredients, steps=:steps, nutrition=:nutrition, notes=:notes, "
+        # nutrition worked out from the old ingredients or servings no longer fits
+        "nutrition_estimate = CASE WHEN ingredients = :ingredients AND servings IS :servings THEN nutrition_estimate END, "
         "updated_at=:stamp WHERE id=:id",
         {**values, "stamp": db.now(), "id": recipe_id},
     )
