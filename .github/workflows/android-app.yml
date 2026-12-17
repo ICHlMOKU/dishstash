@@ -51,12 +51,22 @@ jobs:
           TAG="v$VERSION"
           FILE="Dishstash-$VERSION.apk"
           cp app/build/app/outputs/flutter-apk/app-release.apk "$FILE"
+          # Release notes are the version's section of CHANGELOG.md.
+          notes_for() {
+            awk -v v="$1" '$0 ~ "^## \\[" v "\\]" {on=1; next} on && /^## \[/ {exit} on {print}' CHANGELOG.md
+          }
+          notes_for "$VERSION" > notes.md
+          if [ ! -s notes.md ]; then echo "See CHANGELOG.md." > notes.md; fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$FILE" --clobber
           else
-            gh release create "$TAG" "$FILE" --target "$GITHUB_SHA" --title "Dishstash $VERSION" --latest \
-              --notes "Open this page on your Android phone, download $FILE and tap it to install. It installs over an older Dishstash and keeps your sign-in. The server for Unraid is the image ghcr.io/ichlmoku/dishstash:latest."
+            gh release create "$TAG" "$FILE" --target "$GITHUB_SHA" --title "Dishstash $VERSION" --latest --notes-file notes.md
           fi
+          # Keep every release's notes in step with the changelog, older ones included.
+          for tag in $(gh release list --limit 100 --json tagName --jq '.[].tagName'); do
+            notes_for "${tag#v}" > "notes-$tag.md"
+            if [ -s "notes-$tag.md" ]; then gh release edit "$tag" --notes-file "notes-$tag.md"; fi
+          done
       - name: Publish the APK on the apk branch
         working-directory: ${{ github.workspace }}
         run: |

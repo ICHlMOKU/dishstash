@@ -39,7 +39,7 @@ def transcribe_enabled() -> bool:
     return get("transcribe").strip().lower() in ("1", "true", "yes", "on")
 
 
-LOGIN_PLATFORMS = ("instagram", "tiktok")
+LOGIN_PLATFORMS = ("instagram", "tiktok", "facebook")
 
 
 def cookies_path(platform: str = "instagram"):

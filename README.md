@@ -1,6 +1,6 @@
 # Dishstash
 
-Save recipes from Instagram, TikTok, YouTube and any website to your own server, and cook from them on your phone. Dishstash is a self-hosted recipe app: an Android app plus a small server that runs in Docker (made for Unraid), with optional local AI through Ollama.
+Save recipes from Instagram, TikTok, YouTube and any website to your own server, and cook from them on your phone. Dishstash is a self-hosted recipe app: an Android app plus a small server that runs in Docker on any machine you keep on: a Linux server, a NAS (Unraid, TrueNAS, Synology, QNAP), a mini PC or a Raspberry Pi with a 64-bit system. Local AI through Ollama is optional.
 
 ## What it does
 
@@ -19,15 +19,42 @@ Save recipes from Instagram, TikTok, YouTube and any website to your own server,
 
 ## Install the server
 
-The image is `ghcr.io/ichlmoku/dishstash:latest`. On Unraid, use the template in `unraid/dishstash.xml`.
+The image is `ghcr.io/ichlmoku/dishstash:latest`, for 64-bit Intel/AMD (`amd64`) and 64-bit ARM (`arm64`).
+
+### Docker Compose
+
+Copy [`docker-compose.yml`](docker-compose.yml) to your server, change the two folders on the left of each `volumes` line, then:
+
+```sh
+docker compose up -d
+```
+
+### docker run
+
+```sh
+docker run -d --name dishstash --restart unless-stopped \
+  -p 8484:8484 \
+  -e PUID=1000 -e PGID=1000 -e TZ=Australia/Brisbane \
+  -v /srv/dishstash/data:/data \
+  -v /srv/dishstash/videos:/videos \
+  ghcr.io/ichlmoku/dishstash:latest
+```
+
+### Unraid
+
+Use the template in [`unraid/dishstash.xml`](unraid/dishstash.xml), or make a new container with the settings below. A listing in Community Applications is planned.
+
+### Settings
 
 | Setting | What it's for |
 | --- | --- |
-| Port 8484 | The app connects here. Put it behind a reverse proxy or tunnel to use the app away from home. |
-| `/data` | Recipes, photos and settings (for example `/mnt/user/appdata/dishstash`). |
-| `/videos` | Saved videos. They add up, so choose where they go: a share on the array keeps your cache free. |
+| Port `8484` | The app connects here. Put it behind a reverse proxy or a tunnel to use the app away from home. |
+| `/data` | Recipes, photos and settings. Back this folder up. |
+| `/videos` | Saved videos. They add up over time, so pick a disk with room (on Unraid, a share on the array keeps the cache free). Without it, videos go inside `/data`. |
+| `PUID`, `PGID` | The user and group that own the files. Defaults are `99`/`100` (Unraid's `nobody:users`); on most Linux systems use your own, often `1000`/`1000`. |
+| `TZ` | Your time zone, for the meal plan's days. |
 | `OLLAMA_URL`, `OLLAMA_MODEL` | Optional smart import, for example `http://192.168.1.20:11434` and `gemma3:4b`. Can also be set in the app. |
-| `UPDATE_YTDLP` | Updates yt-dlp on start so Instagram and TikTok keep working (default on). |
+| `UPDATE_YTDLP` | Updates yt-dlp on start so Instagram, TikTok and Facebook keep working (default `true`). |
 
 Ollama does not need to be reachable from the internet: only the server talks to it.
 
@@ -40,5 +67,7 @@ Download the newest `Dishstash-<version>.apk` from the [Releases page](https://g
 - `server/`: the server (Python, FastAPI, SQLite). `server/tests` checks it.
 - `app/`: the Flutter app for Android.
 - `Dockerfile`, `docker/`: how the server's container is built.
+- `docker-compose.yml`: a ready Compose file for any Docker host.
 - `unraid/dishstash.xml`: the Unraid container template.
+- `CHANGELOG.md`: what changed in each version.
 - `.github/workflows/`: builds the server image and the Android app.

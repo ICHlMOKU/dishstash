@@ -35,9 +35,10 @@ class LoginActivity : Activity() {
         private val SITES = mapOf(
             "instagram" to Site("Instagram", "https://www.instagram.com/accounts/login/", "https://www.instagram.com", listOf("sessionid")),
             "tiktok" to Site("TikTok", "https://www.tiktok.com/login", "https://www.tiktok.com", listOf("sessionid", "sessionid_ss", "sid_tt")),
+            "facebook" to Site("Facebook", "https://m.facebook.com/login/", "https://www.facebook.com", listOf("c_user")),
         )
 
-        /** Signs out of both sites inside the app by forgetting every cookie its sign-in pages stored. */
+        /** Signs out of every site inside the app by forgetting every cookie its sign-in pages stored. */
         fun forgetAll() {
             val cookies = CookieManager.getInstance()
             cookies.removeAllCookies(null)

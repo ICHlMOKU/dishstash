@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 
 /// Phone features handled by MainActivity.kt: links shared into the app, the share sheet,
-/// opening links, keeping the screen awake while cooking, and Instagram / TikTok sign-in pages.
+/// opening links, keeping the screen awake while cooking, and the Instagram / TikTok / Facebook sign-in pages.
 class Native {
   Native._();
 
@@ -66,7 +66,7 @@ class Native {
     }
   }
 
-  /// Opens Instagram's or TikTok's own sign-in page ([platform] is 'instagram' or 'tiktok').
+  /// Opens the site's own sign-in page ([platform] is 'instagram', 'tiktok' or 'facebook').
   /// Returns that site's cookies once the person has signed in, or null if they closed the page.
   static Future<String?> signIn(String platform) async {
     try {
@@ -78,7 +78,7 @@ class Native {
     }
   }
 
-  /// Forgets the Instagram and TikTok sign-ins kept by the sign-in pages on this phone.
+  /// Forgets the Instagram, TikTok and Facebook sign-ins kept by the sign-in pages on this phone.
   static Future<void> forgetSignIns() async {
     try {
       await _channel.invokeMethod<void>('forgetSignIns');

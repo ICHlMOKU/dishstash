@@ -5,7 +5,7 @@ import '../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 
-/// Admin: point smart import at Ollama, choose its model, and sign the server in to Instagram and TikTok.
+/// Admin: point smart import at Ollama, choose its model, and sign the server in to Instagram, TikTok and Facebook.
 class SmartImportScreen extends StatefulWidget {
   const SmartImportScreen({super.key});
 
@@ -19,7 +19,7 @@ class _SmartImportScreenState extends State<SmartImportScreen> {
   String _model = '';
   bool _transcribe = true;
   String _whisper = 'small';
-  final Map<String, bool> _signedIn = {'instagram': false, 'tiktok': false};
+  final Map<String, bool> _signedIn = {'instagram': false, 'tiktok': false, 'facebook': false};
   String? _signingIn;
   bool _loaded = false;
   bool _checking = false;
@@ -102,6 +102,7 @@ class _SmartImportScreenState extends State<SmartImportScreen> {
   void _readSignIns(Map data) {
     _signedIn['instagram'] = data['instagram_login'] == true;
     _signedIn['tiktok'] = data['tiktok_login'] == true;
+    _signedIn['facebook'] = data['facebook_login'] == true;
   }
 
   Future<void> _signIn(String platform, String name) async {
@@ -244,16 +245,17 @@ class _SmartImportScreenState extends State<SmartImportScreen> {
                   child: Text(_saving ? 'Saving…' : 'Save'),
                 ),
                 const SizedBox(height: 36),
-                Text('Instagram and TikTok', style: theme.textTheme.titleLarge),
+                Text('Instagram, TikTok and Facebook', style: theme.textTheme.titleLarge),
                 const SizedBox(height: 6),
                 Text(
                   'Sign in so your server can download the videos you save and listen to them. You sign in on '
-                  "Instagram's or TikTok's own page; your password goes only to them.",
+                  "the site's own page; your password goes only to them.",
                   style: theme.textTheme.bodyMedium,
                 ),
                 const SizedBox(height: 14),
                 _signInRow(theme, 'instagram', 'Instagram'),
                 _signInRow(theme, 'tiktok', 'TikTok'),
+                _signInRow(theme, 'facebook', 'Facebook'),
               ],
             ),
     );

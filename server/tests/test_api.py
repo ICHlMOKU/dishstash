@@ -386,14 +386,14 @@ def test_phone_app_token_and_pages(app_module, clients):
     assert phone.get("/api/recipes", headers=headers).status_code == 401
 
 
-def test_instagram_and_tiktok_sign_in_from_the_app(clients):
+def test_instagram_tiktok_and_facebook_sign_in_from_the_app(clients):
     from app import settings
 
     owner, guest = clients
     cookies = "csrftoken=abc123; ds_user_id=42; sessionid=42%3Asecret%3A1; mid=Zz"
     assert guest.post("/api/settings/login/instagram", json={"cookies": cookies}).status_code == 403
     assert owner.post("/api/settings/login/instagram", json={"cookies": "csrftoken=abc123; mid=Zz"}).status_code == 400
-    assert owner.post("/api/settings/login/facebook", json={"cookies": cookies}).status_code == 404
+    assert owner.post("/api/settings/login/youtube", json={"cookies": cookies}).status_code == 404
 
     saved = owner.post("/api/settings/login/instagram", json={"cookies": cookies}).json()
     assert saved["instagram_login"] is True and saved["tiktok_login"] is False
@@ -407,6 +407,12 @@ def test_instagram_and_tiktok_sign_in_from_the_app(clients):
     saved = owner.post("/api/settings/login/tiktok", json={"cookies": "ttwid=1; sid_tt=abc; sessionid=abc"}).json()
     assert saved["tiktok_login"] is True
     assert ".tiktok.com\tTRUE\t/\tTRUE" in settings.cookies_path("tiktok").read_text()
+
+    assert owner.post("/api/settings/login/facebook", json={"cookies": "datr=x; fr=y"}).status_code == 400
+    saved = owner.post("/api/settings/login/facebook", json={"cookies": "datr=x; c_user=1000123; xs=12%3Aabc"}).json()
+    assert saved["facebook_login"] is True
+    assert ".facebook.com\tTRUE\t/\tTRUE" in settings.cookies_path("facebook").read_text()
+    assert owner.delete("/api/settings/login/facebook").json()["facebook_login"] is False
 
     assert owner.delete("/api/settings/login/instagram").json()["instagram_login"] is False
     assert owner.delete("/api/settings/login/tiktok").json()["tiktok_login"] is False

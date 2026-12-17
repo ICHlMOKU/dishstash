@@ -61,7 +61,7 @@ Future<void> showAddSheet(BuildContext context, {int? folderId}) async {
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'Quicker: in Instagram or TikTok, tap Share on a post and pick Dishstash.',
+                      'Quicker: in Instagram, TikTok or Facebook, tap Share on a post and pick Dishstash.',
                       style: theme.textTheme.bodySmall,
                     ),
                   ),

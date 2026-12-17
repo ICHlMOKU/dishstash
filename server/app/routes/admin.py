@@ -42,8 +42,9 @@ class PlatformLogin(BaseModel):
 LOGIN_COOKIES = {
     "instagram": ("sessionid",),
     "tiktok": ("sessionid", "sessionid_ss", "sid_tt"),
+    "facebook": ("c_user",),
 }
-LOGIN_DOMAINS = {"instagram": ".instagram.com", "tiktok": ".tiktok.com"}
+LOGIN_DOMAINS = {"instagram": ".instagram.com", "tiktok": ".tiktok.com", "facebook": ".facebook.com"}
 
 
 @router.get("/users")
@@ -100,6 +101,7 @@ def get_settings(user=Depends(auth.admin_user)):
         "instagram_cookies": settings.cookies_path("instagram").exists(),
         "instagram_login": settings.cookies_path("instagram").exists(),
         "tiktok_login": settings.cookies_path("tiktok").exists(),
+        "facebook_login": settings.cookies_path("facebook").exists(),
     }
 
 
@@ -168,7 +170,7 @@ def cookie_file(platform: str, header: str, now: int) -> str:
 @router.post("/settings/login/{platform}")
 def save_login(platform: str, body: PlatformLogin, user=Depends(auth.admin_user)):
     if platform not in settings.LOGIN_PLATFORMS:
-        raise HTTPException(404, "Sign-in is only for Instagram and TikTok.")
+        raise HTTPException(404, "Sign-in is only for Instagram, TikTok and Facebook.")
     names = {part.strip().partition("=")[0].strip() for part in body.cookies.split(";")}
     if not names & set(LOGIN_COOKIES[platform]) or len(body.cookies) > 64 * 1024:
         raise HTTPException(400, "That sign-in didn't finish. Sign in again and wait for your feed to show.")
@@ -181,6 +183,6 @@ def save_login(platform: str, body: PlatformLogin, user=Depends(auth.admin_user)
 @router.delete("/settings/login/{platform}")
 def delete_login(platform: str, user=Depends(auth.admin_user)):
     if platform not in settings.LOGIN_PLATFORMS:
-        raise HTTPException(404, "Sign-in is only for Instagram and TikTok.")
+        raise HTTPException(404, "Sign-in is only for Instagram, TikTok and Facebook.")
     settings.cookies_path(platform).unlink(missing_ok=True)
     return get_settings(user)

@@ -165,6 +165,42 @@ def test_tiktok_oembed(monkeypatch):
     assert len(recipe["ingredients"]) == 4
 
 
+def test_facebook_share_links_are_followed_with_the_saved_sign_in(monkeypatch, tmp_path):
+    from app import settings
+
+    class Redirecting:
+        def __init__(self, to):
+            self.to = to
+            self.cookies = None
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def get(self, url):
+            self.asked = url
+            return FakeResponse("", url=self.to)
+
+    reel = "https://www.facebook.com/reel/1234567890123456/"
+    client = Redirecting(reel)
+    monkeypatch.setattr(social, "_client", lambda: client)
+    monkeypatch.setattr(settings, "cookies_path", lambda platform: tmp_path / f"{platform}_cookies.txt")
+    (tmp_path / "facebook_cookies.txt").write_text(
+        "# Netscape HTTP Cookie File\n.facebook.com\tTRUE\t/\tTRUE\t4102444800\tc_user\t1000123\n"
+    )
+    assert social.platform_of("https://www.facebook.com/share/r/1AbCdEfGh/") == "facebook"
+    assert social.resolve_short_link("https://www.facebook.com/share/r/1AbCdEfGh/") == reel
+    assert [c.name for c in client.cookies] == ["c_user"]  # the share link was opened signed in
+
+    # Signed out, Facebook answers with its login page: keep the share link rather than the login page.
+    monkeypatch.setattr(social, "_client", lambda: Redirecting("https://www.facebook.com/login/?next=x"))
+    assert social.resolve_short_link("https://www.facebook.com/share/v/9XyZ/") == "https://www.facebook.com/share/v/9XyZ/"
+    # Ordinary post links are left alone.
+    assert social.resolve_short_link(reel) == reel
+
+
 def test_platform_detection():
     assert social.platform_of("https://www.instagram.com/p/xyz/") == "instagram"
     assert social.platform_of("https://vm.tiktok.com/ZMabc/") == "tiktok"

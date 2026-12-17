@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html as html_lib
+import http.cookiejar
 import json
 import logging
 import re
@@ -64,7 +65,7 @@ def instagram_shortcode(url: str) -> str | None:
 
 
 def _use_login(options: dict, platform: str) -> None:
-    """Let yt-dlp use the Instagram or TikTok sign-in saved from the app, when there is one."""
+    """Let yt-dlp use the Instagram, TikTok or Facebook sign-in saved from the app, when there is one."""
     if platform in settings.LOGIN_PLATFORMS:
         cookies = settings.cookies_path(platform)
         if cookies.exists():
@@ -299,16 +300,47 @@ def _tiktok_oembed(url: str) -> Post | None:
     )
 
 
+def _is_short_link(url: str) -> bool:
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    if host in ("vm.tiktok.com", "vt.tiktok.com", "pin.it", "fb.watch", "youtu.be"):
+        return True
+    if host.endswith("tiktok.com") and "/t/" in url:
+        return True
+    # The Facebook app shares reels and videos as facebook.com/share/r/…, /share/v/… or /share/p/…,
+    # which only lead to the post itself after a redirect.
+    return host.endswith("facebook.com") and parsed.path.startswith("/share/")
+
+
+def _saved_login(platform: str) -> http.cookiejar.MozillaCookieJar | None:
+    """The sign-in saved from the app for this site, as cookies, or None."""
+    path = settings.cookies_path(platform) if platform in settings.LOGIN_PLATFORMS else None
+    if path is None or not path.exists():
+        return None
+    jar = http.cookiejar.MozillaCookieJar(str(path))
+    try:
+        jar.load(ignore_discard=True, ignore_expires=True)
+    except (OSError, http.cookiejar.LoadError):
+        return None
+    return jar
+
+
 def resolve_short_link(url: str) -> str:
-    host = (urlparse(url).hostname or "").lower()
-    if host in ("vm.tiktok.com", "vt.tiktok.com", "pin.it", "fb.watch", "youtu.be") or host.endswith("tiktok.com") and "/t/" in url:
-        try:
-            with _client() as client:
-                response = client.get(url)
-            return str(response.url)
-        except httpx.HTTPError:
+    if not _is_short_link(url):
+        return url
+    try:
+        with _client() as client:
+            jar = _saved_login(platform_of(url) or "")
+            if jar is not None:
+                client.cookies = jar
+            response = client.get(url)
+        resolved = str(response.url)
+        # Signed out, Facebook sends share links to its login page; the share link itself is then the best to keep.
+        if "/login" in urlparse(resolved).path:
             return url
-    return url
+        return resolved
+    except httpx.HTTPError:
+        return url
 
 
 def fetch_post(url: str, platform: str) -> Post:
@@ -357,7 +389,7 @@ def fetch_post(url: str, platform: str) -> Post:
     if best is None:
         raise ImportFailed(
             "Couldn't read that post. It may be private, deleted, or the site blocked the request. "
-            "Signing in to Instagram or TikTok in Settings → Smart import usually fixes this."
+            "Signing in to Instagram, TikTok or Facebook in Settings → Smart import usually fixes this."
         )
     return best
 
