@@ -9,6 +9,7 @@ import 'screens/connect_screen.dart';
 import 'screens/home_shell.dart';
 import 'state/app_state.dart';
 import 'theme.dart';
+import 'util/app_log.dart';
 
 final navigatorKey = GlobalKey<NavigatorState>();
 final messengerKey = GlobalKey<ScaffoldMessengerState>();
@@ -27,12 +28,22 @@ void main() {
     final emoji = await rootBundle.loadString('assets/ingredients/LICENSE-fluentui-emoji.txt');
     yield LicenseEntryWithLineBreaks(const ['Fluent Emoji pictures (Microsoft)'], emoji);
   });
+  FlutterError.onError = (details) {
+    FlutterError.presentError(details);
+    AppLog.error(details.exceptionAsString(), details.stack, 'crash');
+  };
+  PlatformDispatcher.instance.onError = (error, stack) {
+    AppLog.error(error, stack, 'crash');
+    return false;
+  };
   final state = AppState();
   runApp(DishstashApp(state: state));
   unawaited(_start(state));
 }
 
 Future<void> _start(AppState state) async {
+  await AppLog.load();
+  AppLog.info('Dishstash $appVersion started');
   await state.load();
   final first = await Native.takeShare();
   if (first != null && first.trim().isNotEmpty) state.receive(first);

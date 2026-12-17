@@ -5,8 +5,10 @@ COPY server/tools/build_foods.py /build_foods.py
 RUN python /build_foods.py /foods.json.gz
 
 FROM python:3.12-slim
+ARG VERSION=dev
 
-ENV PYTHONDONTWRITEBYTECODE=1 \
+ENV DISHSTASH_VERSION=$VERSION \
+    PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     DISHSTASH_DATA=/data \
     PUID=99 \

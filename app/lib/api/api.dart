@@ -5,6 +5,8 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import '../util/app_log.dart';
+
 /// An error with a message that can be shown to the person as-is.
 class ApiException implements Exception {
   ApiException(this.message, [this.status = 0]);
@@ -66,11 +68,11 @@ class Api {
   }
 
   Future<dynamic> get(String path, {Map<String, String>? query}) {
-    return _send(() => _client.get(_uri(path, query), headers: _headers));
+    return _send('GET $path', () => _client.get(_uri(path, query), headers: _headers));
   }
 
   Future<dynamic> post(String path, [Object? body]) {
-    return _send(() => _client.post(
+    return _send('POST $path', () => _client.post(
           _uri(path),
           headers: {..._headers, 'Content-Type': 'application/json'},
           body: jsonEncode(body ?? <String, dynamic>{}),
@@ -78,7 +80,7 @@ class Api {
   }
 
   Future<dynamic> put(String path, [Object? body]) {
-    return _send(() => _client.put(
+    return _send('PUT $path', () => _client.put(
           _uri(path),
           headers: {..._headers, 'Content-Type': 'application/json'},
           body: jsonEncode(body ?? <String, dynamic>{}),
@@ -86,11 +88,11 @@ class Api {
   }
 
   Future<dynamic> delete(String path) {
-    return _send(() => _client.delete(_uri(path), headers: _headers));
+    return _send('DELETE $path', () => _client.delete(_uri(path), headers: _headers));
   }
 
   Future<dynamic> upload(String path, String field, List<UploadFile> files, {Map<String, String>? fields}) {
-    return _send(() async {
+    return _send('POST $path', () async {
       final request = http.MultipartRequest('POST', _uri(path));
       request.headers.addAll(_headers);
       if (fields != null) request.fields.addAll(fields);
@@ -102,17 +104,22 @@ class Api {
     }, timeout: const Duration(seconds: 120));
   }
 
-  Future<dynamic> _send(Future<http.Response> Function() call, {Duration timeout = _timeout}) async {
+  /// Sends one request; [what] ("GET /api/recipes") names it in the phone's log when it fails.
+  Future<dynamic> _send(String what, Future<http.Response> Function() call, {Duration timeout = _timeout}) async {
     http.Response response;
     try {
       response = await call().timeout(timeout);
     } on TimeoutException {
+      AppLog.warning('$what: no answer within ${timeout.inSeconds} s', source: 'server');
       throw ApiException('Your server took too long to answer. Try again.');
-    } on SocketException {
+    } on SocketException catch (e) {
+      AppLog.warning("$what: can't reach the server (${e.message})", source: 'server');
       throw ApiException("Can't reach your server. Check you're online and the server address is right.");
-    } on http.ClientException {
+    } on http.ClientException catch (e) {
+      AppLog.warning("$what: can't reach the server (${e.message})", source: 'server');
       throw ApiException("Can't reach your server. Check you're online and the server address is right.");
-    } on HandshakeException {
+    } on HandshakeException catch (e) {
+      AppLog.warning('$what: secure connection failed (${e.message})', source: 'server');
       throw ApiException("Your server's secure connection failed. Check the address starts with the right https or http.");
     }
     final text = utf8.decode(response.bodyBytes);
@@ -135,6 +142,7 @@ class Api {
     } else if (response.statusCode == 404 && data == null) {
       message = "That address doesn't look like an Dishstash server.";
     }
+    AppLog.warning('$what: ${response.statusCode} $message', source: 'server');
     throw ApiException(message, response.statusCode);
   }
 }

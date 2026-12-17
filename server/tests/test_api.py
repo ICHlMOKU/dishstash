@@ -668,3 +668,34 @@ def test_nutrition_runs_in_the_background_and_is_kept_with_the_recipe(clients, s
     finally:
         settings.put("ollama_url", "")
         settings.put("ollama_model", "")
+
+
+
+def test_the_server_log_is_kept_for_the_app_and_hides_keys(clients):
+    import logging
+
+    from app import logbook
+
+    owner, guest = clients
+    logbook.setup()
+    logging.getLogger("dishstash.ai").warning("Google Gemini didn't answer: key AIzaSyA1234567890abcdefghijklmnop was refused")
+    logging.getLogger("dishstash.imports").info("Saved a recipe")
+    assert guest.get("/api/logs").status_code == 403
+    access = logging.getLogger("uvicorn.access")
+    access.setLevel(logging.INFO)
+    access.info('%s - "%s %s HTTP/%s" %d', "1.2.3.4:0", "GET", "/api/recipes/999999", "1.1", 404)  # kept
+    access.info('%s - "%s %s HTTP/%s" %d', "1.2.3.4:0", "GET", "/api/lists/1", "1.1", 200)  # left out
+
+    lines = owner.get("/api/logs").json()["lines"]
+    texts = [line["message"] for line in lines]
+    assert any("Google Gemini didn't answer: key [hidden] was refused" in t for t in texts)
+    assert not any("AIzaSy" in t for t in texts)
+    assert any('GET /api/recipes/999999' in t and line["level"] == "warning" for t, line in zip(texts, lines))
+    assert not any("/api/lists/1" in t for t in texts)  # requests that worked are left out
+    problems = owner.get("/api/logs", params={"problems": True}).json()["lines"]
+    assert problems and all(line["level"] in ("warning", "error") for line in problems)
+    last = owner.get("/api/logs").json()["last"]
+    logging.getLogger("dishstash").info("A newer line")
+    newer = owner.get("/api/logs", params={"since": last}).json()["lines"]
+    assert [line["message"] for line in newer][-1] == "A newer line"
+    assert (logbook.db.DATA_DIR / "logs" / "dishstash.log").read_text().count("[hidden]") >= 1

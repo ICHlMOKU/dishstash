@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
-from .. import ai, ai_providers, auth, db, settings
+from .. import ai, ai_providers, auth, db, logbook, settings
 
 router = APIRouter(prefix="/api")
 log = logging.getLogger("dishstash.settings")
@@ -194,6 +194,7 @@ def save_login(platform: str, body: PlatformLogin, user=Depends(auth.admin_user)
     path = settings.cookies_path(platform)
     path.write_text(cookie_file(platform, body.cookies, int(time.time())), encoding="utf-8")
     path.chmod(0o600)  # it is a live sign-in: only the server may read it
+    log.info("Saved the %s sign-in from the app", platform.title())
     return get_settings(user)
 
 
@@ -202,6 +203,7 @@ def delete_login(platform: str, user=Depends(auth.admin_user)):
     if platform not in settings.LOGIN_PLATFORMS:
         raise HTTPException(404, "Sign-in is only for Instagram, TikTok and Facebook.")
     settings.cookies_path(platform).unlink(missing_ok=True)
+    log.info("Signed out of %s", platform.title())
     return get_settings(user)
 
 
@@ -237,6 +239,7 @@ def change_provider(kind: str, body: ProviderChange, user=Depends(auth.admin_use
             raise HTTPException(400, f"Test {provider.name} first, then it can be switched on.")
         provider.enabled = body.enabled
     ai_providers.save(provider)
+    log.info("%s is %s, model %s", provider.name, "on" if provider.enabled else "off", provider.model or "none")
     return get_settings(user)
 
 
@@ -245,10 +248,19 @@ def remove_provider(kind: str, user=Depends(auth.admin_user)):
     """Forget the key (or Ollama's address) and switch that AI off."""
     provider = ai_providers.Provider(_provider_kind(kind))
     ai_providers.save(provider)
+    log.info("Removed %s's key or address", provider.name)
     return get_settings(user)
 
 
 @router.put("/settings/ai-order")
 def change_order(body: ProviderOrder, user=Depends(auth.admin_user)):
     ai_providers.set_order(body.order)
+    log.info("AI order: %s", ", ".join(ai_providers.NAMES[k] for k in ai_providers.order()))
     return get_settings(user)
+
+
+@router.get("/logs")
+def logs(since: int = 0, problems: bool = False, limit: int = 500, user=Depends(auth.admin_user)):
+    """The server's recent log for Settings → Logs, newest last. 'since' gives only the lines after that one."""
+    lines = logbook.ring.read(since=since, problems_only=problems, limit=max(1, min(limit, 2000)))
+    return {"lines": lines, "last": lines[-1]["id"] if lines else since}

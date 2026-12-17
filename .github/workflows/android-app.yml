@@ -35,7 +35,7 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
-      - run: flutter build apk --release
+      - run: flutter build apk --release --dart-define=APP_VERSION=$(sed -n 's/^version: *\([^+]*\).*/\1/p' pubspec.yaml)
       - name: Draw screenshots of the main screens
         run: flutter test test/screenshots.dart
       - uses: actions/upload-artifact@v4

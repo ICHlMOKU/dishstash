@@ -8,6 +8,7 @@ import 'dart:ui' as ui;
 import 'package:dishstash/api/models.dart';
 import 'package:dishstash/screens/cook_screen.dart';
 import 'package:dishstash/screens/home_shell.dart';
+import 'package:dishstash/screens/logs_screen.dart';
 import 'package:dishstash/screens/recipe_screen.dart';
 import 'package:dishstash/screens/smart_import_screen.dart';
 import 'package:dishstash/state/app_state.dart';
@@ -144,6 +145,16 @@ final _settings = {
   ],
 };
 
+final _serverLog = [
+  {'id': 1, 'time': '2026-12-18T03:39:24+10:00', 'level': 'info', 'source': 'server',
+    'message': 'Dishstash server 1.4.1-5628e90 started; data in /data, videos in /videos'},
+  {'id': 2, 'time': '2026-12-18T03:44:02+10:00', 'level': 'info', 'source': 'settings', 'message': 'Tested Ollama: working, saved and switched on'},
+  {'id': 3, 'time': '2026-12-18T03:52:54+10:00', 'level': 'warning', 'source': 'settings',
+    'message': 'Testing Google Gemini failed: Google Gemini answered with an error (400): model not found'},
+  {'id': 4, 'time': '2026-12-18T03:53:09+10:00', 'level': 'warning', 'source': 'request',
+    'message': '130.102.13.12:0 - "POST /api/settings/ai/gemini/test HTTP/1.1" 400'},
+];
+
 final _folders = [
   {'id': 1, 'name': 'Persian classics', 'is_owner': true, 'owner_name': 'Sam', 'recipe_count': 8, 'shared': true, 'covers': ['/images/2.jpg', '/images/5.jpg', '/images/1.jpg', '/images/8.jpg']},
   {'id': 2, 'name': 'Weeknight dinners', 'is_owner': true, 'owner_name': 'Sam', 'recipe_count': 12, 'shared': false, 'covers': ['/images/3.jpg', '/images/4.jpg', '/images/6.jpg', '/images/1.jpg']},
@@ -236,6 +247,9 @@ http.Client _fakeServer() {
       body = {'slots': ['Breakfast', 'Lunch', 'Dinner', 'Snack'], 'start': '', 'days': 7, 'entries': _plan()};
     } else if (path == '/api/settings') {
       body = _settings;
+    } else if (path == '/api/logs') {
+      final since = int.tryParse(request.url.queryParameters['since'] ?? '0') ?? 0;
+      body = {'lines': since == 0 ? _serverLog : <Object>[], 'last': 4};
     } else if (path == '/api/auth/status') {
       body = {'setup_needed': false, 'user': {'id': 1, 'username': 'sam', 'display_name': 'Sam', 'is_admin': true}, 'ai_enabled': true};
     }
@@ -493,6 +507,18 @@ void main() {
     expect(find.text('On · asked first'), findsOneWidget);
     expect(find.text('On · asked if the ones above fail'), findsOneWidget);
     expect(find.text('Key saved …9f2c', skipOffstage: false), findsOneWidget);
+    await _finish(tester, state);
+  });
+
+  testWidgets('logs: the server log, newest first', (tester) async {
+    await _prepare(tester);
+    final state = _state();
+    await tester.pumpWidget(_app(state, const LogsScreen()));
+    await _shoot(tester, '12_logs');
+    expect(find.textContaining('Testing Google Gemini failed'), findsOneWidget);
+    await tester.tap(find.text('Problems'));
+    await _settle(tester);
+    expect(find.textContaining('Tested Ollama'), findsNothing);
     await _finish(tester, state);
   });
 

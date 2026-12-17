@@ -1,0 +1,238 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../native.dart';
+import '../state/app_state.dart';
+import '../util/app_log.dart';
+import '../widgets/common.dart';
+
+/// Settings → Logs: what the server and this phone did, and what went wrong, newest first.
+/// The server's log is for the admin; it refreshes by itself while open, so you can watch a test happen.
+class LogsScreen extends StatefulWidget {
+  const LogsScreen({super.key});
+
+  @override
+  State<LogsScreen> createState() => _LogsScreenState();
+}
+
+class _LogsScreenState extends State<LogsScreen> {
+  bool _serverTab = true;
+  bool _problemsOnly = false;
+  final List<LogLine> _server = [];
+  int _last = 0;
+  String? _serverProblem;
+  bool _loading = false;
+  Timer? _refresh;
+
+  bool get _admin => AppScope.read(context).user?.isAdmin == true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_admin) {
+        setState(() => _serverTab = false);
+        return;
+      }
+      _loadServer();
+      _refresh = Timer.periodic(const Duration(seconds: 4), (_) => _loadServer(quiet: true));
+    });
+  }
+
+  @override
+  void dispose() {
+    _refresh?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _loadServer({bool quiet = false}) async {
+    if (_loading) return;
+    _loading = true;
+    if (!quiet) setState(() {});
+    try {
+      final data = await AppScope.read(context).api.get('/api/logs', query: {'since': '$_last', 'limit': '2000'}) as Map;
+      if (!mounted) return;
+      final lines = (data['lines'] as List? ?? const [])
+          .whereType<Map>()
+          .map((item) => LogLine.fromJson(Map<String, dynamic>.from(item)))
+          .toList();
+      setState(() {
+        _server.addAll(lines);
+        _last = int.tryParse('${data['last']}') ?? _last;
+        _serverProblem = null;
+      });
+    } catch (e) {
+      if (mounted) setState(() => _serverProblem = e.toString());
+    } finally {
+      _loading = false;
+      if (mounted && !quiet) setState(() {});
+    }
+  }
+
+  List<LogLine> get _shown {
+    final lines = _serverTab ? _server : AppLog.lines;
+    return lines.where((line) => !_problemsOnly || line.isProblem).toList().reversed.toList();
+  }
+
+  String _asText() {
+    final title = _serverTab ? 'Dishstash server log' : 'Dishstash $appVersion phone log';
+    return '$title\n${_shown.reversed.map((line) => line.asText()).join('\n')}';
+  }
+
+  Future<void> _copy() async {
+    await Clipboard.setData(ClipboardData(text: _asText()));
+    if (mounted) showMessage(context, 'Log copied.');
+  }
+
+  Future<void> _clearPhone() async {
+    await AppLog.clear();
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final shown = _shown;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Logs'),
+        actions: [
+          IconButton(tooltip: 'Copy', onPressed: shown.isEmpty ? null : _copy, icon: const Icon(Icons.copy_all_rounded)),
+          IconButton(
+            tooltip: 'Share',
+            onPressed: shown.isEmpty ? null : () => Native.shareText(_asText(), subject: 'Dishstash log'),
+            icon: const Icon(Icons.ios_share),
+          ),
+        ],
+      ),
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            child: Row(
+              children: [
+                if (_admin)
+                  Expanded(
+                    child: SegmentedButton<bool>(
+                      showSelectedIcon: false,
+                      segments: const [
+                        ButtonSegment(value: true, label: Text('Server')),
+                        ButtonSegment(value: false, label: Text('This phone')),
+                      ],
+                      selected: {_serverTab},
+                      onSelectionChanged: (value) => setState(() => _serverTab = value.first),
+                    ),
+                  )
+                else
+                  Expanded(child: Text('This phone', style: theme.textTheme.titleMedium)),
+                const SizedBox(width: 10),
+                FilterChip(
+                  label: const Text('Problems'),
+                  selected: _problemsOnly,
+                  onSelected: (value) => setState(() => _problemsOnly = value),
+                ),
+              ],
+            ),
+          ),
+          if (_serverTab && _serverProblem != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Text("Couldn't read the server's log: $_serverProblem", style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error)),
+            ),
+          Expanded(
+            child: RefreshIndicator(
+              onRefresh: () async {
+                if (_serverTab) {
+                  await _loadServer();
+                } else {
+                  setState(() {});
+                }
+              },
+              child: shown.isEmpty
+                  ? ListView(
+                      children: [
+                        const SizedBox(height: 120),
+                        EmptyState(
+                          icon: Icons.receipt_long_outlined,
+                          title: _problemsOnly ? 'No problems' : 'Nothing logged yet',
+                          message: _serverTab
+                              ? 'Imports, AI answers, nutrition, sign-ins and failed requests show up here.'
+                              : "Failed requests to your server and anything that went wrong in the app show up here.",
+                        ),
+                      ],
+                    )
+                  : ListView.separated(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
+                      itemCount: shown.length,
+                      separatorBuilder: (context, index) => const Divider(height: 1),
+                      itemBuilder: (context, index) => _LogRow(line: shown[index]),
+                    ),
+            ),
+          ),
+          if (!_serverTab && AppLog.lines.isNotEmpty)
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: TextButton(onPressed: _clearPhone, child: const Text("Clear this phone's log")),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LogRow extends StatelessWidget {
+  const _LogRow({required this.line});
+
+  final LogLine line;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final Color color;
+    switch (line.level) {
+      case 'error':
+      case 'critical':
+        color = scheme.error;
+      case 'warning':
+        color = const Color(0xFFC77A00);
+      default:
+        color = scheme.onSurfaceVariant;
+    }
+    final now = DateTime.now();
+    final sameDay = line.time.year == now.year && line.time.month == now.month && line.time.day == now.day;
+    String two(int n) => n.toString().padLeft(2, '0');
+    final time = '${sameDay ? '' : '${line.time.day}/${line.time.month} '}${two(line.time.hour)}:${two(line.time.minute)}:${two(line.time.second)}';
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(color: color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(6)),
+                child: Text(line.level.toUpperCase(), style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: color, letterSpacing: 0.4)),
+              ),
+              const SizedBox(width: 8),
+              Text(time, style: theme.textTheme.bodySmall),
+              if (line.source.isNotEmpty) ...[
+                const SizedBox(width: 8),
+                Flexible(child: Text(line.source, style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w700), overflow: TextOverflow.ellipsis)),
+              ],
+            ],
+          ),
+          const SizedBox(height: 4),
+          SelectableText(line.message, style: theme.textTheme.bodyMedium?.copyWith(fontSize: 13.5, height: 1.4)),
+        ],
+      ),
+    );
+  }
+}

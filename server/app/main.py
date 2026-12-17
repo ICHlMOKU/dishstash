@@ -9,7 +9,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import db
+from . import db, logbook
 from .routes import admin, auth_routes, folders, groceries, imports, invites, plan, recipes, share
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -24,6 +24,9 @@ _app_log.setLevel(os.environ.get("LOG_LEVEL", "INFO"))
 _app_log.propagate = False
 
 db.init()
+logbook.setup()
+VERSION = os.environ.get("DISHSTASH_VERSION", "dev")
+_app_log.info("Dishstash server %s started; data in %s, videos in %s", VERSION, db.DATA_DIR, db.VIDEO_DIR)
 
 app = FastAPI(title="Dishstash", docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -42,7 +45,7 @@ for module in (auth_routes, invites, recipes, imports, folders, groceries, plan,
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "app": "dishstash"}
+    return {"ok": True, "app": "dishstash", "version": VERSION}
 
 
 app.mount("/images", StaticFiles(directory=db.IMAGE_DIR), name="images")

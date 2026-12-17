@@ -3,12 +3,20 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
-## [Unreleased]
+## [1.4.1] - 2026-12-18
 
-### Server
+### Added
+- Logs, in Settings → Logs. Server (for the admin): imports, which AI answered and how long it took, AI tests
+  and why one failed, nutrition, sign-ins, grocery adds, failed requests and server errors. It refreshes while
+  open, so you can watch something happen. This phone: failed requests to your server and app crashes, kept
+  after the app restarts. Both can be filtered to problems, copied and shared. Keys and sign-ins are hidden.
+- The server also keeps its log in `/data/logs/dishstash.log` (five files of 1 MB), and says its version when it
+  starts and at `/api/health`.
+- Settings → About shows the app's real version.
+
+### Fixed
 - Gemini: models are read from either `supportedGenerationMethods` or `supportedActions` in Google's model list.
 - A wrong Gemini key now says "refused the key" (Google answers a wrong key with 400 API_KEY_INVALID).
-- Testing an AI in Settings writes the reason it failed to the server log.
 
 ## [1.4.0] - 2026-12-18
 

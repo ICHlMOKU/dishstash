@@ -2,7 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../state/app_state.dart';
 import '../theme.dart';
+import '../util/app_log.dart';
 import '../widgets/common.dart';
+import 'logs_screen.dart';
 import 'people_screen.dart';
 import 'smart_import_screen.dart';
 
@@ -101,7 +103,7 @@ class SettingsScreen extends StatelessWidget {
             ListTile(
               leading: const Icon(Icons.auto_awesome_outlined),
               title: const Text('Smart import'),
-              subtitle: Text(state.aiEnabled ? 'On, using your Ollama' : 'Off. Turn on to read messy captions and spoken videos.'),
+              subtitle: Text(state.aiEnabled ? 'On. Choose which AIs read your recipes.' : 'Off. Turn on an AI to read messy captions and spoken videos.'),
               onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SmartImportScreen())),
             ),
             ListTile(
@@ -113,10 +115,18 @@ class SettingsScreen extends StatelessWidget {
           ],
           const _Heading('About'),
           ListTile(
+            leading: const Icon(Icons.receipt_long_outlined),
+            title: const Text('Logs'),
+            subtitle: Text(user?.isAdmin == true
+                ? 'What the server and this phone did, and what went wrong'
+                : 'What this phone did, and what went wrong'),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const LogsScreen())),
+          ),
+          ListTile(
             leading: const Icon(Icons.info_outline),
-            title: const Text('Dishstash 1.0'),
-            subtitle: const Text('Title font: Young Serif, SIL Open Font License'),
-            onTap: () => showLicensePage(context: context, applicationName: 'Dishstash'),
+            title: const Text('Dishstash $appVersion'),
+            subtitle: const Text('Fonts, ingredient pictures and nutrition data: licences'),
+            onTap: () => showLicensePage(context: context, applicationName: 'Dishstash', applicationVersion: appVersion),
           ),
         ],
       ),

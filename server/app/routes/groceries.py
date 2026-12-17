@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 import json
 import re
 
@@ -12,6 +14,7 @@ from .. import auth, db, store
 from ..ingredients import CATEGORIES, categorize, merge_amounts, to_grocery
 from .invites import create_invite
 
+log = logging.getLogger("dishstash.groceries")
 router = APIRouter(prefix="/api")
 
 
@@ -227,6 +230,7 @@ def recipe_to_list(list_id: int, body: RecipeToList, user=Depends(auth.current_u
     row = store.get_visible_recipe(body.recipe_id, user["id"])
     factor = body.factor if 0 < body.factor <= 50 else 1.0
     count = add_recipe_to_list(list_id, user["id"], row, factor, body.indexes)
+    log.info("Added %s item(s) from \"%s\" to grocery list %s", count, row["title"], list_id)
     return {"added": count}
 
 
