@@ -37,7 +37,9 @@ void main() {
     expect(metric('۱ قاشق چای‌خوری نمک'), '۶ گرم نمک');
     expect(metric('۱ قاشق غذاخوری سرکه سفید'), '۱۵ میلی‌لیتر سرکه سفید');
     expect(metric('۲ قاشق غذاخوری روغن زیتون'), '۳۰ میلی‌لیتر روغن زیتون');
-    expect(metric('۱ قاشق چای‌خوری ارگانو'), '۱ قاشق چای‌خوری ارگانو', reason: "a spoon of what the table can't weigh");
+    expect(metric('۱ قاشق چای‌خوری گل محمدی'), '۱ قاشق چای‌خوری گل محمدی', reason: "a spoon of what the table can't weigh");
+    expect(metric('۱ قاشق چای‌خوری ارگانو'), '۱ گرم ارگانو');
+    expect(metric('۲ قاشق چای‌خوری پاپریکا'), '۴.۵ گرم پاپریکا');
     expect(metric('۲.۵ پیمانه پیاز نگینی'), '۵۹۰ میلی‌لیتر پیاز نگینی');
     expect(metric('۲.۵ پیمانه پیاز نگینی', grams: 400), '۴۰۰ گرم پیاز نگینی', reason: 'weighed by the nutrition estimate');
     expect(metric('۸۰۰ گرم گوشت گوساله', factor: 0.5), '۴۰۰ گرم گوشت گوساله', reason: 'already metric: only scaled');

@@ -3,6 +3,15 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.6.2] - 2026-12-18
+
+### Added
+- An **As written / Metric / US** switch above the ingredients on every recipe: one tap changes every amount
+  there and then (and is remembered, like Settings → Units). When a recipe has no weights yet and an AI is on,
+  the ingredients are weighed in the background, so teaspoons and cups of anything show in grams.
+- Herbs and spices are weighed too (oregano, thyme, saffron, sumac, chilli flakes, curry powder… in English and
+  Persian: ارگانو، آویشن، زعفران، سماق، فلفل قرمز، هل…).
+
 ## [1.6.1] - 2026-12-18
 
 ### Fixed

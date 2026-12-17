@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
@@ -36,6 +38,53 @@ class _RecipeScreenState extends State<RecipeScreen> {
 
   static const _multipliers = [0.5, 1.0, 1.5, 2.0, 3.0, 4.0];
 
+  /// Working out each ingredient's weight (the nutrition estimate), so spoons and cups can show in grams.
+  bool _weighing = false;
+  bool _checkingWeights = false;
+  Timer? _weighPoll;
+
+  @override
+  void dispose() {
+    _weighPoll?.cancel();
+    super.dispose();
+  }
+
+  /// Metric or US needs each ingredient's weight for spoons and cups of things the app can't weigh itself:
+  /// the nutrition estimate has them, so it's worked out once, in the background, when there isn't one yet.
+  Future<void> _weighIfNeeded() async {
+    final recipe = _recipe;
+    final state = AppScope.read(context);
+    if (recipe == null || _weighing || recipe.nutritionEstimate != null || recipe.ingredients.isEmpty) return;
+    if (!state.aiEnabled || state.units == Units.asWritten) return;
+    setState(() => _weighing = true);
+    try {
+      await state.api.post('/api/recipes/${recipe.id}/nutrition', const {});
+    } catch (_) {
+      if (mounted) setState(() => _weighing = false);
+      return;
+    }
+    _weighPoll?.cancel();
+    _weighPoll = Timer.periodic(const Duration(seconds: 2), (_) => _checkWeights());
+  }
+
+  Future<void> _checkWeights() async {
+    if (_checkingWeights || !mounted) return;
+    _checkingWeights = true;
+    try {
+      final data = await AppScope.read(context).api.get('/api/recipes/${widget.recipeId}/nutrition') as Map;
+      final status = data['status'];
+      if (status == 'done' || status == 'failed' || status == 'idle') {
+        _weighPoll?.cancel();
+        if (status == 'done') await _load();
+        if (mounted) setState(() => _weighing = false);
+      }
+    } catch (_) {
+      // a missed check is fine: the next one comes in two seconds
+    } finally {
+      _checkingWeights = false;
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -52,6 +101,7 @@ class _RecipeScreenState extends State<RecipeScreen> {
         _servings ??= recipe.servings;
         _error = null;
       });
+      unawaited(_weighIfNeeded());
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = e.toString());
@@ -238,6 +288,31 @@ class _RecipeScreenState extends State<RecipeScreen> {
           _AmountStepper(label: label, onChange: _changeAmount),
         ],
       ),
+      if (recipe.ingredients.isNotEmpty) ...[
+        const SizedBox(height: 12),
+        SizedBox(
+          width: double.infinity,
+          child: SegmentedButton<Units>(
+            key: const ValueKey('units-switch'),
+            showSelectedIcon: false,
+            segments: const [
+              ButtonSegment(value: Units.asWritten, label: Text('As written')),
+              ButtonSegment(value: Units.metric, label: Text('Metric')),
+              ButtonSegment(value: Units.us, label: Text('US')),
+            ],
+            selected: {units},
+            onSelectionChanged: (picked) async {
+              await AppScope.read(context).setUnits(picked.first);
+              unawaited(_weighIfNeeded());
+            },
+          ),
+        ),
+        if (_weighing)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text('Weighing the ingredients so spoons and cups can show in grams…', style: theme.textTheme.bodySmall),
+          ),
+      ],
     ];
     if (recipe.ingredients.isEmpty) {
       widgets.add(Padding(

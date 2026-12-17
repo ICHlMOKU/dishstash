@@ -478,13 +478,21 @@ void main() {
     expect(find.textContaining('US: Ounces, pounds'), findsOneWidget);
     await _finish(tester, state);
 
+    // The same switch sits above the ingredients: one tap changes every amount there and then.
     await _prepare(tester);
-    final usState = _state()..units = Units.us;
+    final usState = _state();
     await tester.pumpWidget(_app(usState, const RecipeScreen(recipeId: 1)));
     await _settle(tester);
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -440));
+    await _settle(tester);
+    expect(find.text('800g'), findsOneWidget);
+    await tester.tap(find.descendant(of: find.byKey(const ValueKey('units-switch')), matching: find.text('US')));
     await _shoot(tester, '04f_recipe_us');
+    expect(usState.units, Units.us);
     expect(find.text('1¾ lb'), findsOneWidget, reason: '800g chicken breast in US measures');
+    await tester.tap(find.descendant(of: find.byKey(const ValueKey('units-switch')), matching: find.text('As written')));
+    await _settle(tester);
+    expect(find.text('800g'), findsOneWidget);
     await _finish(tester, usState);
   });
 
