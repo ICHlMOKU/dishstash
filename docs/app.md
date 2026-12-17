@@ -17,6 +17,8 @@ On your Android phone, open the [Releases page](https://github.com/ICHlMOKU/dish
 
 To switch servers later: Settings → **Use a different server**.
 
+**Next, switch on an AI.** Dishstash works best with one: Settings → **Smart import** (see [Smart import and the AIs](smart-import.md)). Without one, it reads recipe websites and well-laid-out captions only.
+
 ## Update the app
 
 Download the newer APK from the Releases page and install it over the old one. Your recipes are on the server, so nothing is lost. Settings → About shows the app's version.

@@ -1,6 +1,6 @@
 # Smart import and the AIs
 
-Smart import uses an AI to turn messy captions, spoken videos, pasted text and scanned pages into clean recipes, to work out nutrition, and to suggest cheaper ingredients. Without any AI, Dishstash still reads recipe websites and well-laid-out captions.
+**Dishstash works best with an AI switched on.** Smart import uses it to turn messy captions, spoken videos, pasted text and scanned pages in any language into clean recipes, to work out nutrition, and to suggest cheaper ingredients. Without any AI, Dishstash still reads recipe websites and well-laid-out captions, but recipes that are only spoken in the video, or written loosely, come out incomplete.
 
 Settings → **Smart import** (the admin's settings).
 
