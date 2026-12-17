@@ -3,7 +3,15 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
-## [Unreleased]
+## [1.6.1] - 2026-12-18
+
+### Fixed
+- The servings buttons and Units now change Persian and Arabic ingredient lines too, written either way round
+  ("۸۰۰ گرم گوشت گوساله", "کره ۲۰ گرم"), keeping their own digits and words: 4 of 8 servings shows
+  "۴۰۰ گرم گوشت گوساله", US shows "۱.۷۵ پوند گوشت گوساله", metric turns "۳ قاشق غذاخوری رب گوجه" into
+  "۴۹ گرم رب گوجه". Common Persian ingredients (کره، آرد، شکر، نمک، روغن، رب…) are weighed like their English
+  names. A line with two amounts in it is left as written. "دمای ۱۸۰ درجه" switches to Fahrenheit in US
+  measures.
 
 ### Fixed (server)
 - Listening to videos failed on every post since the server image picked up PyAV 19 ("open() got an

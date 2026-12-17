@@ -2,6 +2,8 @@
 /// Mirrors the server's ingredients.py so the app and the grocery list agree.
 library;
 
+import 'eastern_amounts.dart';
+
 const _fractionGlyphs = {
   '½': [1, 2],
   '⅓': [1, 3],
@@ -204,6 +206,9 @@ String formatAmount(double value, String? unit) {
 /// Returns the ingredient line with its leading amount multiplied by [factor].
 String scaleIngredient(String text, double factor) {
   if ((factor - 1).abs() < 0.0001) return text;
+  // "۸۰۰ گرم گوشت گوساله", "کره ۲۰ گرم": Persian and Arabic lines, in their own digits and words
+  final eastern = readEasternAmount(text);
+  if (eastern != null) return scaleEastern(eastern, factor);
   final match = _qty.firstMatch(text);
   if (match == null) return text;
   final low = parseNumber(match.group(1) ?? '');

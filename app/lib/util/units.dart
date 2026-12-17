@@ -2,6 +2,7 @@
 /// US (oz, lb, cups, tbsp, tsp, °F). Only the display changes; the recipe on the server keeps its own words.
 library;
 
+import 'eastern_amounts.dart';
 import 'ingredients.dart';
 
 enum Units {
@@ -138,16 +139,60 @@ const _foods = <(String, _Food)>[
   ('onion powder', _Food(0.5)),
   ('black pepper', _Food(0.47)),
   ('white pepper', _Food(0.5)),
+  // Persian names
+  ('کره بادام زمینی', _Food(1.09)),
+  ('کره', _Food(0.96)),
+  ('آرد', _Food(0.53)),
+  ('پودر قند', _Food(0.51)),
+  ('شکر', _Food(0.85)),
+  ('برنج', _Food(0.78)),
+  ('نمک', _Food(1.22)),
+  ('شیر', _Food(1.03, liquid: true)),
+  ('آب', _Food(1.0, liquid: true)),
+  ('روغن', _Food(0.92, liquid: true)),
+  ('سرکه', _Food(1.01, liquid: true)),
+  ('سس سویا', _Food(1.15, liquid: true)),
+  ('سویا سس', _Food(1.15, liquid: true)),
+  ('خامه', _Food(1.0, liquid: true)),
+  ('ماست', _Food(1.04)),
+  ('عسل', _Food(1.42)),
+  ('رب', _Food(1.1)),
+  ('دارچین', _Food(0.53)),
+  ('زردچوبه', _Food(0.63)),
+  ('زیره', _Food(0.42)),
+  ('پاپریکا', _Food(0.46)),
+  ('فلفل سیاه', _Food(0.47)),
+  ('پودر سیر', _Food(0.63)),
+  ('جوش شیرین', _Food(0.97)),
+  ('بکینگ پودر', _Food(0.81)),
+  ('پودر کاکائو', _Food(0.36)),
+  ('عدس', _Food(0.81)),
+  ('جو دوسر', _Food(0.38)),
+  ('گردو', _Food(0.5)),
+  ('بادام', _Food(0.6)),
+  ('پسته', _Food(0.52)),
+  ('کشمش', _Food(0.61)),
+  ('پنیر پارمزان', _Food(0.42)),
+  ('پنیر', _Food(0.48)),
+  ('نشاسته', _Food(0.54)),
 ];
 
 final _foodPatterns = [
-  for (final (name, food) in _foods) (name, RegExp('\\b${RegExp.escape(name)}(?:s|es)?\\b'), food),
+  for (final (name, food) in _foods)
+    (
+      name,
+      name.codeUnits.every((c) => c < 128)
+          ? RegExp('\\b${RegExp.escape(name)}(?:s|es)?\\b')
+          // Persian names: a whole word between spaces (\b only knows Latin letters)
+          : RegExp('(?:^|\\s)${RegExp.escape(name)}(?=\\s|\$)'),
+      food,
+    ),
 ];
 
 /// The ingredient in [rest] (" plain flour, sifted"), looked up by its words before any comma or bracket.
 (String, _Food)? _foodIn(String rest) {
-  var words = rest.toLowerCase();
-  final cut = words.indexOf(RegExp(r'[,(]'));
+  var words = rest.toLowerCase().replaceAll('\u200c', ' ');
+  final cut = words.indexOf(RegExp(r'[,(،]'));
   if (cut >= 0) words = words.substring(0, cut);
   for (final (name, pattern, food) in _foodPatterns) {
     if (pattern.hasMatch(words)) return (name, food);
@@ -160,6 +205,8 @@ final _foodPatterns = [
 /// the nutrition estimate knows; it turns spoons and cups of something not in the table above into grams.
 /// A line that can't be converted (no amount, a pinch, a can, a Persian line) is only scaled.
 String showIngredient(String text, {double factor = 1, Units units = Units.asWritten, double? grams}) {
+  final eastern = readEasternAmount(text);
+  if (eastern != null) return _showEastern(eastern, factor, units, grams);
   if (units == Units.asWritten) return scaleIngredient(text, factor);
   final amount = readAmount(text);
   final unit = amount?.unit;
@@ -175,6 +222,31 @@ String showIngredient(String text, {double factor = 1, Units units = Units.asWri
 }
 
 double? _times(double? value, double by) => value == null ? null : value * by;
+
+/// A Persian or Arabic line: scaled, converted with the same rules, and written back in its own digits and words
+/// ("۸۰۰ گرم گوشت گوساله" in US measures is "۱.۷۵ پوند گوشت گوساله").
+String _showEastern(EasternAmount amount, double factor, Units units, double? grams) {
+  final unit = amount.unit;
+  if (units == Units.asWritten || unit == null) return scaleEastern(amount, factor);
+  final low = amount.low * factor;
+  final high = _times(amount.high, factor);
+  final found = _foodIn(amount.name);
+  final converted = units == Units.metric
+      ? _toMetric(unit, low, high, found, grams == null ? null : grams * factor)
+      : _toUs(unit, low, high, found?.$2);
+  if (converted == null) return scaleEastern(amount, factor);
+  // "1¾ lb", "200–400 g": its numbers, then its unit
+  final cut = converted.lastIndexOf(' ');
+  final numbers = converted.substring(0, cut).split('–');
+  final label = switch (converted.substring(cut + 1)) { 'L' => 'l', 'cups' => 'cup', final other => other };
+  return amount.rebuild(_decimal(numbers.first), numbers.length > 1 ? _decimal(numbers[1]) : null, amount.unitWords(label));
+}
+
+/// "1¾" → "1.75", "⅓" → "0.33": Persian and Arabic recipes write decimals, not fraction signs.
+String _decimal(String text) {
+  final value = parseNumber(text);
+  return value == null ? text : _trim(value, 2);
+}
 
 String? _toMetric(String unit, double low, double? high, (String, _Food)? found, double? grams) {
   if (_metricUnits.contains(unit)) return null;
@@ -331,5 +403,30 @@ String showTemperatures(String text, Units units) {
     return match.group(0)!;
   }
 
-  return text.replaceAllMapped(_degreeTemperature, convert).replaceAllMapped(_bareTemperature, convert);
+  return _persianTemperatures(
+    text.replaceAllMapped(_degreeTemperature, convert).replaceAllMapped(_bareTemperature, convert),
+    units,
+  );
+}
+
+const _easternDegrees = r'([0-9۰-۹٠-٩]{2,3})';
+final _persianFahrenheit = RegExp('$_easternDegrees\\s*درجه\\s*فارنهایت');
+final _persianCelsius = RegExp(
+  '$_easternDegrees\\s*درجه(?:\\s*(?:سانتی‌گراد|سانتیگراد|سانتی گراد|سلسیوس))?(?!\\s*فارنهایت)',
+);
+
+/// "دمای ۱۸۰ درجه" (Persian recipes mean °C) is "دمای ۳۵۰ درجه فارنهایت" in US measures, and back.
+String _persianTemperatures(String text, Units units) {
+  if (units == Units.us) {
+    return text.replaceAllMapped(_persianCelsius, (match) {
+      final f = double.parse(toWestern(match.group(1)!)) * 9 / 5 + 32;
+      final shown = f >= 250 ? (f / 25).round() * 25 : f.round();
+      return '${writeDigits('$shown', digitsOf(match.group(1)!))} درجه فارنهایت';
+    });
+  }
+  return text.replaceAllMapped(_persianFahrenheit, (match) {
+    final c = (double.parse(toWestern(match.group(1)!)) - 32) * 5 / 9;
+    final shown = c >= 100 ? (c / 5).round() * 5 : c.round();
+    return '${writeDigits('$shown', digitsOf(match.group(1)!))} درجه سانتی‌گراد';
+  });
 }
