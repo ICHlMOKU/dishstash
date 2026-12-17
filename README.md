@@ -33,7 +33,7 @@ Ollama does not need to be reachable from the internet: only the server talks to
 
 ## Install the app
 
-Download `Dishstash.apk` from the `apk` branch and install it on your Android phone. Open it, enter your server's address, and create the first account.
+Download the newest `Dishstash-<version>.apk` from the [Releases page](https://github.com/ICHlMOKU/dishstash/releases/latest) on your Android phone and tap it to install. Open it, enter your server's address, and create the first account.
 
 ## In this repository
 

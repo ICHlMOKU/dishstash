@@ -42,6 +42,21 @@ jobs:
         with:
           name: dishstash-apk
           path: app/build/app/outputs/flutter-apk/app-release.apk
+      - name: Put the APK on the Releases page
+        working-directory: ${{ github.workspace }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=$(sed -n 's/^version: *\([^+]*\).*/\1/p' app/pubspec.yaml)
+          TAG="v$VERSION"
+          FILE="Dishstash-$VERSION.apk"
+          cp app/build/app/outputs/flutter-apk/app-release.apk "$FILE"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$FILE" --clobber
+          else
+            gh release create "$TAG" "$FILE" --target "$GITHUB_SHA" --title "Dishstash $VERSION" --latest \
+              --notes "Open this page on your Android phone, download $FILE and tap it to install. It installs over an older Dishstash and keeps your sign-in. The server for Unraid is the image ghcr.io/ichlmoku/dishstash:latest."
+          fi
       - name: Publish the APK on the apk branch
         working-directory: ${{ github.workspace }}
         run: |
