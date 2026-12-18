@@ -97,10 +97,13 @@ jobs:
           mkdir -p /tmp/apkbranch
           cp app/build/app/outputs/flutter-apk/app-release.apk /tmp/apkbranch/Dishstash.apk
           cp -r app/build/screenshots /tmp/apkbranch/screenshots
+          # the README's top picture, drawn from these screens
+          python3 -m venv /tmp/heroenv && /tmp/heroenv/bin/pip install --quiet pillow
+          /tmp/heroenv/bin/python .github/scripts/hero.py /tmp/apkbranch/screenshots /tmp/apkbranch/hero.png
           cd /tmp/apkbranch
           git init -q -b apk
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
-          git add Dishstash.apk screenshots
+          git add Dishstash.apk screenshots hero.png
           git commit -q -m "Dishstash APK built from ${GITHUB_SHA::7}"
           git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" apk

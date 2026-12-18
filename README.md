@@ -1,40 +1,138 @@
+<div align="center">
+
+<img src="app/assets/icon.png" width="112" alt="Dishstash icon">
+
 # Dishstash
 
-Save recipes from Instagram, TikTok, YouTube and any website to your own server, and cook from them on your phone. Dishstash is a self-hosted recipe app: an Android app plus a small server that runs in Docker on any machine you keep on: a Linux server, a NAS (Unraid, TrueNAS, Synology, QNAP), a mini PC or a Raspberry Pi with a 64-bit system. Local AI through Ollama is optional.
+### Every recipe you save from Instagram, TikTok and the web, in one place, on your own server.
 
-> **Dishstash works best with an AI switched on.** Without one, it reads recipe websites and well-laid-out captions. With one, it also reads messy captions, recipes that are only spoken in the video, pasted text and scanned pages in any language, works out nutrition and finds cheaper swaps. Use free local [Ollama](https://ollama.com) on your own machine, or your own Google Gemini, ChatGPT or Claude key; set it up in the app under Settings → Smart import ([how](https://github.com/ICHlMOKU/dishstash/wiki/Smart-import)).
+<a href="https://github.com/ICHlMOKU/dishstash/releases/latest"><img src="https://img.shields.io/github/v/release/ICHlMOKU/dishstash?style=for-the-badge&label=version&color=E39B12" alt="Latest version"></a>
+<a href="https://github.com/ICHlMOKU/dishstash/releases/latest"><img src="https://img.shields.io/badge/Android-Download_APK-3F6B1F?style=for-the-badge&logo=android&logoColor=white" alt="Download the Android app"></a>
+<a href="https://github.com/ICHlMOKU/dishstash/pkgs/container/dishstash"><img src="https://img.shields.io/badge/Docker-ghcr.io-2496ED?style=for-the-badge&logo=docker&logoColor=white" alt="Docker image"></a>
+<a href="unraid/dishstash.xml"><img src="https://img.shields.io/badge/Unraid-template-F15A2C?style=for-the-badge&logo=unraid&logoColor=white" alt="Unraid template"></a>
+<a href="https://github.com/ICHlMOKU/dishstash/wiki"><img src="https://img.shields.io/badge/Guide-wiki-16201C?style=for-the-badge&logo=bookstack&logoColor=white" alt="The guide"></a>
 
-## What it does
+<img src="https://img.shields.io/badge/Flutter-02569B?style=flat-square&logo=flutter&logoColor=white" alt="Flutter">
+<img src="https://img.shields.io/badge/Dart-0175C2?style=flat-square&logo=dart&logoColor=white" alt="Dart">
+<img src="https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python">
+<img src="https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white" alt="FastAPI">
+<img src="https://img.shields.io/badge/SQLite-003B57?style=flat-square&logo=sqlite&logoColor=white" alt="SQLite">
+<img src="https://img.shields.io/badge/Ollama-000000?style=flat-square&logo=ollama&logoColor=white" alt="Ollama">
+<img src="https://img.shields.io/badge/Gemini-8E75B2?style=flat-square&logo=googlegemini&logoColor=white" alt="Google Gemini">
+<img src="https://img.shields.io/badge/Claude-D97757?style=flat-square&logo=anthropic&logoColor=white" alt="Claude">
+<img src="https://img.shields.io/badge/ChatGPT-10A37F?style=flat-square" alt="ChatGPT">
 
-- **Save recipes from anywhere.** In Instagram, TikTok, YouTube, Pinterest, Facebook or Chrome, tap Share → Dishstash. Or paste a link or recipe text, scan a cookbook page with the camera or from photos, or write a recipe yourself.
-- **Videos.** The post's video is saved on your server and plays in the app, and what's said in it is written down and read together with the caption.
-- **Smart import.** With an AI, messy captions, spoken videos, pasted text and scanned pages become clean recipes, in the post's own language. Use Ollama on your own server, Google Gemini, Claude or ChatGPT, one or several: each has its own switch, the top one is asked first and the next takes over if it fails. Posts with several parts (a sauce and a filling, two kinds of kebab) are read part by part, so none is left out.
-- **Nutrition.** Calories, protein, carbs and fat per serving. The AI names and weighs each ingredient; the numbers come from the USDA FoodData Central table built into the server.
-- **Recipe page.** Photo, video, times, servings you can scale up or down, ingredients with pictures that you can tick for your grocery list, the method, nutrition when the website gives it, notes, and a link back to the original.
-- **Cooking mode.** One step at a time in big type; the screen stays on.
-- **Folders.** Sort recipes into folders and share a folder with family: everyone can see and add to it.
-- **Grocery lists.** Add a recipe's ingredients and they're sorted into shop aisles and merged with what's already there. Share a list so everyone in the house ticks things off together.
-- **Meal plan.** Plan breakfast, lunch, dinner and snacks for the week, then send the whole week to a grocery list.
-- **Make it cheaper.** The AI suggests cheaper ingredient swaps; switch each on or off and apply.
-- **Share a recipe.** Sends a link to a page anyone can open; people with Dishstash can save it.
-- **People.** The first account is the admin. Add people in Settings, or they join by tapping an invite to a shared folder or list.
-- **Instagram, TikTok and Facebook sign-in.** For posts that need it, sign in once in Settings → Smart import on the site's own page; the server then downloads those videos as you.
+<br><br>
 
-**The full guide, step by step: [the wiki](https://github.com/ICHlMOKU/dishstash/wiki).**
+<a href="https://github.com/ICHlMOKU/dishstash/releases/latest"><img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/hero.png" width="100%" alt="Dishstash on a phone: groceries, the recipe list, a recipe, cooking mode and nutrition"></a>
 
-## Install the server
+</div>
+
+**Dishstash is a self-hosted recipe app: an Android app plus a small server that runs in Docker on any machine you keep on (a Linux server, a NAS such as Unraid, TrueNAS, Synology or QNAP, a mini PC, or a Raspberry Pi with a 64-bit system). Share a post to it and it becomes a clean recipe with its video, nutrition and a one-tap grocery list. Your recipes, your server, no subscription.**
+
+<div align="center">
+
+[✨ Features](#-features) • [📸 Screens](#-screens) • [📥 Install](#-install) • [⚙️ Settings](#%EF%B8%8F-settings) • [🏗️ How it works](#%EF%B8%8F-how-it-works) • [📖 Guide](https://github.com/ICHlMOKU/dishstash/wiki)
+
+</div>
+
+> [!TIP]
+> **Dishstash works best with an AI switched on.** Without one, it reads recipe websites and well-laid-out captions. With one, it also reads messy captions, recipes that are only spoken in the video, pasted text and scanned pages in any language, works out nutrition and finds cheaper swaps. Use free local [Ollama](https://ollama.com) on your own machine, or your own Google Gemini, ChatGPT or Claude key: Settings → Smart import ([how](https://github.com/ICHlMOKU/dishstash/wiki/Smart-import)).
+
+## ✨ Features
+
+| Feature | What it does |
+| --- | --- |
+| 📲 **Save from anywhere** | In Instagram, TikTok, YouTube, Facebook, Pinterest or Chrome, tap Share → Dishstash. Or paste a link or recipe text, scan a cookbook page with the camera or from photos, or write a recipe yourself. |
+| 🎬 **Videos kept** | The post's video is saved on your server and plays at the top of the recipe. What's said in it is written down and read together with the caption. |
+| ✨ **Smart import** | Ollama, Gemini, Claude or ChatGPT turn messy captions, spoken videos and scanned pages into clean recipes, in the post's own language. Use one or several: the top one is asked first and the next takes over if it fails. |
+| 🌍 **Any language** | With an AI, any language. Without one, English, Persian, Spanish, French, German, Italian, Portuguese, Turkish and Arabic, with Persian and Arabic shown right to left. |
+| ⚖️ **Your units** | Amounts as written, metric or US, switched right on the recipe page. Servings scale up and down. |
+| 🥗 **Nutrition** | Calories, protein, carbs and fat per serving, from the USDA FoodData Central table built into the server. |
+| 👩‍🍳 **Cooking mode** | One step at a time in big type, and the screen stays on. |
+| 🗂️ **Folders** | Sort recipes into folders and share a folder with family: everyone can see and add to it. |
+| 🛒 **Grocery lists** | A recipe's ingredients are sorted into shop aisles and merged with what's already there. Shared lists tick off together. |
+| 📅 **Meal plan** | Plan breakfast, lunch, dinner and snacks for the week, then send the whole week to a grocery list. |
+| 💸 **Make it cheaper** | The AI suggests cheaper ingredient swaps; switch each on or off and apply. |
+| 🔗 **Share a recipe** | A link anyone can open; people with Dishstash can save it. |
+| 👥 **People and limits** | Add family and friends. Per person: AI uses per day, storage, and whether they can use your AI. Anyone can use their own AI keys instead. |
+| ☁️ **Cloud storage** | Keep videos and photos in Backblaze B2 or Cloudflare R2 instead of the server's disk, with a limit and a warning at 80%. |
+| 💾 **Backups** | The server backs itself up every night (to cloud storage too) and restores in one tap. Everyone can export their own recipes and import them anywhere. |
+| 📋 **Logs** | What the server and the phone did and what went wrong, readable in the app, with keys and passwords always hidden. |
+| 🔒 **Private by design** | Your server, your data. AI keys stay on the server, photos and videos open only with the server's grant, backups hold no secrets, and imports only reach the public internet. |
+
+## 📸 Screens
+
+### Save and find recipes
+Share a post or paste a link; everything you saved, searchable, in folders.
+
+<p>
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/01_recipes.png" width="32%" alt="The recipe list">
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/02_add_recipe.png" width="32%" alt="Adding a recipe">
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/06_folders.png" width="32%" alt="Folders">
+</p>
+
+### The recipe page
+The video, times and servings; ingredients with pictures; nutrition per serving.
+
+<p>
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/03_recipe.png" width="32%" alt="A recipe">
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/04_recipe_ingredients.png" width="32%" alt="Ingredients, in metric or US">
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/04e_recipe_nutrition.png" width="32%" alt="Nutrition">
+</p>
+
+### Cook, plan and shop
+One step at a time, a week of meals, and a list sorted by aisle.
+
+<p>
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/05_cooking_mode.png" width="32%" alt="Cooking mode">
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/07_meal_plan.png" width="32%" alt="Meal plan">
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/08_groceries.png" width="32%" alt="Groceries">
+</p>
+
+### Any language, day or night
+Recipes keep their own language, right to left included; the app follows the phone's dark mode.
+
+<p>
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/04c_recipe_persian.png" width="32%" alt="A Persian recipe">
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/09_recipes_dark.png" width="32%" alt="The recipe list in dark mode">
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/10_recipe_dark.png" width="32%" alt="A recipe in dark mode">
+</p>
+
+### Your AIs and your server
+Choose and order the AIs; manage people, cloud storage and backups from the phone.
+
+<p>
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/11_smart_import.png" width="24%" alt="Smart import">
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/13_people.png" width="24%" alt="People">
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/14b_storage_connected.png" width="24%" alt="Cloud storage">
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/16_backups.png" width="24%" alt="Backups">
+</p>
+
+<sub>These pictures are drawn by every build, with sample recipes, so they always show the app as it is now.</sub>
+
+## 📥 Install
+
+### 📱 The app (Android)
+
+1. On your phone, open the [Releases page](https://github.com/ICHlMOKU/dishstash/releases/latest), download `Dishstash-<version>.apk` and tap it. Android asks once to allow installing from your browser.
+2. Open Dishstash, type your server's address and tap **Test**, then **Connect**.
+3. On a new server, make the first account: it becomes the admin. The app asks for the server's **setup code** (below).
+
+> [!NOTE]
+> From 1.10.0 the app is signed with its own release key. Coming from an older version, uninstall it once and install the new one; your recipes are on the server and come straight back.
+
+### 🐳 The server (Docker)
 
 The image is `ghcr.io/ichlmoku/dishstash:latest`, for 64-bit Intel/AMD (`amd64`) and 64-bit ARM (`arm64`).
 
-### Docker Compose
-
-Copy [`docker-compose.yml`](docker-compose.yml) to your server, change the two folders on the left of each `volumes` line, then:
+**Docker Compose:** copy [`docker-compose.yml`](docker-compose.yml) to your server, change the two folders on the left of each `volumes` line, then:
 
 ```sh
 docker compose up -d
 ```
 
-### docker run
+**docker run:**
 
 ```sh
 docker run -d --name dishstash --restart unless-stopped \
@@ -45,36 +143,60 @@ docker run -d --name dishstash --restart unless-stopped \
   ghcr.io/ichlmoku/dishstash:latest
 ```
 
-### Unraid
+**Unraid:** use the template in [`unraid/dishstash.xml`](unraid/dishstash.xml). `PUID` 99 and `PGID` 100 are already set; put `/videos` on a share on the array so videos don't fill the cache.
 
-Use the template in [`unraid/dishstash.xml`](unraid/dishstash.xml), or make a new container with the settings below. A listing in Community Applications is planned.
+**The setup code:** a new server makes one at its first start, so the first account (the admin) is yours and not whoever reaches the server first. Find it in the server's log (`docker logs dishstash`, or the log icon on Unraid) or in `setup-code.txt` in the `/data` folder.
 
-### Settings
+**Away from home:** give the server a web address with a Cloudflare Tunnel or a reverse proxy (Nginx Proxy Manager, Caddy, Traefik, SWAG) to port 8484 with https. The app only uses plain http for addresses on your home network.
+
+## ⚙️ Settings
 
 | Setting | What it's for |
 | --- | --- |
-| Port `8484` | The app connects here. Put it behind a reverse proxy or a tunnel to use the app away from home. |
-| `/data` | Recipes, photos and settings. Back this folder up. |
-| `/videos` | Saved videos. They add up over time, so pick a disk with room (on Unraid, a share on the array keeps the cache free). Without it, videos go inside `/data`. |
-| `PUID`, `PGID` | The user and group that own the files. Defaults are `99`/`100` (Unraid's `nobody:users`); on most Linux systems use your own, often `1000`/`1000`. |
-| `TZ` | Your time zone, for the meal plan's days. |
-| `OLLAMA_URL`, `OLLAMA_MODEL` | Optional: Ollama for smart import, for example `http://192.168.1.20:11434` and `gemma3:4b`. Ollama, Gemini, Claude and ChatGPT can all be set up in the app instead (Settings → Smart import); their keys stay on the server. |
-| `UPDATE_YTDLP` | Updates yt-dlp on start so Instagram, TikTok and Facebook keep working (default `true`). |
+| Port `8484` | The app connects here. |
+| `/data` | Recipes, photos, settings and backups. **Back this folder up.** |
+| `/videos` | Saved videos. They add up over time, so pick a disk with room. Without it, videos go inside `/data`. |
+| `PUID`, `PGID` | Who owns the files. Defaults `99`/`100` (Unraid's `nobody:users`); on most Linux machines `1000`/`1000`. |
+| `TZ` | Your time zone, for the meal plan's days and the nightly backup. |
+| `OLLAMA_URL`, `OLLAMA_MODEL` | Optional: Ollama for smart import, such as `http://192.168.1.20:11434` and `gemma3:4b`. All the AIs can be set up in the app instead (Settings → Smart import). |
+| `UPDATE_YTDLP` | Updates the video downloader on every start so Instagram, TikTok and Facebook keep working. Default `true`. |
+| `DISHSTASH_SETUP_CODE` | Optional: your own setup code for the first account. Empty: the server makes one. |
+| `TRUSTED_PROXIES` | Optional: which proxies may say who is really connecting, for sign-in limits. Default: this machine and the local network, which covers Cloudflare's tunnel and Nginx Proxy Manager. |
+| `DISHSTASH_AUTO_BACKUP` | `false` turns the nightly backup off. Default on. |
 
-Ollama does not need to be reachable from the internet: only the server talks to it.
+Check it's running: `http://<your-server>:8484/api/health` answers with `"app":"dishstash"` and its version. Never expose Ollama to the internet; only the Dishstash server talks to it.
 
-Credits: nutrition data from USDA FoodData Central (public domain); ingredient pictures from Microsoft's Fluent Emoji (MIT licence).
+## 🏗️ How it works
 
-## Install the app
+```mermaid
+flowchart LR
+    phone["📱 Dishstash app<br/>Android, Flutter"] -- "https" --> server["🍲 Dishstash server<br/>FastAPI + SQLite in Docker"]
+    server --> sites["Instagram, TikTok, YouTube,<br/>Facebook and recipe websites"]
+    server --> ai["AIs, in your order<br/>Ollama, Gemini, Claude, ChatGPT"]
+    server --> usda["USDA nutrition table<br/>built in"]
+    server --> disk[("/data and /videos")]
+    server -. optional .-> cloud["Backblaze B2 or<br/>Cloudflare R2"]
+```
 
-Download the newest `Dishstash-<version>.apk` from the [Releases page](https://github.com/ICHlMOKU/dishstash/releases/latest) on your Android phone and tap it to install. Open it, enter your server's address, and create the first account.
+The phone only talks to your server. The server fetches the post, its photo and video (with yt-dlp for social sites), asks your AIs to read it, weighs the ingredients against the built-in nutrition table, and keeps everything in SQLite and on your disk or in your cloud bucket. AI keys and sign-ins stay on the server; the app shows only the last four characters of a key.
 
-## In this repository
+**In this repository:** `server/` is the server (Python, FastAPI, SQLite) with its tests in `server/tests`; `app/` is the Flutter app for Android; `Dockerfile` and `docker/` build the server's container; `docker-compose.yml` and `unraid/dishstash.xml` run it; `CHANGELOG.md` says what changed in each version, and the app shows it under About → What's new; `.github/workflows/` builds the server image and the Android app on every change.
 
-- `server/`: the server (Python, FastAPI, SQLite). `server/tests` checks it.
-- `app/`: the Flutter app for Android.
-- `Dockerfile`, `docker/`: how the server's container is built.
-- `docker-compose.yml`: a ready Compose file for any Docker host.
-- `unraid/dishstash.xml`: the Unraid container template.
-- `CHANGELOG.md`: what changed in each version.
-- `.github/workflows/`: builds the server image and the Android app.
+## 🧑‍🍳 Made by
+
+<a href="https://github.com/ICHlMOKU"><img src="https://github.com/ICHlMOKU.png?size=120" width="72" alt="Armin (ICHlMOKU)"></a>
+
+**Armin ([ICHlMOKU](https://github.com/ICHlMOKU))**: design, app and server. Found a problem or have an idea? [Open an issue](https://github.com/ICHlMOKU/dishstash/issues/new); a log from Settings → Logs helps.
+
+**Credits:** nutrition data from USDA FoodData Central (public domain); ingredient pictures from Microsoft's Fluent Emoji (MIT licence); fonts Plus Jakarta Sans, Bricolage Grotesque and Vazirmatn (SIL Open Font License).
+
+## ⚖️ Good to know
+
+1. Dishstash keeps copies of recipes and their videos for your own cooking. They belong to the people who made them: keep them private, and credit the creator when you share one (every recipe keeps its link back to the original post).
+2. Saving from Instagram, TikTok and Facebook downloads posts with your own sign-in. Follow those sites' terms.
+3. Dishstash isn't connected to or endorsed by Instagram, TikTok, Meta, YouTube, Google, Anthropic or OpenAI. Their names belong to their owners.
+
+<div align="center">
+<br>
+<sub>Made with ❤️ and saffron by <a href="https://github.com/ICHlMOKU">Armin (ICHlMOKU)</a></sub>
+</div>
