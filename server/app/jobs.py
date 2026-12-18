@@ -6,7 +6,7 @@ import logging
 import secrets
 from concurrent.futures import ThreadPoolExecutor
 
-from . import db, images, store, videos
+from . import db, images, quota, store, videos
 from .importers import ImportFailed, pipeline
 
 log = logging.getLogger("dishstash.jobs")
@@ -52,6 +52,7 @@ def start(user_id: int, kind: str, label: str, payload, folder_id: int | None = 
 def _run(job_id: str, user_id: int, kind: str, payload, folder_id: int | None) -> None:
     try:
         _set(job_id, status="working")
+        quota.begin_import(user_id)
         if kind == "url":
             existing = db.one(
                 "SELECT id FROM recipes WHERE owner_id = ? AND source_url = ? AND source_url != ''",
@@ -89,7 +90,10 @@ def _run(job_id: str, user_id: int, kind: str, payload, folder_id: int | None) -
             videos.delete(recipe.get("video"))
             raise
         _add_to_folder(folder_id, recipe_id, user_id)
-        _set(job_id, status="done", recipe_id=recipe_id, message="")
+        if quota.ai_was_used():
+            quota.count_ai(user_id)
+        # "Read without AI: today's AI limit is used up." and the like, shown on the import card
+        _set(job_id, status="done", recipe_id=recipe_id, message=quota.notes())
     except ImportFailed as exc:
         _set(job_id, status="failed", message=str(exc))
     except Exception as exc:  # anything unexpected still ends the job cleanly

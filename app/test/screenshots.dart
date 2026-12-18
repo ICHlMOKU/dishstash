@@ -10,6 +10,7 @@ import 'package:dishstash/screens/connect_screen.dart';
 import 'package:dishstash/screens/cook_screen.dart';
 import 'package:dishstash/screens/home_shell.dart';
 import 'package:dishstash/screens/logs_screen.dart';
+import 'package:dishstash/screens/people_screen.dart';
 import 'package:dishstash/screens/recipe_screen.dart';
 import 'package:dishstash/screens/settings_screen.dart';
 import 'package:dishstash/screens/smart_import_screen.dart';
@@ -224,6 +225,17 @@ final _groceryAdds = <Map<String, dynamic>>[];
 /// Each AI order the app saved on the fake server.
 final _orders = <List<String>>[];
 
+/// People on the fake server, and the limits the app saved for them.
+final _people = <Map<String, dynamic>>[
+  {'id': 1, 'username': 'sam', 'display_name': 'Sam', 'is_admin': true, 'recipe_count': 42, 'is_you': true,
+   'ai_daily_limit': null, 'ai_used_today': 9, 'storage_limit_mb': null, 'storage_used_bytes': 3435973837},
+  {'id': 2, 'username': 'alex', 'display_name': 'Alex', 'is_admin': false, 'recipe_count': 17, 'is_you': false,
+   'ai_daily_limit': 50, 'ai_used_today': 12, 'storage_limit_mb': 1024, 'storage_used_bytes': 335544320},
+  {'id': 3, 'username': 'lina', 'display_name': 'Lina', 'is_admin': false, 'recipe_count': 3, 'is_you': false,
+   'ai_daily_limit': null, 'ai_used_today': 0, 'storage_limit_mb': null, 'storage_used_bytes': 0},
+];
+final _limitsSaved = <String, Map<String, dynamic>>{};
+
 http.Client _fakeServer() {
   return MockClient((request) async {
     final path = request.url.path;
@@ -240,6 +252,15 @@ http.Client _fakeServer() {
       final providers = List<Map>.from(_settings['ai_providers'] as List)
         ..sort((a, b) => order.indexOf('${a['kind']}').compareTo(order.indexOf('${b['kind']}')));
       body = {..._settings, 'ai_providers': providers};
+    } else if (path == '/api/users') {
+      body = _people;
+    } else if (request.method == 'PUT' && path.startsWith('/api/users/') && path.endsWith('/limits')) {
+      final id = int.parse(path.split('/')[3]);
+      final sent = Map<String, dynamic>.from(jsonDecode(request.body) as Map);
+      final person = _people.firstWhere((p) => p['id'] == id);
+      _limitsSaved['${person['username']}'] = sent;
+      person.addAll(sent);
+      body = {'ok': true};
     } else if (request.method == 'POST' && path == '/api/lists/1/recipes') {
       final sent = Map<String, dynamic>.from(jsonDecode(request.body) as Map);
       _groceryAdds.add(sent);
@@ -616,6 +637,44 @@ void main() {
     await tester.tap(find.text('Problems'));
     await _settle(tester);
     expect(find.textContaining('Tested Ollama'), findsNothing);
+    await _finish(tester, state);
+  });
+
+  testWidgets('people: usage shown, limits set per person', (tester) async {
+    await _prepare(tester);
+    final state = _state();
+    await tester.pumpWidget(_app(state, const PeopleScreen()));
+    await _shoot(tester, '13_people');
+    expect(find.textContaining('12 of 50 AI today  ·  320 MB of 1 GB'), findsOneWidget);
+    expect(find.textContaining('9 AI today  ·  3.2 GB'), findsOneWidget, reason: 'the admin has no limits');
+    expect(find.textContaining('0 AI today  ·  0 MB'), findsOneWidget);
+
+    // Lina: 20 AI uses a day and half a gigabyte.
+    await tester.tap(find.byKey(const ValueKey('menu-lina')));
+    await _settle(tester);
+    await tester.tap(find.text('Set limits'));
+    await _settle(tester);
+    await tester.enterText(find.byKey(const ValueKey('limit-ai')), 'lots');
+    await tester.tap(find.byKey(const ValueKey('save-limits')));
+    await _settle(tester);
+    expect(find.text('Type a whole number, or leave it empty for no limit'), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('limit-ai')), '20');
+    await tester.enterText(find.byKey(const ValueKey('limit-storage')), '0.5');
+    await _shoot(tester, '13b_people_limits');
+    await tester.tap(find.byKey(const ValueKey('save-limits')));
+    await _settle(tester);
+    expect(_limitsSaved['lina'], {'ai_daily_limit': 20, 'storage_limit_mb': 512});
+    expect(find.textContaining('0 of 20 AI today  ·  0 MB of 512 MB'), findsOneWidget);
+
+    // Alex's sheet opens with his limits filled in; "No limits" takes them off.
+    await tester.tap(find.byKey(const ValueKey('person-alex')));
+    await _settle(tester);
+    expect(find.widgetWithText(TextField, '50'), findsOneWidget);
+    expect(find.widgetWithText(TextField, '1'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('no-limits')));
+    await _settle(tester);
+    expect(_limitsSaved['alex'], {'ai_daily_limit': null, 'storage_limit_mb': null});
+    expect(find.textContaining('12 AI today  ·  320 MB'), findsOneWidget);
     await _finish(tester, state);
   });
 

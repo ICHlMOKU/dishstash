@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
+import '../util/limits.dart';
 import '../widgets/common.dart';
 
 /// Admin: everyone with an account on this server.
@@ -56,6 +57,30 @@ class _PeopleScreenState extends State<PeopleScreen> {
     }
   }
 
+  Future<void> _setLimits(Member person) async {
+    final api = AppScope.read(context).api;
+    final limits = await openSheet<Map<String, int?>>(context, (_) => _LimitsSheet(person: person));
+    if (limits == null) return;
+    try {
+      await api.put('/api/users/${person.id}/limits', limits);
+      await _load();
+      if (mounted) showMessage(context, 'Limits saved for ${person.displayName}.');
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  void _choose(String value, Member person) {
+    switch (value) {
+      case 'limits':
+        _setLimits(person);
+      case 'password':
+        _resetPassword(person);
+      default:
+        _delete(person);
+    }
+  }
+
   Future<void> _delete(Member person) async {
     final api = AppScope.read(context).api;
     final sure = await confirm(
@@ -101,16 +126,23 @@ class _PeopleScreenState extends State<PeopleScreen> {
                 ),
                 for (final person in people)
                   ListTile(
+                    key: ValueKey('person-${person.username}'),
                     leading: Avatar(person.displayName),
                     title: Text(person.isYou ? '${person.displayName} (you)' : person.displayName),
-                    subtitle: Text('@${person.username}  ·  ${person.recipeCount} recipes${person.isAdmin ? '  ·  admin' : ''}'),
+                    isThreeLine: true,
+                    subtitle: Text(
+                      '@${person.username}  ·  ${person.recipeCount} recipes${person.isAdmin ? '  ·  admin' : ''}\n${usageLine(person)}',
+                    ),
+                    onTap: person.isAdmin ? null : () => _setLimits(person),
                     trailing: person.isYou
                         ? null
                         : PopupMenuButton<String>(
-                            onSelected: (value) => value == 'password' ? _resetPassword(person) : _delete(person),
-                            itemBuilder: (_) => const [
-                              PopupMenuItem(value: 'password', child: Text('Set a new password')),
-                              PopupMenuItem(value: 'delete', child: Text('Delete account')),
+                            key: ValueKey('menu-${person.username}'),
+                            onSelected: (value) => _choose(value, person),
+                            itemBuilder: (_) => [
+                              if (!person.isAdmin) const PopupMenuItem(value: 'limits', child: Text('Set limits')),
+                              const PopupMenuItem(value: 'password', child: Text('Set a new password')),
+                              const PopupMenuItem(value: 'delete', child: Text('Delete account')),
                             ],
                           ),
                   ),
@@ -170,6 +202,105 @@ class _NewPersonSheetState extends State<_NewPersonSheet> {
                   });
                 },
                 child: const Text('Add person'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The admin's limits for one person: AI uses a day and room for videos and photos. Empty is no limit.
+class _LimitsSheet extends StatefulWidget {
+  const _LimitsSheet({required this.person});
+
+  final Member person;
+
+  @override
+  State<_LimitsSheet> createState() => _LimitsSheetState();
+}
+
+class _LimitsSheetState extends State<_LimitsSheet> {
+  late final _ai = TextEditingController(text: widget.person.aiDailyLimit?.toString() ?? '');
+  late final _storage = TextEditingController(text: storageFieldText(widget.person.storageLimitMb));
+  String? _aiProblem;
+  String? _storageProblem;
+
+  @override
+  void dispose() {
+    _ai.dispose();
+    _storage.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final ai = readAiLimit(_ai.text);
+    final storage = readStorageLimitMb(_storage.text);
+    setState(() {
+      _aiProblem = ai == -1 ? 'Type a whole number, or leave it empty for no limit' : null;
+      _storageProblem = storage == -1 ? 'Type a number of GB, like 1 or 0.5, or leave it empty' : null;
+    });
+    if (ai == -1 || storage == -1) return;
+    Navigator.pop(context, {'ai_daily_limit': ai, 'storage_limit_mb': storage});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final person = widget.person;
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(20, 0, 20, 16 + MediaQuery.viewInsetsOf(context).bottom),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('Limits for ${person.displayName}', style: theme.textTheme.headlineSmall),
+              const SizedBox(height: 6),
+              Text('Now: ${usageLine(person)}', style: theme.textTheme.bodySmall),
+              const SizedBox(height: 16),
+              TextField(
+                key: const ValueKey('limit-ai'),
+                controller: _ai,
+                keyboardType: TextInputType.number,
+                decoration: fieldDecoration(context, label: 'AI uses per day', hint: 'No limit').copyWith(errorText: _aiProblem),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 6, 4, 0),
+                child: Text(
+                  'One use is one recipe read by the AI, one nutrition estimate or one Make it cheaper. '
+                  'Over the limit, recipes are still saved but read without AI. It starts again at midnight.',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                key: const ValueKey('limit-storage'),
+                controller: _storage,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: fieldDecoration(context, label: 'Storage in GB', hint: 'No limit').copyWith(errorText: _storageProblem),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 6, 4, 0),
+                child: Text(
+                  'Counts their recipe videos and photos. When it is full, new recipes are still saved, without their video.',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ),
+              const SizedBox(height: 20),
+              FilledButton(
+                key: const ValueKey('save-limits'),
+                style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+                onPressed: _save,
+                child: const Text('Save limits'),
+              ),
+              const SizedBox(height: 8),
+              TextButton(
+                key: const ValueKey('no-limits'),
+                onPressed: () => Navigator.pop(context, <String, int?>{'ai_daily_limit': null, 'storage_limit_mb': null}),
+                child: const Text('No limits'),
               ),
             ],
           ),

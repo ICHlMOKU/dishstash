@@ -3,6 +3,19 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.7.0] - 2026-12-18
+
+### Added
+- Limits per person, set by the admin in People (tap a person, or their menu → Set limits): AI uses per day
+  and storage in GB. Both start as no limit, and the admin is never limited.
+  - One AI use is one recipe read by the AI (listening to its video included), one nutrition estimate (also
+    the one that weighs ingredients for grams) or one Make it cheaper. Over the day's limit, recipes are
+    still saved but read without AI, and the import says so; nutrition and Make it cheaper say the limit is
+    used up. The count starts again at midnight, server time.
+  - Storage counts the person's recipe videos and photos. When it is full, new recipes are still saved,
+    without their video, and the import says so.
+  - Each person in People shows what they used, like "12 of 50 AI today · 320 MB of 1 GB".
+
 ## [1.6.6] - 2026-12-18
 
 ### Added

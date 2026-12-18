@@ -720,3 +720,89 @@ def test_persian_ingredients_each_get_their_own_grocery_row(clients):
     owner.post(f"/api/lists/{list_id}/recipes", json={"recipe_id": recipe["id"]})
     again = {item["name"]: item["amount"] for item in owner.get(f"/api/lists/{list_id}").json()["items"]}
     assert len(again) == 7 and again["کره"] == "60 g"
+
+
+def test_limits_per_person_for_ai_and_storage(clients, monkeypatch):
+    """The admin sets, per person, how many AI uses a day and how much room their videos and photos may take.
+    Over the AI limit a recipe is still saved but read without AI; over the storage limit it is saved without
+    its video. The admin is never limited."""
+    from app import ai, settings, videos
+    from app.importers import pipeline, social
+
+    owner, _ = clients
+    assert owner.post("/api/users", json={"username": "lina", "password": "secret789", "display_name": "Lina"}).status_code == 200
+    lina = TestClient(owner.app)
+    assert lina.post("/api/auth/login", json={"username": "lina", "password": "secret789"}).status_code == 200
+    lina_id = next(p["id"] for p in owner.get("/api/users").json() if p["username"] == "lina")
+    me = next(p for p in owner.get("/api/users").json() if p["is_you"])
+
+    # Nobody has a limit until the admin sets one; only the admin can, and never on the admin.
+    row = next(p for p in owner.get("/api/users").json() if p["id"] == lina_id)
+    assert row["ai_daily_limit"] is None and row["storage_limit_mb"] is None
+    assert row["ai_used_today"] == 0 and row["storage_used_bytes"] == 0
+    assert lina.put(f"/api/users/{lina_id}/limits", json={"ai_daily_limit": 5}).status_code == 403
+    assert owner.put(f"/api/users/{me['id']}/limits", json={"ai_daily_limit": 5}).status_code == 400
+    assert owner.put(f"/api/users/{lina_id}/limits", json={"ai_daily_limit": -1}).status_code == 400
+    assert owner.put(f"/api/users/{lina_id}/limits", json={"ai_daily_limit": 1, "storage_limit_mb": 1}).status_code == 200
+
+    asked = []
+
+    def fake_structure(text, hint=""):
+        asked.append(text)
+        return {"title": "AI soup", "ingredients": ["1 onion"], "steps": ["Cook it."], "notes": ""}
+
+    monkeypatch.setattr(ai, "structure_recipe", fake_structure)
+    settings.put("ollama_url", "http://ollama.local:11434")
+    settings.put("ollama_model", "gemma3:4b")
+    try:
+        text = "Soup\n\nIngredients\n1 onion\n2 cups water\n\nMethod\nCook the onion in the water for ten minutes."
+        first = wait_for(lina, lina.post("/api/imports", json={"text": text}).json()["id"])
+        assert first["status"] == "done" and first["message"] == ""
+        assert lina.get(f"/api/recipes/{first['recipe']['id']}").json()["title"] == "AI soup"
+        assert len(asked) == 1
+        assert next(p for p in owner.get("/api/users").json() if p["id"] == lina_id)["ai_used_today"] == 1
+
+        # The day's one AI use is gone: the next recipe is still saved, read without AI, and she is told why.
+        second = wait_for(lina, lina.post("/api/imports", json={"text": text.replace("Soup", "Onion soup")}).json()["id"])
+        assert second["status"] == "done"
+        assert second["message"] == "Read without AI: today's AI limit is used up."
+        assert lina.get(f"/api/recipes/{second['recipe']['id']}").json()["ingredients"]
+        assert len(asked) == 1
+        r = lina.post(f"/api/recipes/{second['recipe']['id']}/nutrition")
+        assert r.status_code == 429 and "AI limit (1) is used up" in r.json()["detail"]
+        r = lina.post(f"/api/recipes/{second['recipe']['id']}/cheaper")
+        assert r.status_code == 429
+
+        # The admin isn't limited, and lifting her limit lets the AI read for her again.
+        for _ in range(3):
+            assert wait_for(owner, owner.post("/api/imports", json={"text": text}).json()["id"])["message"] == ""
+        assert len(asked) == 4
+        assert owner.put(f"/api/users/{lina_id}/limits", json={"ai_daily_limit": None, "storage_limit_mb": 1}).status_code == 200
+        third = wait_for(lina, lina.post("/api/imports", json={"text": text.replace("Soup", "Leek soup")}).json()["id"])
+        assert third["message"] == "" and len(asked) == 5
+
+        # Storage counts her photos and videos; once it is full, a video post is saved without its video.
+        big = videos.path("lina-test.mp4")
+        big.write_bytes(b"\0" * (1024 * 1024 + 1))
+        from app import db
+        db.execute("UPDATE recipes SET video = ? WHERE id = ?", ("lina-test.mp4", first["recipe"]["id"]))
+        assert next(p for p in owner.get("/api/users").json() if p["id"] == lina_id)["storage_used_bytes"] > 1024 * 1024
+
+        fetched = []
+        monkeypatch.setattr(social, "fetch_post", lambda url, platform: social.Post(
+            url=url, platform=platform, caption=text, author="cook", is_video=True))
+        monkeypatch.setattr(videos, "fetch", lambda *a, **k: fetched.append(a) or "new.mp4")
+        monkeypatch.setattr(social, "transcribe", lambda path: "")
+        reel = wait_for(lina, lina.post("/api/imports", json={"url": "https://www.instagram.com/reel/limit-test/"}).json()["id"])
+        assert reel["status"] == "done", reel
+        assert reel["message"] == "Saved without its video: the storage limit is reached."
+        assert fetched == []
+        assert lina.get(f"/api/recipes/{reel['recipe']['id']}").json().get("video") in (None, "")
+
+        # Room again: the video is kept.
+        owner.put(f"/api/users/{lina_id}/limits", json={"ai_daily_limit": None, "storage_limit_mb": None})
+        again = wait_for(lina, lina.post("/api/imports", json={"url": "https://www.instagram.com/reel/limit-test-2/"}).json()["id"])
+        assert again["message"] == "" and len(fetched) == 1
+    finally:
+        settings.put("ollama_url", "")
+        settings.put("ollama_model", "")

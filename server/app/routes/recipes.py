@@ -9,7 +9,7 @@ from fastapi import APIRouter, Body, Depends, File, HTTPException, Request, Uplo
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
-from .. import ai, auth, db, images, nutrition, store
+from .. import ai, auth, db, images, nutrition, quota, store
 
 router = APIRouter(prefix="/api")
 
@@ -137,8 +137,12 @@ async def cheaper(recipe_id: int, user=Depends(auth.current_user)):
     ingredients = json.loads(row["ingredients"] or "[]")
     if not ingredients:
         raise HTTPException(400, "This recipe has no ingredients to look at.")
+    refusal = quota.ai_refusal(user["id"])
+    if refusal:
+        raise HTTPException(429, refusal)
     try:
         swaps = await run_in_threadpool(ai.cheaper_swaps, row["title"], ingredients)
+        quota.count_ai(user["id"])
     except ai.AIUnavailable as exc:
         raise HTTPException(503, str(exc)) from exc
     return {"swaps": swaps}
@@ -182,6 +186,9 @@ def start_nutrition(recipe_id: int, user=Depends(auth.current_user)):
     row = store.get_visible_recipe(recipe_id, user["id"])
     if not ai.configured():
         raise HTTPException(503, "Nutrition needs an AI. Turn one on in Settings → Smart import.")
+    refusal = quota.ai_refusal(user["id"])
+    if refusal:
+        raise HTTPException(429, refusal)
     recipe = {
         "title": row["title"],
         "servings": row["servings"],
@@ -189,7 +196,12 @@ def start_nutrition(recipe_id: int, user=Depends(auth.current_user)):
     }
     if not recipe["ingredients"]:
         raise HTTPException(400, "This recipe has no ingredients to work out nutrition from.")
-    return nutrition.start(recipe_id, recipe)
+    # one estimate is one AI use; asking again while it is still working isn't another
+    already = nutrition.status(recipe_id).get("status") == "working"
+    started = nutrition.start(recipe_id, recipe)
+    if not already:
+        quota.count_ai(user["id"])
+    return started
 
 
 @router.get("/recipes/{recipe_id}/nutrition")

@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
-from .. import ai, ai_providers, auth, db, logbook, settings
+from .. import ai, ai_providers, auth, db, logbook, quota, settings
 
 router = APIRouter(prefix="/api")
 log = logging.getLogger("dishstash.settings")
@@ -66,7 +66,7 @@ LOGIN_DOMAINS = {"instagram": ".instagram.com", "tiktok": ".tiktok.com", "facebo
 @router.get("/users")
 def users(user=Depends(auth.admin_user)):
     rows = db.all_rows(
-        "SELECT u.id, u.username, u.display_name, u.is_admin, u.created_at, "
+        "SELECT u.id, u.username, u.display_name, u.is_admin, u.created_at, u.ai_daily_limit, u.storage_limit_mb, "
         "(SELECT COUNT(*) FROM recipes r WHERE r.owner_id = u.id) AS recipe_count FROM users u ORDER BY u.created_at"
     )
     return [
@@ -77,9 +77,43 @@ def users(user=Depends(auth.admin_user)):
             "is_admin": bool(r["is_admin"]),
             "recipe_count": r["recipe_count"],
             "is_you": r["id"] == user["id"],
+            "ai_daily_limit": r["ai_daily_limit"],
+            "ai_used_today": quota.ai_used_today(r["id"]),
+            "storage_limit_mb": r["storage_limit_mb"],
+            "storage_used_bytes": quota.storage_used(r["id"]),
         }
         for r in rows
     ]
+
+
+class Limits(BaseModel):
+    # empty: no limit
+    ai_daily_limit: int | None = None
+    storage_limit_mb: int | None = None
+
+
+@router.put("/users/{user_id}/limits")
+def set_limits(user_id: int, body: Limits, user=Depends(auth.admin_user)):
+    person = db.one("SELECT display_name, is_admin FROM users WHERE id = ?", (user_id,))
+    if person is None:
+        raise HTTPException(404, "That person isn't on this server.")
+    if person["is_admin"]:
+        raise HTTPException(400, "The admin has no limits.")
+    if (body.ai_daily_limit is not None and body.ai_daily_limit < 0) or (
+        body.storage_limit_mb is not None and body.storage_limit_mb < 0
+    ):
+        raise HTTPException(400, "Limits can't be below zero.")
+    db.execute(
+        "UPDATE users SET ai_daily_limit = ?, storage_limit_mb = ? WHERE id = ?",
+        (body.ai_daily_limit, body.storage_limit_mb, user_id),
+    )
+    log.info(
+        "Limits for %s: AI %s, storage %s",
+        person["display_name"],
+        "no limit" if body.ai_daily_limit is None else f"{body.ai_daily_limit} a day",
+        "no limit" if body.storage_limit_mb is None else f"{body.storage_limit_mb} MB",
+    )
+    return {"ok": True}
 
 
 @router.post("/users")

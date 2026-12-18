@@ -135,6 +135,12 @@ CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS ai_usage (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    day TEXT NOT NULL,
+    count INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, day)
+);
 """
 
 _local = threading.local()
@@ -197,6 +203,12 @@ def init() -> None:
     # and those made before nutrition was worked out get its column
     if "nutrition_estimate" not in columns:
         c.execute("ALTER TABLE recipes ADD COLUMN nutrition_estimate TEXT")
+    # per-person limits the admin sets (empty: no limit)
+    user_columns = [row[1] for row in c.execute("PRAGMA table_info(users)")]
+    if "ai_daily_limit" not in user_columns:
+        c.execute("ALTER TABLE users ADD COLUMN ai_daily_limit INTEGER")
+    if "storage_limit_mb" not in user_columns:
+        c.execute("ALTER TABLE users ADD COLUMN storage_limit_mb INTEGER")
     c.execute(
         "UPDATE jobs SET status='failed', message='The server restarted while this was importing. Try again.', updated_at=? "
         "WHERE status IN ('queued','working')",

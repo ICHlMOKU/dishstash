@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import re
 
-from .. import ai, settings, videos
+from .. import ai, quota, settings, videos
 from ..parts import SPOKEN_HEADING
 from ..text_parser import find_urls, has_recipe, parse_text
 from . import ImportFailed, ocr, social, web
@@ -27,11 +27,22 @@ def _empty(recipe: dict | None) -> bool:
     return not recipe.get("ingredients") and not recipe.get("steps")
 
 
+def _ai_on() -> bool:
+    """An AI is set up and this person's daily AI limit isn't used up."""
+    if not ai.configured():
+        return False
+    if not quota.ai_ok():
+        quota.note("Read without AI: today's AI limit is used up.")
+        return False
+    return True
+
+
 def _structure(text: str, hint: str = "", title_hint: str | None = None) -> dict | None:
-    """Use Ollama when it's set up; otherwise (or if it fails) read the text with simple rules."""
-    if ai.configured():
+    """Use the AI when it's set up; otherwise (or if it fails) read the text with simple rules."""
+    if _ai_on():
         try:
             recipe = ai.structure_recipe(text, hint=hint)
+            quota.used_ai()
             if not _empty(recipe):
                 return recipe
         except ai.AIUnavailable as exc:
@@ -97,7 +108,11 @@ def import_social(url: str, platform: str) -> dict:
         PLATFORM_NAMES.get(platform, platform), post.url, len(post.caption or ""),
         ("video link found" if post.video_url else "video") if post.is_video else "no video",
     )
-    video = videos.fetch(post.url, platform, post.video_url) if post.is_video else None
+    if post.is_video and not quota.videos_ok():
+        quota.note("Saved without its video: the storage limit is reached.")
+        video = None
+    else:
+        video = videos.fetch(post.url, platform, post.video_url) if post.is_video else None
     if post.is_video and not video:
         log.warning("The %s video couldn't be saved; the recipe is read from the caption only", PLATFORM_NAMES.get(platform, platform))
     try:
@@ -142,7 +157,7 @@ def _read_social(post: social.Post, platform: str, video: str | None) -> dict:
     text = caption
     spoken = ""
     # A video is always listened to: the spoken steps often add what the caption leaves out.
-    if video and ai.configured() and settings.transcribe_enabled():
+    if video and _ai_on() and settings.transcribe_enabled():
         spoken = social.transcribe(videos.path(video))
         if spoken:
             text = f"{caption}\n\n{SPOKEN_HEADING}\n{spoken}" if caption else f"{SPOKEN_HEADING}\n{spoken}"

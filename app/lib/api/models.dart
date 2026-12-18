@@ -417,7 +417,18 @@ class Swap {
 }
 
 class Member {
-  Member({required this.id, required this.username, required this.displayName, required this.isAdmin, required this.recipeCount, required this.isYou});
+  Member({
+    required this.id,
+    required this.username,
+    required this.displayName,
+    required this.isAdmin,
+    required this.recipeCount,
+    required this.isYou,
+    this.aiDailyLimit,
+    this.aiUsedToday = 0,
+    this.storageLimitMb,
+    this.storageUsedBytes = 0,
+  });
 
   factory Member.fromJson(Map<String, dynamic> json) => Member(
         id: _int(json['id']),
@@ -426,6 +437,10 @@ class Member {
         isAdmin: _bool(json['is_admin']),
         recipeCount: _int(json['recipe_count']),
         isYou: _bool(json['is_you']),
+        aiDailyLimit: _intOrNull(json['ai_daily_limit']),
+        aiUsedToday: _int(json['ai_used_today']),
+        storageLimitMb: _intOrNull(json['storage_limit_mb']),
+        storageUsedBytes: _int(json['storage_used_bytes']),
       );
 
   final int id;
@@ -434,6 +449,14 @@ class Member {
   final bool isAdmin;
   final int recipeCount;
   final bool isYou;
+
+  /// AI uses a day this person may have; null is no limit.
+  final int? aiDailyLimit;
+  final int aiUsedToday;
+
+  /// Room for this person's videos and photos, in MB; null is no limit.
+  final int? storageLimitMb;
+  final int storageUsedBytes;
 }
 
 List<T> listOf<T>(dynamic data, T Function(Map<String, dynamic>) build) => _maps(data).map(build).toList();
