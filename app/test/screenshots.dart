@@ -16,6 +16,7 @@ import 'package:dishstash/screens/smart_import_screen.dart';
 import 'package:dishstash/state/app_state.dart';
 import 'package:dishstash/theme.dart';
 import 'package:dishstash/util/format.dart';
+import 'package:dishstash/util/network_check.dart';
 import 'package:dishstash/util/units.dart';
 import 'package:dishstash/widgets/common.dart';
 import 'package:flutter/rendering.dart';
@@ -387,6 +388,7 @@ Widget _app(AppState state, Widget home, {ThemeMode mode = ThemeMode.light}) {
 }
 
 Future<void> _prepare(WidgetTester tester) async {
+  networkChecksOn = false;
   // tests normally draw shadows as hard black outlines; draw them the way the phone does
   debugDisableShadows = false;
   tester.view.physicalSize = const Size(1080, 2400);

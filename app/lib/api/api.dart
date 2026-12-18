@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 
 import '../util/app_log.dart';
+import '../util/network_check.dart';
 
 /// An error with a message that can be shown to the person as-is.
 class ApiException implements Exception {
@@ -109,6 +110,14 @@ class Api {
     }, timeout: const Duration(seconds: 120));
   }
 
+  /// The server's name couldn't be looked up: find out why, in the background, and log it.
+  void _diagnose(String reason) {
+    final host = Uri.tryParse(baseUrl)?.host ?? '';
+    if (reason == 'lookup' && host.isNotEmpty && InternetAddress.tryParse(host) == null) {
+      unawaited(afterFailedLookup(host));
+    }
+  }
+
   /// Sorts the phone's own words for a failed connection into a [ApiException.reason].
   static String _whyUnreachable(String detail) {
     final text = detail.toLowerCase();
@@ -132,9 +141,11 @@ class Api {
     } on SocketException catch (e) {
       final detail = [e.message, e.osError?.message].whereType<String>().where((part) => part.isNotEmpty).join(': ');
       AppLog.warning("$what: can't reach the server ($detail)", source: 'server');
+      _diagnose(_whyUnreachable(detail));
       throw ApiException("Can't reach your server. Check you're online and the server address is right.", 0, _whyUnreachable(detail));
     } on http.ClientException catch (e) {
       AppLog.warning("$what: can't reach the server (${e.message})", source: 'server');
+      _diagnose(_whyUnreachable(e.message));
       throw ApiException("Can't reach your server. Check you're online and the server address is right.", 0, _whyUnreachable(e.message));
     } on HandshakeException catch (e) {
       AppLog.warning('$what: secure connection failed (${e.message})', source: 'server');

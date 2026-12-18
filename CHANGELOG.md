@@ -3,6 +3,15 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.6.4] - 2026-12-18
+
+### Added
+- When the phone can't look up the server's name, the phone's log now says why, in one line (at most every two
+  minutes): the network (Wi-Fi, mobile data, or an app such as an adblocker routing traffic), whether a second
+  try worked, whether other names (cloudflare.com) could be looked up, what Cloudflare's public DNS says the
+  name points to, and the verdict: the network's DNS failed for this name, the network's DNS was down, the
+  domain's record was missing, or there was no internet.
+
 ## [1.6.3] - 2026-12-18
 
 ### Changed
