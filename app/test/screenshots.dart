@@ -887,8 +887,12 @@ void main() {
     final state = _state();
     await tester.pumpWidget(_app(state, const SettingsScreen()));
     await _settle(tester);
-    await tester.scrollUntilVisible(find.byKey(const ValueKey('about')), 200);
-    await tester.tap(find.byKey(const ValueKey('about')));
+    final about = find.byKey(const ValueKey('about'));
+    await tester.scrollUntilVisible(about, 300);
+    // the last row: brought all the way into view, clear of the phone's bottom edge, before it's tapped
+    await tester.ensureVisible(about);
+    await _settle(tester);
+    await tester.tap(about);
     await _shoot(tester, '17_about');
     expect(find.text('Made by $developerName'), findsOneWidget);
     expect(find.textContaining('Server 1.5.0'), findsOneWidget, reason: "the server's version from /api/health");
