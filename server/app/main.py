@@ -6,11 +6,13 @@ import logging
 import os
 
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import db, logbook
-from .routes import admin, auth_routes, folders, groceries, imports, invites, plan, recipes, share
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from . import cloud, db, logbook
+from .routes import admin, auth_routes, folders, groceries, imports, invites, plan, recipes, share, storage
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 # uvicorn sets up logging before this file loads, which leaves basicConfig without effect and hid every
@@ -39,7 +41,7 @@ async def no_cache_api(request: Request, call_next):
     return response
 
 
-for module in (auth_routes, invites, recipes, imports, folders, groceries, plan, admin, share):
+for module in (auth_routes, invites, recipes, imports, folders, groceries, plan, admin, share, storage):
     app.include_router(module.router)
 
 
@@ -48,8 +50,28 @@ def health():
     return {"ok": True, "app": "dishstash", "version": VERSION}
 
 
-app.mount("/images", StaticFiles(directory=db.IMAGE_DIR), name="images")
-app.mount("/videos", StaticFiles(directory=db.VIDEO_DIR), name="videos")
+class ServerOrCloud(StaticFiles):
+    """A photo or video still on the server is sent from here; one in cloud storage gets a short-lived signed
+    link to it, so it streams straight from the cloud."""
+
+    def __init__(self, directory, kind: str):
+        super().__init__(directory=directory)
+        self.kind = kind
+
+    async def get_response(self, path, scope):
+        try:
+            return await super().get_response(path, scope)
+        except StarletteHTTPException as exc:
+            if exc.status_code != 404:
+                raise
+            url = cloud.link(self.kind, path)
+            if url is None:
+                raise
+            return RedirectResponse(url, status_code=302)
+
+
+app.mount("/images", ServerOrCloud(db.IMAGE_DIR, "images"), name="images")
+app.mount("/videos", ServerOrCloud(db.VIDEO_DIR, "videos"), name="videos")
 
 
 @app.get("/", response_class=HTMLResponse)

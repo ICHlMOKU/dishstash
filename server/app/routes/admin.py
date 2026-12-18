@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
-from .. import ai, ai_providers, auth, db, logbook, quota, settings
+from .. import ai, ai_providers, auth, db, images, logbook, quota, settings, videos
 
 router = APIRouter(prefix="/api")
 log = logging.getLogger("dishstash.settings")
@@ -138,7 +138,13 @@ def reset_password(user_id: int, body: PasswordReset, user=Depends(auth.admin_us
 def delete_user(user_id: int, user=Depends(auth.admin_user)):
     if user_id == user["id"]:
         raise HTTPException(400, "You can't delete your own account.")
+    files = db.all_rows("SELECT image, video FROM recipes WHERE owner_id = ?", (user_id,))
     db.execute("DELETE FROM users WHERE id = ?", (user_id,))
+    for row in files:
+        if row["image"] and not db.one("SELECT 1 FROM recipes WHERE image = ?", (row["image"],)):
+            images.delete(row["image"])
+        if row["video"] and not db.one("SELECT 1 FROM recipes WHERE video = ?", (row["video"],)):
+            videos.delete(row["video"])
     return {"ok": True}
 
 

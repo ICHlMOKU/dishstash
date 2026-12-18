@@ -6,7 +6,7 @@ import json
 
 from fastapi import HTTPException
 
-from . import db, images, videos
+from . import cloud, db, images, videos
 
 
 def _json(value, default):
@@ -155,6 +155,8 @@ def insert_recipe(user_id: int, data: dict, image: str | None = None) -> int:
         ":prep_minutes, :cook_minutes, :total_minutes, :ingredients, :steps, :nutrition, :notes, :stamp, :stamp)",
         {**values, "owner": user_id, "image": image, "video": data.get("video") or None, "stamp": stamp},
     )
+    cloud.queue("images", image)
+    cloud.queue("videos", data.get("video"))
     return int(cursor.lastrowid)
 
 

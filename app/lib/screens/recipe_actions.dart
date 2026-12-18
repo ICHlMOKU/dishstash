@@ -45,6 +45,7 @@ class RecipeActions {
         if (!recipe.canEdit) const PopupMenuItem(value: 'copy', child: Text('Save a copy to my recipes')),
         if (recipe.sourceUrl.isNotEmpty) const PopupMenuItem(value: 'source', child: Text('Open the original')),
         if (recipe.canEdit && recipe.shareToken != null) const PopupMenuItem(value: 'unshare', child: Text('Turn off the share link')),
+        if (recipe.canEdit && recipe.video != null) const PopupMenuItem(value: 'video', child: Text('Remove video')),
         if (recipe.canEdit) const PopupMenuItem(value: 'delete', child: Text('Delete recipe')),
       ],
     );
@@ -83,6 +84,18 @@ class RecipeActions {
           await api.delete('/api/recipes/${recipe.id}/share');
           await onReload();
           if (context.mounted) showMessage(context, 'The share link no longer works.');
+        case 'video':
+          final sure = await confirm(
+            context,
+            title: 'Remove the video?',
+            message: 'The recipe stays. Its saved video is deleted to free up space; the original post still has it.',
+            action: 'Remove',
+            danger: true,
+          );
+          if (!sure) return;
+          await api.delete('/api/recipes/${recipe.id}/video');
+          await onReload();
+          if (context.mounted) showMessage(context, 'Video removed.');
         case 'delete':
           final sure = await confirm(
             context,

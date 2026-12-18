@@ -11,7 +11,7 @@ import contextvars
 import logging
 from datetime import date
 
-from . import ai_providers, db
+from . import ai_providers, cloud, db
 
 log = logging.getLogger("dishstash.quota")
 
@@ -36,15 +36,15 @@ def ai_used_today(user_id: int) -> int:
 
 
 def storage_used(user_id: int) -> int:
-    """Bytes taken by this person's recipe photos and videos."""
+    """Bytes taken by this person's recipe photos and videos, on the server or in cloud storage."""
     total = 0
     for row in db.all_rows("SELECT image, video FROM recipes WHERE owner_id = ?", (user_id,)):
-        for folder, name in ((db.IMAGE_DIR, row["image"]), (db.VIDEO_DIR, row["video"])):
+        for kind, folder, name in (("images", db.IMAGE_DIR, row["image"]), ("videos", db.VIDEO_DIR, row["video"])):
             if name:
                 try:
                     total += (folder / name).stat().st_size
                 except OSError:
-                    pass
+                    total += cloud.size_of(kind, name) or 0  # moved to the cloud
     return total
 
 

@@ -16,6 +16,9 @@ class AppState extends ChangeNotifier {
   User? user;
   bool aiEnabled = false;
 
+  /// For the admin: a warning when cloud storage is nearly full or full, otherwise empty.
+  String storageNote = '';
+
   /// How amounts and oven temperatures are shown: as written, metric or US. Kept on this phone.
   Units units = Units.asWritten;
   bool ready = false;
@@ -211,6 +214,7 @@ class AppState extends ChangeNotifier {
     final status = await api.get('/api/auth/status') as Map;
     final rawUser = status['user'];
     aiEnabled = status['ai_enabled'] == true;
+    storageNote = (status['storage_note'] ?? '').toString();
     if (rawUser is Map) {
       user = User.fromJson(Map<String, dynamic>.from(rawUser));
       await _save();

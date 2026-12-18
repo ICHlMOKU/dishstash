@@ -3,6 +3,27 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.8.0] - 2026-12-18
+
+### Added
+- Your own AI keys: everyone can open Settings → Smart import. The admin sets up the server's AIs as before;
+  anyone else picks **Server's AI** or **My own keys** (the same Gemini, ChatGPT, Claude and Ollama cards). Their
+  keys are kept apart from the admin's and only they can change them. On their own keys the admin's daily AI
+  limit doesn't apply; People shows "(own keys)". A person's own Ollama has to be reachable over the internet —
+  the server never calls addresses on its own home network for someone else.
+- **Share my AI with everyone** (admin, Smart import): turn it off and people on the server's AI get recipes
+  read without AI (the import says why), until they add their own keys.
+- Cloud storage for videos and photos (admin, Settings → Storage): Backblaze B2, Cloudflare R2 or any other
+  S3 storage. Connecting tests the bucket first (a file is written, read back and deleted). New videos and
+  photos are saved on the server, then moved up in the background; the app plays them straight from the cloud
+  through short-lived links. A limit (10 GB unless changed, the free amount of both) is never passed: when it is
+  full, new files stay on the server. At 80% the admin sees a warning in Settings. Everything on the server can
+  be moved up, and everything in the cloud brought back, with one button. The recipes always stay on the server.
+- **Remove video** on a recipe's menu: frees the space (on the server or in the cloud) and keeps the recipe.
+
+### Fixed
+- Deleting a person now also deletes the photos and videos only they used.
+
 ## [1.7.0] - 2026-12-18
 
 ### Added

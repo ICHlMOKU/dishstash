@@ -8,7 +8,7 @@ from collections import defaultdict
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
 
-from .. import ai, ai_providers, auth, db
+from .. import ai, ai_providers, auth, cloud, db
 from .invites import accept_invite, load_invite
 
 router = APIRouter(prefix="/api")
@@ -73,6 +73,7 @@ def status(request: Request):
         "setup_needed": not has_users,
         "user": user,
         "ai_enabled": _ai_for(user),
+        "storage_note": cloud.note() if user and user["is_admin"] else "",
     }
 
 

@@ -8,6 +8,7 @@ import '../widgets/common.dart';
 import 'logs_screen.dart';
 import 'people_screen.dart';
 import 'smart_import_screen.dart';
+import 'storage_screen.dart';
 
 /// Your account, the server, and (for the admin) smart import and people.
 class SettingsScreen extends StatelessWidget {
@@ -143,6 +144,15 @@ class SettingsScreen extends StatelessWidget {
           ),
           if (user?.isAdmin == true) ...[
             const _Heading('Admin'),
+            ListTile(
+              key: const ValueKey('storage'),
+              leading: const Icon(Icons.cloud_outlined),
+              title: const Text('Storage'),
+              subtitle: state.storageNote.isNotEmpty
+                  ? Text(state.storageNote, style: TextStyle(color: theme.colorScheme.error))
+                  : const Text('Where videos and photos are kept: this server or cloud storage'),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const StorageScreen())),
+            ),
             ListTile(
               leading: const Icon(Icons.group_outlined),
               title: const Text('People on this server'),

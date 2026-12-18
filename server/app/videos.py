@@ -12,7 +12,7 @@ from pathlib import Path
 
 import httpx
 
-from . import db, settings
+from . import cloud, db, settings
 from .images import BROWSER_UA
 
 log = logging.getLogger("dishstash.videos")
@@ -30,8 +30,9 @@ def path(name: str) -> Path:
 
 
 def delete(name: str | None) -> None:
-    if name:
+    if name and "/" not in name and ".." not in name:
         path(name).unlink(missing_ok=True)
+        cloud.remove("videos", name)
 
 
 def _new_name(ext: str = "mp4") -> str:

@@ -14,6 +14,7 @@ import 'package:dishstash/screens/people_screen.dart';
 import 'package:dishstash/screens/recipe_screen.dart';
 import 'package:dishstash/screens/settings_screen.dart';
 import 'package:dishstash/screens/smart_import_screen.dart';
+import 'package:dishstash/screens/storage_screen.dart';
 import 'package:dishstash/state/app_state.dart';
 import 'package:dishstash/theme.dart';
 import 'package:dishstash/util/format.dart';
@@ -236,6 +237,15 @@ final _people = <Map<String, dynamic>>[
 ];
 final _limitsSaved = <String, Map<String, dynamic>>{};
 
+/// Cloud storage on the fake server, and what the app sent to connect it.
+final _storage = <String, dynamic>{
+  'provider': 'b2', 'providers': {'b2': 'Backblaze B2', 'r2': 'Cloudflare R2', 's3': 'Other S3 storage'},
+  'endpoint': '', 'bucket': '', 'key_id': '', 'secret_hint': '', 'region': '', 'connected': false, 'on': false,
+  'limit_gb': 10, 'cloud_bytes': 0, 'cloud_files': 0, 'server_bytes': 3435973837, 'note': '',
+  'moving': {'state': 'idle', 'done': 0, 'total': 0, 'message': ''},
+};
+final _storageSent = <Map<String, dynamic>>[];
+
 /// Smart import as someone who isn't the admin sees it, when a test sets it: their own AIs, none set up yet.
 Map<String, dynamic>? _memberSettings;
 
@@ -278,6 +288,24 @@ http.Client _fakeServer() {
     } else if (request.method == 'PUT' && path == '/api/settings/ai-source') {
       _memberSettings!['ai_source'] = (jsonDecode(request.body) as Map)['source'];
       body = _memberSettings;
+    } else if (request.method == 'POST' && path == '/api/storage/test') {
+      final sent = Map<String, dynamic>.from(jsonDecode(request.body) as Map);
+      _storageSent.add(sent);
+      _storage.addAll({
+        'provider': sent['provider'], 'endpoint': 'https://${sent['endpoint']}', 'bucket': sent['bucket'],
+        'key_id': sent['key_id'], 'secret_hint': '…${(sent['secret'] as String).substring((sent['secret'] as String).length - 4)}',
+        'region': 'us-west-004', 'connected': true,
+      });
+      body = _storage;
+    } else if (request.method == 'PUT' && path == '/api/storage') {
+      final sent = Map<String, dynamic>.from(jsonDecode(request.body) as Map);
+      if (sent['on'] == true) {
+        // pretend the photos already went up and the cloud is nearly full
+        _storage.addAll({'on': true, 'cloud_bytes': 8804682957, 'cloud_files': 212, 'note': 'Cloud storage is 82% full (8.2 GB of 10.0 GB).'});
+      }
+      body = _storage;
+    } else if (path == '/api/storage') {
+      body = _storage;
     } else if (path == '/api/users') {
       body = _people;
     } else if (request.method == 'PUT' && path.startsWith('/api/users/') && path.endsWith('/limits')) {
@@ -317,7 +345,9 @@ http.Client _fakeServer() {
       final since = int.tryParse(request.url.queryParameters['since'] ?? '0') ?? 0;
       body = {'lines': since == 0 ? _serverLog : <Object>[], 'last': 4};
     } else if (path == '/api/auth/status') {
-      body = {'setup_needed': false, 'user': {'id': 1, 'username': 'sam', 'display_name': 'Sam', 'is_admin': true}, 'ai_enabled': true};
+      body = _memberSettings != null
+          ? {'setup_needed': false, 'user': {'id': 2, 'username': 'alex', 'display_name': 'Alex', 'is_admin': false}, 'ai_enabled': false}
+          : {'setup_needed': false, 'user': {'id': 1, 'username': 'sam', 'display_name': 'Sam', 'is_admin': true}, 'ai_enabled': true};
     }
     if (body == null) return http.Response('{"detail":"not found"}', 404);
     return http.Response.bytes(utf8.encode(jsonEncode(body)), 200, headers: {'content-type': 'application/json'});
@@ -661,6 +691,50 @@ void main() {
     expect(find.textContaining('you pay your AI yourself'), findsOneWidget);
     await _shoot(tester, '11d_smart_import_own_keys');
     _memberSettings = null;
+    await _finish(tester, state);
+  });
+
+  testWidgets('storage: connect Backblaze, keep new files in the cloud, see the warning', (tester) async {
+    await _prepare(tester);
+    final state = _state();
+    await tester.pumpWidget(_app(state, const StorageScreen()));
+    await _shoot(tester, '14_storage');
+    expect(find.text('On this server: 3.2 GB'), findsOneWidget);
+
+    Future<void> reveal(String key) async {
+      await tester.scrollUntilVisible(find.byKey(ValueKey(key)), 120, scrollable: find.byType(Scrollable).first);
+      await tester.pump();
+    }
+
+    await reveal('cloud-connect');
+    await tester.tap(find.byKey(const ValueKey('cloud-connect')));
+    await _settle(tester);
+    expect(find.text('Fill in the address, the bucket and the key ID.'), findsOneWidget);
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, 3000)); // back to the top
+    await _settle(tester);
+    for (final (key, text) in [
+      ('cloud-endpoint', 's3.us-west-004.backblazeb2.com'),
+      ('cloud-bucket', 'dishstash-photos'),
+      ('cloud-key-id', '004a1b2c3d'),
+      ('cloud-secret', 'K004secretWXYZ'),
+    ]) {
+      await reveal(key);
+      await tester.enterText(find.byKey(ValueKey(key)), text);
+    }
+    await reveal('cloud-connect');
+    await tester.tap(find.byKey(const ValueKey('cloud-connect')));
+    await _settle(tester);
+    expect(_storageSent.single, {
+      'provider': 'b2', 'endpoint': 's3.us-west-004.backblazeb2.com', 'bucket': 'dishstash-photos',
+      'key_id': '004a1b2c3d', 'secret': 'K004secretWXYZ', 'region': '',
+    });
+    expect(find.textContaining('Backblaze B2  ·  dishstash-photos'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('cloud-on')));
+    await _settle(tester);
+    expect(find.text('In the cloud: 8.2 GB of 10 GB  ·  212 files'), findsOneWidget);
+    expect(find.text('Cloud storage is 82% full (8.2 GB of 10.0 GB).'), findsOneWidget);
+    await _shoot(tester, '14b_storage_connected');
     await _finish(tester, state);
   });
 

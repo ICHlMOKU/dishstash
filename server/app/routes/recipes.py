@@ -9,7 +9,7 @@ from fastapi import APIRouter, Body, Depends, File, HTTPException, Request, Uplo
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
-from .. import ai, ai_providers, auth, db, images, nutrition, quota, store
+from .. import ai, ai_providers, auth, cloud, db, images, nutrition, quota, store, videos
 
 router = APIRouter(prefix="/api")
 
@@ -86,7 +86,18 @@ async def upload_image(recipe_id: int, file: UploadFile = File(...), user=Depend
     db.execute("UPDATE recipes SET image = ?, updated_at = ? WHERE id = ?", (name, db.now(), recipe_id))
     if old and not db.one("SELECT 1 FROM recipes WHERE image = ?", (old,)):
         images.delete(old)
+    cloud.queue("images", name)
     return {"image": store.image_url(name)}
+
+
+@router.delete("/recipes/{recipe_id}/video")
+def remove_video(recipe_id: int, user=Depends(auth.current_user)):
+    """Free up space: the recipe stays, its saved video goes (from the server or the cloud)."""
+    row = store.get_own_recipe(recipe_id, user["id"])
+    db.execute("UPDATE recipes SET video = NULL, updated_at = ? WHERE id = ?", (db.now(), recipe_id))
+    if row["video"] and not db.one("SELECT 1 FROM recipes WHERE video = ?", (row["video"],)):
+        videos.delete(row["video"])
+    return {"ok": True}
 
 
 @router.delete("/recipes/{recipe_id}/image")

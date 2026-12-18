@@ -9,7 +9,7 @@ import secrets
 import httpx
 from PIL import Image, ImageOps
 
-from . import db
+from . import cloud, db
 
 log = logging.getLogger("dishstash.images")
 
@@ -76,3 +76,4 @@ def delete(name: str | None) -> None:
         path.unlink(missing_ok=True)
     except OSError:
         pass
+    cloud.remove("images", name)

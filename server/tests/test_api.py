@@ -891,3 +891,132 @@ def test_own_ai_keys_and_the_admins_sharing_switch(clients, clean_ai, monkeypatc
     finally:
         settings.put("ai_shared", "true")
         owner.put(f"/api/users/{omid_id}/limits", json={"ai_daily_limit": None, "storage_limit_mb": None})
+
+
+class FakeBucket:
+    """Stands in for httpx.Client talking to an S3 bucket: keeps objects by path and remembers each request."""
+
+    def __init__(self):
+        self.objects = {}
+        self.sent = []
+
+    def __call__(self, timeout=None):
+        return self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def request(self, method, url, content=b"", headers=None):
+        from urllib.parse import urlparse
+
+        path = urlparse(url).path
+        body = content.read() if hasattr(content, "read") else content
+        self.sent.append({"method": method, "path": path, "headers": headers or {}})
+        assert (headers or {}).get("authorization", "").startswith("AWS4-HMAC-SHA256 Credential=004keyid/")
+        if method == "PUT":
+            self.objects[path] = body
+            return Answer(200, {})
+        if method == "GET":
+            if path not in self.objects:
+                return Answer(404, {})
+            answer = Answer(200, {})
+            answer.content = self.objects[path]
+            return answer
+        if method == "DELETE":
+            self.objects.pop(path, None)
+            return Answer(204, {})
+        return Answer(400, {})
+
+
+def _wait(check, seconds=10):
+    deadline = time.time() + seconds
+    while time.time() < deadline:
+        if check():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def test_cloud_storage_for_photos_and_videos(clients, monkeypatch):
+    """The admin connects a bucket (Backblaze here); new photos go up in the background and are served by a
+    signed link; nothing goes past the limit; deleting a recipe deletes its cloud copy; everything can come back."""
+    from app import cloud, db, settings, videos
+
+    owner, guest = clients
+    bucket = FakeBucket()
+    monkeypatch.setattr(cloud.httpx, "Client", bucket)
+    connection = {"provider": "b2", "endpoint": "s3.us-west-004.backblazeb2.com", "bucket": "dishstash-photos",
+                  "key_id": "004keyid", "secret": "K004-secret-abcd"}
+    try:
+        assert guest.get("/api/storage").status_code == 403
+        assert guest.post("/api/storage/test", json=connection).status_code == 403
+        state = owner.get("/api/storage").json()
+        assert state["connected"] is False and state["on"] is False and state["limit_gb"] == 10
+
+        # Connecting writes, reads back and deletes a test file before anything is saved.
+        state = owner.post("/api/storage/test", json=connection).json()
+        assert state["connected"] is True and state["secret_hint"] == "…abcd" and state["region"] == "us-west-004"
+        assert [s["method"] for s in bucket.sent] == ["PUT", "GET", "DELETE"]
+        assert bucket.objects == {}
+        assert "K004-secret-abcd" not in json.dumps(state)
+        assert owner.put("/api/storage", json={"on": True}).json()["on"] is True
+
+        # A new photo goes up and the server's copy goes.
+        recipe = owner.post("/api/recipes", json={"title": "Cloud cake", "ingredients": ["1 egg"]}).json()
+        image = owner.post(f"/api/recipes/{recipe['id']}/image", files={"file": ("cake.jpg", small_jpeg(), "image/jpeg")}).json()["image"]
+        name = image.rsplit("/", 1)[1]
+        assert _wait(lambda: cloud.size_of("images", name) is not None and not (db.IMAGE_DIR / name).exists())
+        assert f"/dishstash-photos/images/{name}" in bucket.objects
+        served = owner.get(image, follow_redirects=False)
+        assert served.status_code == 302
+        link = served.headers["location"]
+        assert link.startswith(f"https://s3.us-west-004.backblazeb2.com/dishstash-photos/images/{name}?X-Amz-Algorithm=AWS4-HMAC-SHA256")
+        assert "X-Amz-Expires=21600" in link and "K004-secret" not in link
+        assert owner.get("/api/storage").json()["cloud_files"] == 1
+
+        # Nothing goes past the limit: the next photo stays on the server, and the admin is told.
+        owner.put("/api/storage", json={"limit_gb": 0.0000004})  # about 430 bytes: room for the first photo only
+        other = owner.post("/api/recipes", json={"title": "Big cake", "ingredients": ["2 eggs"]}).json()
+        second = owner.post(f"/api/recipes/{other['id']}/image", files={"file": ("big.jpg", small_jpeg((10, 200, 30)), "image/jpeg")}).json()["image"]
+        second_name = second.rsplit("/", 1)[1]
+        assert _wait(lambda: settings.get("cloud_full") == "true")
+        assert (db.IMAGE_DIR / second_name).exists() and cloud.size_of("images", second_name) is None
+        assert owner.get(second).status_code == 200
+        assert "full" in owner.get("/api/auth/status").json()["storage_note"]
+        assert guest.get("/api/auth/status").json()["storage_note"] == ""
+        owner.put("/api/storage", json={"limit_gb": 10})
+
+        # Deleting a recipe deletes its photo from the cloud.
+        owner.delete(f"/api/recipes/{recipe['id']}")
+        assert f"/dishstash-photos/images/{name}" not in bucket.objects and cloud.size_of("images", name) is None
+
+        # Removing a recipe's video keeps the recipe and deletes the video from the cloud.
+        clip = videos.path("cloud-clip.mp4")
+        clip.write_bytes(b"\0" * 500)  # bigger than a 430-byte limit
+        owner.put("/api/storage", json={"limit_gb": 0.0000004})
+        db.execute("UPDATE recipes SET video = ? WHERE id = ?", ("cloud-clip.mp4", other["id"]))
+        assert cloud.offload("videos", "cloud-clip.mp4") is False  # full: it stays on the server
+        owner.put("/api/storage", json={"limit_gb": 10})
+        assert cloud.offload("videos", "cloud-clip.mp4") is True and not clip.exists()
+        assert owner.delete(f"/api/recipes/{other['id']}/video").status_code == 200
+        assert cloud.size_of("videos", "cloud-clip.mp4") is None and "/dishstash-photos/videos/cloud-clip.mp4" not in bucket.objects
+        assert owner.get(f"/api/recipes/{other['id']}").json()["title"] == "Big cake"
+
+        # Move everything up, then bring it all back; only then can the connection be removed.
+        owner.post("/api/storage/move", json={"to": "cloud"})
+        assert _wait(lambda: cloud.progress()["state"] == "done")
+        assert cloud.size_of("images", second_name) is not None and not (db.IMAGE_DIR / second_name).exists()
+        assert owner.delete("/api/storage").status_code == 400
+        owner.post("/api/storage/move", json={"to": "server"})
+        assert _wait(lambda: cloud.progress()["state"] == "done" and cloud.file_count() == 0)
+        assert (db.IMAGE_DIR / second_name).exists() and bucket.objects == {}
+        assert owner.get(second).status_code == 200
+        state = owner.delete("/api/storage").json()
+        assert state["connected"] is False and state["on"] is False
+        owner.delete(f"/api/recipes/{other['id']}")
+    finally:
+        for key in ("cloud_endpoint", "cloud_bucket", "cloud_key_id", "cloud_secret", "cloud_region", "cloud_on", "cloud_limit_gb", "cloud_full"):
+            settings.put(key, "")

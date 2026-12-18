@@ -1,0 +1,373 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../state/app_state.dart';
+import '../theme.dart';
+import '../util/limits.dart';
+import '../widgets/common.dart';
+
+/// Admin: where recipe photos and videos are kept. On this server (as always), or in cloud storage —
+/// Backblaze B2, Cloudflare R2 or another S3 service — up to a limit, so the cloud never charges more than
+/// the admin chose. The recipes themselves always stay on the server.
+class StorageScreen extends StatefulWidget {
+  const StorageScreen({super.key});
+
+  @override
+  State<StorageScreen> createState() => _StorageScreenState();
+}
+
+const _addresses = {
+  'b2': 's3.us-west-004.backblazeb2.com',
+  'r2': 'https://<account id>.r2.cloudflarestorage.com',
+  's3': 'https://s3.example.com',
+};
+
+const _howTo = {
+  'b2': 'In Backblaze: create a private bucket, then under Application Keys add a key for that bucket with Read and '
+      'Write. The address is the Endpoint shown with the bucket.',
+  'r2': 'In Cloudflare: create an R2 bucket, then create an R2 API token with Object Read & Write for it. The address '
+      'is the S3 address Cloudflare shows, ending in r2.cloudflarestorage.com.',
+  's3': 'Any storage that works like Amazon S3: its address, a bucket, and a key that may read and write it.',
+};
+
+class _StorageScreenState extends State<StorageScreen> {
+  Map<String, dynamic>? _state;
+  bool _editing = false;
+  bool _busy = false;
+  String _provider = 'b2';
+  String? _problem;
+  Timer? _poll;
+  final _endpoint = TextEditingController();
+  final _bucket = TextEditingController();
+  final _keyId = TextEditingController();
+  final _secret = TextEditingController();
+  final _region = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    for (final c in [_endpoint, _bucket, _keyId, _secret, _region]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      final data = await AppScope.read(context).api.get('/api/storage') as Map;
+      if (mounted) _show(data);
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  void _show(Map data) {
+    final state = Map<String, dynamic>.from(data);
+    setState(() {
+      _state = state;
+      _provider = (state['provider'] ?? 'b2').toString();
+      _endpoint.text = (state['endpoint'] ?? '').toString();
+      _bucket.text = (state['bucket'] ?? '').toString();
+      _keyId.text = (state['key_id'] ?? '').toString();
+      _region.text = (state['region'] ?? '').toString();
+      _secret.clear();
+      _editing = state['connected'] != true;
+    });
+    final moving = state['moving'] is Map && (state['moving'] as Map)['state'] == 'working';
+    _poll?.cancel();
+    if (moving) _poll = Timer(const Duration(seconds: 2), _load);
+    // the warning in Settings follows what this page shows
+    unawaited(AppScope.read(context).refreshStatus().catchError((Object _) {}));
+  }
+
+  Future<void> _call(Future<dynamic> Function() request) async {
+    setState(() => _busy = true);
+    try {
+      final data = await request() as Map;
+      if (mounted) _show(data);
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _connect() async {
+    if (_endpoint.text.trim().isEmpty || _bucket.text.trim().isEmpty || _keyId.text.trim().isEmpty) {
+      setState(() => _problem = 'Fill in the address, the bucket and the key ID.');
+      return;
+    }
+    if (_secret.text.trim().isEmpty && (_state?['secret_hint'] ?? '') == '') {
+      setState(() => _problem = 'Paste the secret key.');
+      return;
+    }
+    setState(() => _problem = null);
+    final api = AppScope.read(context).api;
+    setState(() => _busy = true);
+    try {
+      final data = await api.post('/api/storage/test', {
+        'provider': _provider,
+        'endpoint': _endpoint.text.trim(),
+        'bucket': _bucket.text.trim(),
+        'key_id': _keyId.text.trim(),
+        'secret': _secret.text.trim(),
+        'region': _region.text.trim(),
+      }) as Map;
+      if (!mounted) return;
+      _show(data);
+      showMessage(context, 'Connected. A test file went up, was read back and deleted.');
+    } catch (e) {
+      if (mounted) setState(() => _problem = e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _setOn(bool on) => _call(() => AppScope.read(context).api.put('/api/storage', {'on': on}));
+
+  Future<void> _setLimit() async {
+    final current = (_state?['limit_gb'] as num?)?.toDouble() ?? 10;
+    final typed = await askText(
+      context,
+      title: 'Cloud storage limit',
+      action: 'Save',
+      initial: _plain(current),
+      hint: 'GB, for example 10',
+      keyboard: const TextInputType.numberWithOptions(decimal: true),
+    );
+    if (typed == null || !mounted) return;
+    final gb = double.tryParse(typed.trim().replaceAll(',', '.'));
+    if (gb == null || gb <= 0) {
+      showMessage(context, 'Type the limit in GB, for example 10.');
+      return;
+    }
+    await _call(() => AppScope.read(context).api.put('/api/storage', {'limit_gb': gb}));
+  }
+
+  Future<void> _move(String to) async {
+    final sure = await confirm(
+      context,
+      title: to == 'cloud' ? 'Move to the cloud?' : 'Bring everything back?',
+      message: to == 'cloud'
+          ? 'Every video and photo on this server goes up to the cloud, up to your limit, and is then removed from the server.'
+          : 'Every video and photo in the cloud comes back to this server and is then deleted from the cloud.',
+      action: to == 'cloud' ? 'Move' : 'Bring back',
+    );
+    if (!sure || !mounted) return;
+    await _call(() => AppScope.read(context).api.post('/api/storage/move', {'to': to}));
+  }
+
+  Future<void> _disconnect() async {
+    final sure = await confirm(
+      context,
+      title: 'Disconnect cloud storage?',
+      message: 'New videos and photos stay on this server. The keys are forgotten.',
+      action: 'Disconnect',
+      danger: true,
+    );
+    if (!sure || !mounted) return;
+    await _call(() => AppScope.read(context).api.delete('/api/storage'));
+  }
+
+  static String _plain(double gb) => gb == gb.roundToDouble() ? gb.toStringAsFixed(0) : gb.toString();
+
+  Widget _usage(ThemeData theme, Map<String, dynamic> state) {
+    final cloudBytes = (state['cloud_bytes'] as num?)?.toInt() ?? 0;
+    final limitGb = (state['limit_gb'] as num?)?.toDouble() ?? 10;
+    final limitBytes = limitGb * 1024 * 1024 * 1024;
+    final double part = limitBytes > 0 ? (cloudBytes / limitBytes).clamp(0.0, 1.0).toDouble() : 0.0;
+    final note = (state['note'] ?? '').toString();
+    final connected = state['connected'] == true;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('On this server: ${formatBytes((state['server_bytes'] as num?)?.toInt() ?? 0)}', style: theme.textTheme.titleMedium),
+            if (connected) ...[
+              const SizedBox(height: 12),
+              Text(
+                'In the cloud: ${formatBytes(cloudBytes)} of ${_plain(limitGb)} GB  ·  ${state['cloud_files'] ?? 0} files',
+                key: const ValueKey('cloud-usage'),
+                style: theme.textTheme.titleMedium,
+              ),
+              const SizedBox(height: 8),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: LinearProgressIndicator(
+                  value: part,
+                  minHeight: 8,
+                  backgroundColor: theme.colorScheme.surfaceContainerLow,
+                  color: part >= 0.8 ? theme.colorScheme.error : Palette.saffron,
+                ),
+              ),
+            ],
+            if (note.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Text(note, style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.error)),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _connectionForm(ThemeData theme, Map<String, dynamic> state) {
+    final hint = (state['secret_hint'] ?? '').toString();
+    return [
+      Text('Connect cloud storage', style: theme.textTheme.titleLarge),
+      const SizedBox(height: 10),
+      SegmentedButton<String>(
+        key: const ValueKey('cloud-provider'),
+        showSelectedIcon: false,
+        segments: const [
+          ButtonSegment(value: 'b2', label: Text('Backblaze')),
+          ButtonSegment(value: 'r2', label: Text('Cloudflare R2')),
+          ButtonSegment(value: 's3', label: Text('Other')),
+        ],
+        selected: {_provider},
+        onSelectionChanged: (value) => setState(() => _provider = value.first),
+      ),
+      const SizedBox(height: 10),
+      Text(_howTo[_provider] ?? '', style: theme.textTheme.bodySmall),
+      const SizedBox(height: 14),
+      TextField(
+        key: const ValueKey('cloud-endpoint'),
+        controller: _endpoint,
+        autocorrect: false,
+        keyboardType: TextInputType.url,
+        decoration: fieldDecoration(context, label: 'Address', hint: _addresses[_provider]),
+      ),
+      const SizedBox(height: 12),
+      TextField(
+        key: const ValueKey('cloud-bucket'),
+        controller: _bucket,
+        autocorrect: false,
+        decoration: fieldDecoration(context, label: 'Bucket'),
+      ),
+      const SizedBox(height: 12),
+      TextField(
+        key: const ValueKey('cloud-key-id'),
+        controller: _keyId,
+        autocorrect: false,
+        decoration: fieldDecoration(context, label: 'Key ID'),
+      ),
+      const SizedBox(height: 12),
+      TextField(
+        key: const ValueKey('cloud-secret'),
+        controller: _secret,
+        autocorrect: false,
+        obscureText: true,
+        decoration: fieldDecoration(context, label: 'Secret key', hint: hint.isEmpty ? null : 'Saved $hint. Leave empty to keep it.'),
+      ),
+      if (_provider == 's3') ...[
+        const SizedBox(height: 12),
+        TextField(
+          controller: _region,
+          autocorrect: false,
+          decoration: fieldDecoration(context, label: 'Region', hint: 'us-east-1'),
+        ),
+      ],
+      if (_problem != null) ...[
+        const SizedBox(height: 10),
+        Text(_problem!, key: const ValueKey('cloud-problem'), style: TextStyle(color: theme.colorScheme.error)),
+      ],
+      const SizedBox(height: 16),
+      FilledButton(
+        key: const ValueKey('cloud-connect'),
+        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+        onPressed: _busy ? null : _connect,
+        child: Text(_busy ? 'Testing…' : 'Test and connect'),
+      ),
+      if (state['connected'] == true)
+        TextButton(onPressed: () => setState(() => _editing = false), child: const Text('Cancel')),
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final state = _state;
+    final moving = state?['moving'] is Map ? Map<String, dynamic>.from(state!['moving'] as Map) : const <String, dynamic>{};
+    final working = moving['state'] == 'working';
+    return Scaffold(
+      appBar: AppBar(title: Text('Storage', style: theme.textTheme.titleLarge)),
+      body: state == null
+          ? const Center(child: CircularProgressIndicator())
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
+              children: [
+                Text(
+                  'Recipe videos and photos are kept on this server. You can keep them in cloud storage instead; '
+                  'the recipes themselves always stay here. Nothing goes up past your limit, so the cloud never '
+                  'charges more than you chose: when it is full, new ones stay on the server.',
+                  style: theme.textTheme.bodyMedium,
+                ),
+                const SizedBox(height: 16),
+                _usage(theme, state),
+                const SizedBox(height: 20),
+                if (_editing)
+                  ..._connectionForm(theme, state)
+                else ...[
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.cloud_done_outlined),
+                    title: Text('${(state['providers'] as Map?)?[state['provider']] ?? 'Cloud storage'}  ·  ${state['bucket']}'),
+                    subtitle: Text('${state['endpoint']}  ·  key ${state['key_id']}'),
+                    trailing: TextButton(onPressed: () => setState(() => _editing = true), child: const Text('Change')),
+                  ),
+                  SwitchListTile(
+                    key: const ValueKey('cloud-on'),
+                    contentPadding: EdgeInsets.zero,
+                    value: state['on'] == true,
+                    activeThumbColor: Palette.saffron,
+                    onChanged: _busy ? null : _setOn,
+                    title: const Text('Keep new videos and photos in the cloud'),
+                    subtitle: const Text('They are saved here first, then moved up in the background.'),
+                  ),
+                  ListTile(
+                    key: const ValueKey('cloud-limit'),
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.speed_outlined),
+                    title: Text('Limit: ${_plain((state['limit_gb'] as num?)?.toDouble() ?? 10)} GB'),
+                    subtitle: const Text('Backblaze and Cloudflare each give 10 GB free. You get a warning at 80%.'),
+                    onTap: _busy ? null : _setLimit,
+                  ),
+                  const SizedBox(height: 8),
+                  if (working)
+                    Text('Moving files: ${moving['done']} of ${moving['total']}…', style: theme.textTheme.bodyMedium)
+                  else if ((moving['message'] ?? '').toString().isNotEmpty)
+                    Text(moving['message'].toString(), style: theme.textTheme.bodySmall),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    key: const ValueKey('move-to-cloud'),
+                    onPressed: _busy || working ? null : () => _move('cloud'),
+                    icon: const Icon(Icons.cloud_upload_outlined),
+                    label: const Text('Move what is on the server to the cloud'),
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    key: const ValueKey('move-to-server'),
+                    onPressed: _busy || working || (state['cloud_files'] ?? 0) == 0 ? null : () => _move('server'),
+                    icon: const Icon(Icons.cloud_download_outlined),
+                    label: const Text('Bring everything back to the server'),
+                  ),
+                  const SizedBox(height: 8),
+                  TextButton(
+                    onPressed: _busy || working || (state['cloud_files'] ?? 0) != 0 ? null : _disconnect,
+                    child: const Text('Disconnect'),
+                  ),
+                ],
+              ],
+            ),
+    );
+  }
+}
