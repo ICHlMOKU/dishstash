@@ -3,6 +3,12 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.6.5] - 2026-12-18
+
+### Fixed
+- A copied or shared log starts with the newest line, like the screen. Apps that cut long messages short were
+  keeping the oldest hours and dropping the newest.
+
 ## [1.6.4] - 2026-12-18
 
 ### Added

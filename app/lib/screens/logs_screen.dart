@@ -76,9 +76,11 @@ class _LogsScreenState extends State<LogsScreen> {
     return lines.where((line) => !_problemsOnly || line.isProblem).toList().reversed.toList();
   }
 
+  /// The log as text, newest line first like on screen: an app that cuts a long message short (seen 18 Dec: a
+  /// shared log arrived cut off at 5:18 am, its newest lines lost) then drops the oldest lines, not the newest.
   String _asText() {
     final title = _serverTab ? 'Dishstash server log' : 'Dishstash $appVersion phone log';
-    return '$title\n${_shown.reversed.map((line) => line.asText()).join('\n')}';
+    return '$title, newest first\n${_shown.map((line) => line.asText()).join('\n')}';
   }
 
   Future<void> _copy() async {
