@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../state/app_state.dart';
+import '../theme.dart';
 import '../widgets/common.dart';
 
 /// The first sign-in with a password the admin made (or reset): choose your own before anything else.
