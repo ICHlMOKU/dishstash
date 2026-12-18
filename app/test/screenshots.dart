@@ -236,6 +236,26 @@ final _people = <Map<String, dynamic>>[
 ];
 final _limitsSaved = <String, Map<String, dynamic>>{};
 
+/// Smart import as someone who isn't the admin sees it, when a test sets it: their own AIs, none set up yet.
+Map<String, dynamic>? _memberSettings;
+
+Map<String, dynamic> _memberView() => {
+      'ai_shared': true,
+      'ai_source': 'server',
+      'server_ai_ready': true,
+      'ai_providers': [
+        for (final kind in ['ollama', 'gemini', 'claude', 'openai'])
+          {
+            'kind': kind,
+            'name': {'ollama': 'Ollama', 'gemini': 'Google Gemini', 'claude': 'Claude', 'openai': 'ChatGPT'}[kind],
+            'enabled': false, 'ready': false, 'url': '', 'model': '', 'models': <String>[], 'has_key': false, 'key_hint': '',
+            'note': kind == 'ollama'
+                ? "Runs on your own computer. The server has to reach it over the internet, so a home address like 192.168… won't work."
+                : 'Paid per use.',
+          },
+      ],
+    };
+
 http.Client _fakeServer() {
   return MockClient((request) async {
     final path = request.url.path;
@@ -252,6 +272,12 @@ http.Client _fakeServer() {
       final providers = List<Map>.from(_settings['ai_providers'] as List)
         ..sort((a, b) => order.indexOf('${a['kind']}').compareTo(order.indexOf('${b['kind']}')));
       body = {..._settings, 'ai_providers': providers};
+    } else if (request.method == 'PUT' && path == '/api/settings/ai-shared') {
+      _settings['ai_shared'] = (jsonDecode(request.body) as Map)['shared'];
+      body = _settings;
+    } else if (request.method == 'PUT' && path == '/api/settings/ai-source') {
+      _memberSettings!['ai_source'] = (jsonDecode(request.body) as Map)['source'];
+      body = _memberSettings;
     } else if (path == '/api/users') {
       body = _people;
     } else if (request.method == 'PUT' && path.startsWith('/api/users/') && path.endsWith('/limits')) {
@@ -286,7 +312,7 @@ http.Client _fakeServer() {
     } else if (path == '/api/plan') {
       body = {'slots': ['Breakfast', 'Lunch', 'Dinner', 'Snack'], 'start': '', 'days': 7, 'entries': _plan()};
     } else if (path == '/api/settings') {
-      body = _settings;
+      body = _memberSettings ?? _settings;
     } else if (path == '/api/logs') {
       final since = int.tryParse(request.url.queryParameters['since'] ?? '0') ?? 0;
       body = {'lines': since == 0 ? _serverLog : <Object>[], 'last': 4};
@@ -602,6 +628,39 @@ void main() {
     expect(tester.getTopLeft(card('ollama')).dy, lessThan(tester.getTopLeft(card('gemini')).dy));
     expect(find.text('On · asked first'), findsOneWidget);
     await _shoot(tester, '11b_smart_import_reordered');
+    await _finish(tester, state);
+  });
+
+  testWidgets("smart import: the admin's switch to share the AI", (tester) async {
+    await _prepare(tester);
+    final state = _state();
+    await tester.pumpWidget(_app(state, const SmartImportScreen()));
+    await _settle(tester);
+    expect(find.text('Share my AI with everyone'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('ai-shared')));
+    await _settle(tester);
+    expect(_settings['ai_shared'], false);
+    expect(find.textContaining('Off: people use their own keys.'), findsOneWidget);
+    _settings.remove('ai_shared');
+    await _finish(tester, state);
+  });
+
+  testWidgets("smart import for someone else: the server's AI, or their own keys", (tester) async {
+    await _prepare(tester);
+    _memberSettings = _memberView();
+    final state = _state()..user = User(id: 2, username: 'alex', displayName: 'Alex', isAdmin: false);
+    await tester.pumpWidget(_app(state, const SmartImportScreen()));
+    await _shoot(tester, '11c_smart_import_member');
+    expect(find.textContaining('read by the AI the admin set up'), findsOneWidget);
+    expect(find.byKey(const ValueKey('ai-gemini')), findsNothing);
+    expect(find.text('Listen to videos'), findsNothing, reason: 'listening and sign-ins are the admin\'s');
+    await tester.tap(find.text('My own keys'));
+    await _settle(tester);
+    expect(_memberSettings!['ai_source'], 'own');
+    expect(find.byKey(const ValueKey('ai-ollama')), findsOneWidget);
+    expect(find.textContaining('you pay your AI yourself'), findsOneWidget);
+    await _shoot(tester, '11d_smart_import_own_keys');
+    _memberSettings = null;
     await _finish(tester, state);
   });
 

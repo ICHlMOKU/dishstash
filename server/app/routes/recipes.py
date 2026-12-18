@@ -9,7 +9,7 @@ from fastapi import APIRouter, Body, Depends, File, HTTPException, Request, Uplo
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
-from .. import ai, auth, db, images, nutrition, quota, store
+from .. import ai, ai_providers, auth, db, images, nutrition, quota, store
 
 router = APIRouter(prefix="/api")
 
@@ -131,6 +131,11 @@ def unshare(recipe_id: int, user=Depends(auth.current_user)):
     return {"ok": True}
 
 
+def _cheaper_for(user_id: int, title: str, ingredients: list) -> list:
+    with ai_providers.acting_for(user_id):
+        return ai.cheaper_swaps(title, ingredients)
+
+
 @router.post("/recipes/{recipe_id}/cheaper")
 async def cheaper(recipe_id: int, user=Depends(auth.current_user)):
     row = store.get_visible_recipe(recipe_id, user["id"])
@@ -141,7 +146,7 @@ async def cheaper(recipe_id: int, user=Depends(auth.current_user)):
     if refusal:
         raise HTTPException(429, refusal)
     try:
-        swaps = await run_in_threadpool(ai.cheaper_swaps, row["title"], ingredients)
+        swaps = await run_in_threadpool(_cheaper_for, user["id"], row["title"], ingredients)
         quota.count_ai(user["id"])
     except ai.AIUnavailable as exc:
         raise HTTPException(503, str(exc)) from exc
@@ -184,8 +189,9 @@ def apply_cheaper(recipe_id: int, body: ApplySwaps, user=Depends(auth.current_us
 def start_nutrition(recipe_id: int, user=Depends(auth.current_user)):
     """Start working out calories, protein, carbs and fat per serving; the app then asks for the status."""
     row = store.get_visible_recipe(recipe_id, user["id"])
-    if not ai.configured():
-        raise HTTPException(503, "Nutrition needs an AI. Turn one on in Settings → Smart import.")
+    with ai_providers.acting_for(user["id"]):
+        if not ai.configured():
+            raise HTTPException(503, ai_providers.missing_message())
     refusal = quota.ai_refusal(user["id"])
     if refusal:
         raise HTTPException(429, refusal)
@@ -198,7 +204,7 @@ def start_nutrition(recipe_id: int, user=Depends(auth.current_user)):
         raise HTTPException(400, "This recipe has no ingredients to work out nutrition from.")
     # one estimate is one AI use; asking again while it is still working isn't another
     already = nutrition.status(recipe_id).get("status") == "working"
-    started = nutrition.start(recipe_id, recipe)
+    started = nutrition.start(recipe_id, recipe, user["id"])
     if not already:
         quota.count_ai(user["id"])
     return started

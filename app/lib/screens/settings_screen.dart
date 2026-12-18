@@ -131,14 +131,18 @@ class SettingsScreen extends StatelessWidget {
             subtitle: Text(state.server ?? ''),
           ),
           ListTile(leading: const Icon(Icons.swap_horiz), title: const Text('Use a different server'), onTap: () => _changeServer(context)),
+          const _Heading('Smart import'),
+          ListTile(
+            key: const ValueKey('smart-import'),
+            leading: const Icon(Icons.auto_awesome_outlined),
+            title: const Text('Smart import'),
+            subtitle: Text(user?.isAdmin == true
+                ? (state.aiEnabled ? 'On. Choose which AIs read your recipes, and who may use them.' : 'Off. Turn on an AI to read messy captions and spoken videos.')
+                : (state.aiEnabled ? "On. Use the server's AI or your own keys." : "Off. Use the server's AI or add your own keys.")),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SmartImportScreen())),
+          ),
           if (user?.isAdmin == true) ...[
             const _Heading('Admin'),
-            ListTile(
-              leading: const Icon(Icons.auto_awesome_outlined),
-              title: const Text('Smart import'),
-              subtitle: Text(state.aiEnabled ? 'On. Choose which AIs read your recipes.' : 'Off. Turn on an AI to read messy captions and spoken videos.'),
-              onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SmartImportScreen())),
-            ),
             ListTile(
               leading: const Icon(Icons.group_outlined),
               title: const Text('People on this server'),

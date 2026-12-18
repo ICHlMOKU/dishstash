@@ -604,7 +604,12 @@ def test_ai_test_saves_the_key_switches_it_on_and_never_shows_it(clients, clean_
     settings.put("ollama_url", "http://ollama.local:11434")
     settings.put("ollama_model", "gemma3:4b")
 
-    assert guest.post("/api/settings/ai/claude/test", json={"key": "sk-ant-secret-9999"}).status_code == 403
+    # Someone else's test saves their own key, never the server's.
+    theirs = guest.post("/api/settings/ai/claude/test", json={"key": "sk-ant-guest-1111"}).json()
+    assert next(p for p in theirs["ai_providers"] if p["kind"] == "claude")["key_hint"] == "…1111"
+    assert "instagram_login" not in theirs  # the server's own settings stay the admin's
+    assert ai_providers.load("claude").key == ""
+    assert guest.delete("/api/settings/ai/claude").status_code == 200
     saved = owner.post("/api/settings/ai/claude/test", json={"key": "sk-ant-secret-9999"}).json()
     claude = saved["ai_providers"][0]
     assert claude["kind"] == "claude"  # a newly added AI goes first
@@ -806,3 +811,83 @@ def test_limits_per_person_for_ai_and_storage(clients, monkeypatch):
     finally:
         settings.put("ollama_url", "")
         settings.put("ollama_model", "")
+
+
+def test_own_ai_keys_and_the_admins_sharing_switch(clients, clean_ai, monkeypatch):
+    """A person can use the server's AI or their own keys. The admin can stop sharing the server's AI; then
+    people on it get recipes read without AI, while people on their own keys carry on, without the admin's limit."""
+    from app import ai, ai_providers, settings
+    from tests.test_ai_providers import turn_on
+
+    owner, _ = clients
+    assert owner.post("/api/users", json={"username": "omid", "password": "secret789", "display_name": "Omid"}).status_code == 200
+    omid = TestClient(owner.app)
+    assert omid.post("/api/auth/login", json={"username": "omid", "password": "secret789"}).status_code == 200
+    omid_id = next(p["id"] for p in owner.get("/api/users").json() if p["username"] == "omid")
+    turn_on("gemini", "gemini-2.5-flash", key="AIza-server-key-0000")  # the admin's AI
+
+    seen = []
+
+    def fake_structure(text, hint=""):
+        seen.append([(p.kind, p.owner, p.key[-4:]) for p in ai_providers.active()])
+        if not seen[-1]:
+            raise ai.AIUnavailable(ai_providers.missing_message())
+        return {"title": "AI soup", "ingredients": ["1 onion"], "steps": ["Cook it."], "notes": ""}
+
+    monkeypatch.setattr(ai, "structure_recipe", fake_structure)
+    text = "Soup\n\nIngredients\n1 onion\n2 cups water\n\nMethod\nCook the onion in the water for ten minutes."
+
+    # By default Omid uses the server's AI.
+    mine = omid.get("/api/settings").json()
+    assert mine["ai_source"] == "server" and mine["ai_shared"] is True and mine["server_ai_ready"] is True
+    assert "instagram_login" not in mine
+    assert omid.get("/api/auth/status").json()["ai_enabled"] is True
+    assert wait_for(omid, omid.post("/api/imports", json={"text": text}).json()["id"])["message"] == ""
+    assert seen[-1] == [("gemini", None, "0000")]
+
+    # Only the admin turns sharing off, and the admin has no "own keys" to pick.
+    assert omid.put("/api/settings/ai-shared", json={"shared": False}).status_code == 403
+    assert owner.put("/api/settings/ai-source", json={"source": "own"}).status_code == 400
+    assert owner.put("/api/settings/ai-shared", json={"shared": False}).json()["ai_shared"] is False
+    try:
+        assert omid.get("/api/auth/status").json()["ai_enabled"] is False
+        job = wait_for(omid, omid.post("/api/imports", json={"text": text.replace("Soup", "Onion soup")}).json()["id"])
+        assert job["status"] == "done"
+        assert job["message"] == "Read without AI: the admin turned off the shared AI."
+        r = omid.post(f"/api/recipes/{job['recipe']['id']}/nutrition")
+        assert r.status_code == 503 and "turned off the shared AI" in r.json()["detail"]
+        # The admin still has the AI.
+        assert owner.get("/api/auth/status").json()["ai_enabled"] is True
+        assert wait_for(owner, owner.post("/api/imports", json={"text": text.replace("Soup", "Admin soup")}).json()["id"])["message"] == ""
+        assert seen[-1] == [("gemini", None, "0000")]
+
+        # Omid adds his own key. It never becomes the server's, and the admin's limit doesn't apply to it.
+        web = FakeWeb({
+            "generativelanguage.googleapis.com/v1beta/models?": Answer(200, {"models": [
+                {"name": "models/gemini-2.5-flash", "supportedGenerationMethods": ["generateContent"]}]}),
+            "generativelanguage.googleapis.com/v1beta/models/": Answer(200, {"candidates": [
+                {"finishReason": "STOP", "content": {"parts": [{"text": '{"ok": true}'}]}}]}),
+        })
+        monkeypatch.setattr(ai_providers.httpx, "Client", web)
+        own = omid.put("/api/settings/ai-source", json={"source": "own"}).json()
+        assert own["ai_source"] == "own"
+        assert omid.get("/api/auth/status").json()["ai_enabled"] is False  # nothing of his own yet
+        added = omid.post("/api/settings/ai/gemini/test", json={"key": "AIza-omid-key-7777"}).json()
+        assert next(p for p in added["ai_providers"] if p["kind"] == "gemini")["key_hint"] == "…7777"
+        assert ai_providers.load("gemini").key == "AIza-server-key-0000"
+        assert "7777" not in json.dumps(owner.get("/api/settings").json())
+        owner.put(f"/api/users/{omid_id}/limits", json={"ai_daily_limit": 0, "storage_limit_mb": None})
+        job = wait_for(omid, omid.post("/api/imports", json={"text": text.replace("Soup", "Leek soup")}).json()["id"])
+        assert job["message"] == "" and seen[-1] == [("gemini", omid_id, "7777")]
+        assert omid.get("/api/auth/status").json()["ai_enabled"] is True
+        row = next(p for p in owner.get("/api/users").json() if p["id"] == omid_id)
+        assert row["ai_source"] == "own" and row["ai_used_today"] == 2  # one on the server's AI, one on his own
+
+        # His own Ollama has to be on the internet: the server never calls its own network for someone else.
+        for address in ("http://192.168.86.150:11434", "localhost:11434", "http://10.0.0.5:11434"):
+            r = omid.post("/api/settings/ai/ollama/test", json={"url": address})
+            assert r.status_code == 400 and "private or home-network" in r.json()["detail"], (address, r.json())
+        assert not any("192.168" in s["url"] or "localhost" in s["url"] or "10.0.0.5" in s["url"] for s in web.sent)
+    finally:
+        settings.put("ai_shared", "true")
+        owner.put(f"/api/users/{omid_id}/limits", json={"ai_daily_limit": None, "storage_limit_mb": None})

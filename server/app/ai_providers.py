@@ -3,20 +3,29 @@
 Each one has its own switch in the app. When several are on they are asked in the order set in the app, and when
 one fails (offline, a refused key, out of free quota) the next one is asked, so an import never stops at one AI.
 API keys stay on the server: the app only ever sees their last four characters.
+
+Whose AIs: the admin's (the server's own) by default. A person can instead use their own keys, kept apart from
+the admin's, and the admin can stop sharing the server's AIs. What is in force for the work at hand is set with
+editing() (Settings → Smart import) or acting_for() (an import, nutrition, Make it cheaper).
 """
 
 from __future__ import annotations
 
+import contextvars
 import copy
+import ipaddress
 import json
 import logging
 import re
+import socket
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass, field
+from urllib.parse import urlparse
 
 import httpx
 
-from . import settings
+from . import db, settings
 
 log = logging.getLogger("dishstash.ai")
 
@@ -49,6 +58,7 @@ class Provider:
     key: str = ""
     model: str = ""
     models: list[str] = field(default_factory=list)
+    owner: int | None = None  # whose keys: None for the server's, a person's id for their own
 
     @property
     def name(self) -> str:
@@ -62,6 +72,131 @@ class Provider:
         return bool(self.key and self.model)
 
 
+# --- whose AIs ------------------------------------------------------------------------------------------------
+
+# None: the server's AIs, set up by the admin. A person's id: that person's own keys.
+_scope: contextvars.ContextVar[int | None] = contextvars.ContextVar("ai_scope", default=None)
+# True while working for someone on the server's AIs after the admin stopped sharing them.
+_blocked: contextvars.ContextVar[bool] = contextvars.ContextVar("ai_blocked", default=False)
+
+
+def _get(key: str) -> str:
+    owner = _scope.get()
+    if owner is None:
+        return settings.get(key)
+    row = db.one("SELECT value FROM user_settings WHERE user_id = ? AND key = ?", (owner, key))
+    return row["value"] if row is not None else ""
+
+
+def _put(key: str, value: str) -> None:
+    owner = _scope.get()
+    if owner is None:
+        settings.put(key, value)
+        return
+    db.execute(
+        "INSERT INTO user_settings (user_id, key, value) VALUES (?, ?, ?) "
+        "ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value",
+        (owner, key, value),
+    )
+
+
+def shared() -> bool:
+    """Whether people may use the server's AIs (the admin's switch; on unless turned off)."""
+    return settings.get("ai_shared") != "false"
+
+
+def set_shared(on: bool) -> None:
+    settings.put("ai_shared", "true" if on else "false")
+
+
+def source_of(user_id: int) -> str:
+    """'own' when this person uses their own keys, otherwise 'server'. The admin's own are the server's."""
+    row = db.one("SELECT is_admin, ai_source FROM users WHERE id = ?", (user_id,))
+    if row is None or row["is_admin"]:
+        return "server"
+    return "own" if row["ai_source"] == "own" else "server"
+
+
+def set_source(user_id: int, source: str) -> None:
+    db.execute("UPDATE users SET ai_source = ? WHERE id = ?", ("own" if source == "own" else "server", user_id))
+
+
+@contextmanager
+def _use(scope: int | None, blocked: bool):
+    scope_token = _scope.set(scope)
+    blocked_token = _blocked.set(blocked)
+    try:
+        yield
+    finally:
+        _scope.reset(scope_token)
+        _blocked.reset(blocked_token)
+
+
+def editing(user: dict):
+    """Settings → Smart import: the admin sets up the server's AIs, anyone else their own."""
+    return _use(None if user["is_admin"] else user["id"], False)
+
+
+def acting_for(user_id: int | None):
+    """While working for this person: their own AIs, the server's, or none when the admin isn't sharing them."""
+    if user_id is None:
+        return _use(None, False)
+    if source_of(user_id) == "own":
+        return _use(user_id, False)
+    row = db.one("SELECT is_admin FROM users WHERE id = ?", (user_id,))
+    return _use(None, bool(row) and not row["is_admin"] and not shared())
+
+
+def blocked() -> bool:
+    return _blocked.get()
+
+
+def own_keys() -> bool:
+    return _scope.get() is not None
+
+
+def server_ready() -> bool:
+    """The server's own AIs are set up, whoever is asking."""
+    with _use(None, False):
+        return bool(active())
+
+
+def missing_message() -> str:
+    """Why there is no AI for the work at hand, in the words of the one it is done for."""
+    if _blocked.get():
+        return "The admin has turned off the shared AI. Add your own in Settings → Smart import."
+    if _scope.get() is not None:
+        return "Add your own AI in Settings → Smart import, or switch to the server's AI there."
+    return "Smart import isn't set up. Turn on an AI in Settings → Smart import."
+
+
+def _whose() -> str:
+    owner = _scope.get()
+    if owner is None:
+        return ""
+    row = db.one("SELECT display_name FROM users WHERE id = ?", (owner,))
+    return f", {row['display_name'] if row else 'a person'}'s own key"
+
+
+def _check_public(url: str) -> None:
+    """A person's own Ollama has to be on the internet. The server never calls addresses on its own network
+    for someone else, or anyone could use it to look around the admin's home network."""
+    host = urlparse(url).hostname or ""
+    if not host:
+        raise AIUnavailable("Type your Ollama address first.")
+    try:
+        found = {info[4][0] for info in socket.getaddrinfo(host, None)}
+    except OSError as exc:
+        raise AIUnavailable(f"Couldn't find {host}. Check the address.") from exc
+    for address in found:
+        ip = ipaddress.ip_address(address.split("%")[0])
+        if not ip.is_global:
+            raise AIUnavailable(
+                f"{host} is a private or home-network address. Your own Ollama has to be reachable from the "
+                "internet, for example through a Cloudflare tunnel."
+            )
+
+
 # --- what is saved -------------------------------------------------------------------------------------------
 
 def _json_list(raw: str) -> list:
@@ -73,13 +208,13 @@ def _json_list(raw: str) -> list:
 
 
 def order() -> list[str]:
-    saved = [kind for kind in _json_list(settings.get("ai_order")) if kind in KINDS]
+    saved = [kind for kind in _json_list(_get("ai_order")) if kind in KINDS]
     return list(dict.fromkeys(saved + list(KINDS)))
 
 
 def set_order(kinds: list[str]) -> None:
     wanted = [kind for kind in kinds if kind in KINDS]
-    settings.put("ai_order", json.dumps(list(dict.fromkeys(wanted + list(KINDS)))))
+    _put("ai_order", json.dumps(list(dict.fromkeys(wanted + list(KINDS)))))
 
 
 def load(kind: str) -> Provider:
@@ -87,30 +222,32 @@ def load(kind: str) -> Provider:
         # Ollama keeps the settings it always had, so the container's OLLAMA_URL / OLLAMA_MODEL still work.
         return Provider(
             kind,
-            enabled=settings.get("ai_ollama_enabled") != "false",
-            url=settings.get("ollama_url").strip(),
-            model=settings.get("ollama_model").strip(),
-            models=_json_list(settings.get("ai_ollama_models")),
+            enabled=_get("ai_ollama_enabled") != "false",
+            url=_get("ollama_url").strip(),
+            model=_get("ollama_model").strip(),
+            models=_json_list(_get("ai_ollama_models")),
+            owner=_scope.get(),
         )
     return Provider(
         kind,
-        enabled=settings.get(f"ai_{kind}_enabled") == "true",
-        key=settings.get(f"ai_{kind}_key").strip(),
-        model=settings.get(f"ai_{kind}_model").strip(),
-        models=_json_list(settings.get(f"ai_{kind}_models")),
+        enabled=_get(f"ai_{kind}_enabled") == "true",
+        key=_get(f"ai_{kind}_key").strip(),
+        model=_get(f"ai_{kind}_model").strip(),
+        models=_json_list(_get(f"ai_{kind}_models")),
+        owner=_scope.get(),
     )
 
 
 def save(provider: Provider) -> None:
     if provider.kind == "ollama":
-        settings.put("ollama_url", provider.url)
-        settings.put("ollama_model", provider.model)
-        settings.put("ai_ollama_enabled", "true" if provider.enabled else "false")
+        _put("ollama_url", provider.url)
+        _put("ollama_model", provider.model)
+        _put("ai_ollama_enabled", "true" if provider.enabled else "false")
     else:
-        settings.put(f"ai_{provider.kind}_key", provider.key)
-        settings.put(f"ai_{provider.kind}_model", provider.model)
-        settings.put(f"ai_{provider.kind}_enabled", "true" if provider.enabled else "false")
-    settings.put(f"ai_{provider.kind}_models", json.dumps(provider.models))
+        _put(f"ai_{provider.kind}_key", provider.key)
+        _put(f"ai_{provider.kind}_model", provider.model)
+        _put(f"ai_{provider.kind}_enabled", "true" if provider.enabled else "false")
+    _put(f"ai_{provider.kind}_models", json.dumps(provider.models))
 
 
 def all_providers() -> list[Provider]:
@@ -118,7 +255,9 @@ def all_providers() -> list[Provider]:
 
 
 def active() -> list[Provider]:
-    """The AIs to ask, in order: switched on and set up."""
+    """The AIs to ask, in order: switched on and set up (none while the server's aren't shared with this person)."""
+    if _blocked.get():
+        return []
     return [p for p in all_providers() if p.enabled and p.ready]
 
 
@@ -128,6 +267,10 @@ NOTES = {
     "claude": "Paid per use, a fraction of a cent per recipe with Haiku.",
     "openai": "Paid per use, a fraction of a cent per recipe with GPT-5 mini.",
 }
+
+
+OWN_OLLAMA_NOTE = ("Runs on your own computer. The server has to reach it over the internet, so a home "
+                   "address like 192.168… won't work.")
 
 
 def public(provider: Provider) -> dict:
@@ -142,7 +285,7 @@ def public(provider: Provider) -> dict:
         "models": provider.models,
         "has_key": bool(provider.key),
         "key_hint": f"…{provider.key[-4:]}" if len(provider.key) >= 8 else "",
-        "note": NOTES[provider.kind],
+        "note": OWN_OLLAMA_NOTE if provider.kind == "ollama" and provider.owner is not None else NOTES[provider.kind],
     }
 
 
@@ -152,17 +295,18 @@ def chat(prompt: str, schema: dict, timeout: float = 240.0) -> dict:
     """Ask the first AI that answers, in the order set in the app."""
     providers = active()
     if not providers:
-        raise AIUnavailable("Smart import isn't set up. Turn on an AI in Settings → Smart import.")
+        raise AIUnavailable(missing_message())
     problems = []
+    whose = _whose()
     for provider in providers:
         started = time.monotonic()
         try:
             answer = ask(provider, prompt, schema, timeout)
         except AIUnavailable as exc:
-            log.warning("%s (%s) didn't answer: %s", provider.name, provider.model, exc)
+            log.warning("%s (%s%s) didn't answer: %s", provider.name, provider.model, whose, exc)
             problems.append(f"{provider.name}: {exc}")
             continue
-        log.info("Answered by %s (%s) in %.1f s", provider.name, provider.model, time.monotonic() - started)
+        log.info("Answered by %s (%s%s) in %.1f s", provider.name, provider.model, whose, time.monotonic() - started)
         return answer
     raise AIUnavailable(" · ".join(problems))
 
@@ -245,6 +389,8 @@ def _can_think(url: str, model: str) -> bool:
 
 
 def _ask_ollama(provider: Provider, prompt: str, schema: dict, timeout: float) -> dict:
+    if provider.owner is not None:
+        _check_public(provider.url)
     url = provider.url.rstrip("/") + "/api/chat"
     payload = {
         "model": provider.model,
@@ -352,8 +498,10 @@ _SKIP_GEMINI = ("embedding", "image", "tts", "live", "audio", "veo", "imagen", "
 
 
 def list_models(kind: str, url: str = "", key: str = "") -> list[str]:
-    probe = Provider(kind, url=url, key=key)
+    probe = Provider(kind, url=url, key=key, owner=_scope.get())
     if kind == "ollama":
+        if probe.owner is not None:
+            _check_public(url)
         data = _send(probe, "GET", url.rstrip("/") + "/api/tags", 15.0)
         names = [m.get("name", "") for m in data.get("models", [])]
     elif kind == "openai":

@@ -81,6 +81,7 @@ def users(user=Depends(auth.admin_user)):
             "ai_used_today": quota.ai_used_today(r["id"]),
             "storage_limit_mb": r["storage_limit_mb"],
             "storage_used_bytes": quota.storage_used(r["id"]),
+            "ai_source": ai_providers.source_of(r["id"]),
         }
         for r in rows
     ]
@@ -141,9 +142,23 @@ def delete_user(user_id: int, user=Depends(auth.admin_user)):
     return {"ok": True}
 
 
-@router.get("/settings")
-def get_settings(user=Depends(auth.admin_user)):
+def _ai_settings(user: dict) -> dict:
+    """Smart import for this person: the admin sees the server's AIs, anyone else their own."""
+    with ai_providers.editing(user):
+        providers = [ai_providers.public(p) for p in ai_providers.all_providers()]
     return {
+        "ai_providers": providers,
+        "ai_shared": ai_providers.shared(),
+        "ai_source": ai_providers.source_of(user["id"]),
+        "server_ai_ready": ai_providers.server_ready(),
+    }
+
+
+@router.get("/settings")
+def get_settings(user=Depends(auth.current_user)):
+    if not user["is_admin"]:
+        return _ai_settings(user)
+    return _ai_settings(user) | {
         "ollama_url": settings.get("ollama_url"),
         "ollama_model": settings.get("ollama_model"),
         "transcribe": settings.transcribe_enabled(),
@@ -152,8 +167,35 @@ def get_settings(user=Depends(auth.admin_user)):
         "instagram_login": settings.cookies_path("instagram").exists(),
         "tiktok_login": settings.cookies_path("tiktok").exists(),
         "facebook_login": settings.cookies_path("facebook").exists(),
-        "ai_providers": [ai_providers.public(p) for p in ai_providers.all_providers()],
     }
+
+
+class AiSource(BaseModel):
+    source: str  # "server" or "own"
+
+
+@router.put("/settings/ai-source")
+def change_ai_source(body: AiSource, user=Depends(auth.current_user)):
+    """A person picks the server's AI or their own keys."""
+    if user["is_admin"]:
+        raise HTTPException(400, "Your AIs are the server's.")
+    if body.source not in ("server", "own"):
+        raise HTTPException(400, "Pick the server's AI or your own.")
+    ai_providers.set_source(user["id"], body.source)
+    log.info("%s now uses %s", user["display_name"], "their own AI keys" if body.source == "own" else "the server's AI")
+    return get_settings(user)
+
+
+class AiShared(BaseModel):
+    shared: bool
+
+
+@router.put("/settings/ai-shared")
+def change_ai_shared(body: AiShared, user=Depends(auth.admin_user)):
+    """The admin's switch: may people use the server's AIs?"""
+    ai_providers.set_shared(body.shared)
+    log.info("The server's AI is %s", "shared with everyone" if body.shared else "no longer shared: people need their own keys")
+    return get_settings(user)
 
 
 @router.put("/settings")
@@ -241,55 +283,69 @@ def delete_login(platform: str, user=Depends(auth.admin_user)):
     return get_settings(user)
 
 
+def _for(user: dict) -> str:
+    """In the server log: whose AI settings changed (nothing for the admin's, which are the server's)."""
+    return "" if user["is_admin"] else f" (for {user['display_name']}'s own keys)"
+
+
 def _provider_kind(kind: str) -> str:
     if kind not in ai_providers.KINDS:
         raise HTTPException(404, "That AI isn't one Dishstash knows.")
     return kind
 
 
+def _test_for(user: dict, kind: str, url: str | None, key: str | None) -> None:
+    with ai_providers.editing(user):
+        ai_providers.test_and_turn_on(kind, url, key)
+
+
 @router.post("/settings/ai/{kind}/test")
-async def test_provider(kind: str, body: ProviderTest, user=Depends(auth.admin_user)):
+async def test_provider(kind: str, body: ProviderTest, user=Depends(auth.current_user)):
     """Check the address or key; when it works it is saved and switched on."""
     kind = _provider_kind(kind)
     try:
-        await run_in_threadpool(ai_providers.test_and_turn_on, kind, body.url, body.key)
+        await run_in_threadpool(_test_for, user, kind, body.url, body.key)
     except ai_providers.AIUnavailable as exc:
-        log.warning("Testing %s failed: %s", ai_providers.NAMES[kind], exc)
+        log.warning("Testing %s%s failed: %s", ai_providers.NAMES[kind], _for(user), exc)
         raise HTTPException(400, str(exc)) from exc
-    log.info("Tested %s: working, saved and switched on", ai_providers.NAMES[kind])
+    log.info("Tested %s%s: working, saved and switched on", ai_providers.NAMES[kind], _for(user))
     return get_settings(user)
 
 
 @router.put("/settings/ai/{kind}")
-def change_provider(kind: str, body: ProviderChange, user=Depends(auth.admin_user)):
-    provider = ai_providers.load(_provider_kind(kind))
-    if body.model is not None:
-        model = body.model.strip()
-        if not model or (provider.models and model not in provider.models):
-            raise HTTPException(400, "Pick one of the models listed.")
-        provider.model = model
-    if body.enabled is not None:
-        if body.enabled and not provider.ready:
-            raise HTTPException(400, f"Test {provider.name} first, then it can be switched on.")
-        provider.enabled = body.enabled
-    ai_providers.save(provider)
-    log.info("%s is %s, model %s", provider.name, "on" if provider.enabled else "off", provider.model or "none")
+def change_provider(kind: str, body: ProviderChange, user=Depends(auth.current_user)):
+    with ai_providers.editing(user):
+        provider = ai_providers.load(_provider_kind(kind))
+        if body.model is not None:
+            model = body.model.strip()
+            if not model or (provider.models and model not in provider.models):
+                raise HTTPException(400, "Pick one of the models listed.")
+            provider.model = model
+        if body.enabled is not None:
+            if body.enabled and not provider.ready:
+                raise HTTPException(400, f"Test {provider.name} first, then it can be switched on.")
+            provider.enabled = body.enabled
+        ai_providers.save(provider)
+    log.info("%s%s is %s, model %s", provider.name, _for(user), "on" if provider.enabled else "off", provider.model or "none")
     return get_settings(user)
 
 
 @router.delete("/settings/ai/{kind}")
-def remove_provider(kind: str, user=Depends(auth.admin_user)):
+def remove_provider(kind: str, user=Depends(auth.current_user)):
     """Forget the key (or Ollama's address) and switch that AI off."""
     provider = ai_providers.Provider(_provider_kind(kind))
-    ai_providers.save(provider)
-    log.info("Removed %s's key or address", provider.name)
+    with ai_providers.editing(user):
+        ai_providers.save(provider)
+    log.info("Removed %s's key or address%s", provider.name, _for(user))
     return get_settings(user)
 
 
 @router.put("/settings/ai-order")
-def change_order(body: ProviderOrder, user=Depends(auth.admin_user)):
-    ai_providers.set_order(body.order)
-    log.info("AI order: %s", ", ".join(ai_providers.NAMES[k] for k in ai_providers.order()))
+def change_order(body: ProviderOrder, user=Depends(auth.current_user)):
+    with ai_providers.editing(user):
+        ai_providers.set_order(body.order)
+        log.info("AI order%s: %s", "" if user["is_admin"] else f" for {user['display_name']}",
+                 ", ".join(ai_providers.NAMES[k] for k in ai_providers.order()))
     return get_settings(user)
 
 

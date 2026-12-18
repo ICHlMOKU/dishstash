@@ -1,7 +1,8 @@
 """Per-person limits the admin sets: how many times a day someone's actions may use the AI, and how much room
 their videos and photos may take. No limit is the default, and the admin is never limited.
 
-One "AI use" is one action: a recipe read by the AI (however many questions that takes), a nutrition estimate,
+The AI limit is only for the admin's AI: someone using their own keys isn't limited (their uses are still
+counted, so People shows them). One "AI use" is one action: a recipe read by the AI (however many questions that takes), a nutrition estimate,
 or a Make it cheaper. Over the day's limit a recipe is still saved, read without AI; over the storage limit it is
 still saved, without its video. The day is the server's day (its TZ).
 """
@@ -10,7 +11,7 @@ import contextvars
 import logging
 from datetime import date
 
-from . import db
+from . import ai_providers, db
 
 log = logging.getLogger("dishstash.quota")
 
@@ -52,6 +53,8 @@ def ai_refusal(user_id: int) -> str | None:
     person = _person(user_id)
     if person is None or person["is_admin"] or person["ai_daily_limit"] is None:
         return None
+    if ai_providers.source_of(user_id) == "own":
+        return None  # their own keys, their own bill
     if ai_used_today(user_id) < person["ai_daily_limit"]:
         return None
     return f"Today's AI limit ({person['ai_daily_limit']}) is used up. It starts again at midnight."

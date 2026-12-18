@@ -271,7 +271,8 @@ class _LimitsSheetState extends State<_LimitsSheet> {
                 padding: const EdgeInsets.fromLTRB(4, 6, 4, 0),
                 child: Text(
                   'One use is one recipe read by the AI, one nutrition estimate or one Make it cheaper. '
-                  'Over the limit, recipes are still saved but read without AI. It starts again at midnight.',
+                  'Over the limit, recipes are still saved but read without AI. It starts again at midnight. '
+                  "It's only for your AI: on their own keys they aren't limited.",
                   style: theme.textTheme.bodySmall,
                 ),
               ),

@@ -17,7 +17,7 @@ import threading
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import ai, db
+from . import ai, ai_providers, db
 
 log = logging.getLogger("dishstash.nutrition")
 
@@ -270,13 +270,19 @@ def status(recipe_id: int) -> dict:
         return dict(_jobs.get(recipe_id) or {"status": "idle", "message": ""})
 
 
-def start(recipe_id: int, recipe: dict) -> dict:
+def start(recipe_id: int, recipe: dict, user_id: int | None = None) -> dict:
     with _jobs_lock:
         if (_jobs.get(recipe_id) or {}).get("status") == "working":
             return dict(_jobs[recipe_id])
         _jobs[recipe_id] = {"status": "working", "message": ""}
-    threading.Thread(target=_run, args=(recipe_id, recipe), daemon=True, name=f"nutrition-{recipe_id}").start()
+    threading.Thread(target=_run_for, args=(recipe_id, recipe, user_id), daemon=True, name=f"nutrition-{recipe_id}").start()
     return status(recipe_id)
+
+
+def _run_for(recipe_id: int, recipe: dict, user_id: int | None) -> None:
+    """Work it out with the AI of the person who asked (theirs or the server's)."""
+    with ai_providers.acting_for(user_id):
+        _run(recipe_id, recipe)
 
 
 def _run(recipe_id: int, recipe: dict) -> None:

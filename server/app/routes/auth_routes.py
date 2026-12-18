@@ -8,7 +8,7 @@ from collections import defaultdict
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
 
-from .. import ai, auth, db
+from .. import ai, ai_providers, auth, db
 from .invites import accept_invite, load_invite
 
 router = APIRouter(prefix="/api")
@@ -60,6 +60,11 @@ class PasswordBody(BaseModel):
     new_password: str
 
 
+def _ai_for(user: dict | None) -> bool:
+    with ai_providers.acting_for(user["id"] if user else None):
+        return ai.configured()
+
+
 @router.get("/auth/status")
 def status(request: Request):
     user = auth.user_from_request(request)
@@ -67,7 +72,7 @@ def status(request: Request):
     return {
         "setup_needed": not has_users,
         "user": user,
-        "ai_enabled": ai.configured(),
+        "ai_enabled": _ai_for(user),
     }
 
 

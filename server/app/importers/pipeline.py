@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import re
 
-from .. import ai, quota, settings, videos
+from .. import ai, ai_providers, quota, settings, videos
 from ..parts import SPOKEN_HEADING
 from ..text_parser import find_urls, has_recipe, parse_text
 from . import ImportFailed, ocr, social, web
@@ -30,6 +30,8 @@ def _empty(recipe: dict | None) -> bool:
 def _ai_on() -> bool:
     """An AI is set up and this person's daily AI limit isn't used up."""
     if not ai.configured():
+        if ai_providers.blocked():
+            quota.note("Read without AI: the admin turned off the shared AI.")
         return False
     if not quota.ai_ok():
         quota.note("Read without AI: today's AI limit is used up.")

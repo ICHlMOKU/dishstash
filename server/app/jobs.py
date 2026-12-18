@@ -6,7 +6,7 @@ import logging
 import secrets
 from concurrent.futures import ThreadPoolExecutor
 
-from . import db, images, quota, store, videos
+from . import ai_providers, db, images, quota, store, videos
 from .importers import ImportFailed, pipeline
 
 log = logging.getLogger("dishstash.jobs")
@@ -50,6 +50,12 @@ def start(user_id: int, kind: str, label: str, payload, folder_id: int | None = 
 
 
 def _run(job_id: str, user_id: int, kind: str, payload, folder_id: int | None) -> None:
+    # the importing person's AI: their own keys, the server's, or none when the admin isn't sharing it
+    with ai_providers.acting_for(user_id):
+        _work(job_id, user_id, kind, payload, folder_id)
+
+
+def _work(job_id: str, user_id: int, kind: str, payload, folder_id: int | None) -> None:
     try:
         _set(job_id, status="working")
         quota.begin_import(user_id)

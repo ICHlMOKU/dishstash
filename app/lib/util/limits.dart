@@ -18,9 +18,11 @@ String _trim(double value) {
 
 /// The line under a person in People: "12 of 50 AI today · 320 MB of 1 GB".
 String usageLine(Member person) {
-  final ai = person.aiDailyLimit == null || person.isAdmin
-      ? '${person.aiUsedToday} AI today'
-      : '${person.aiUsedToday} of ${person.aiDailyLimit} AI today';
+  final ai = person.aiSource == 'own'
+      ? '${person.aiUsedToday} AI today (own keys)'
+      : person.aiDailyLimit == null || person.isAdmin
+          ? '${person.aiUsedToday} AI today'
+          : '${person.aiUsedToday} of ${person.aiDailyLimit} AI today';
   final storage = person.storageLimitMb == null || person.isAdmin
       ? formatBytes(person.storageUsedBytes)
       : '${formatBytes(person.storageUsedBytes)} of ${formatLimitMb(person.storageLimitMb!)}';
