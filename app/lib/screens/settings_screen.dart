@@ -6,6 +6,7 @@ import '../theme.dart';
 import '../util/app_log.dart';
 import '../util/units.dart';
 import '../widgets/common.dart';
+import 'about_screen.dart';
 import 'backups_screen.dart';
 import 'logs_screen.dart';
 import 'sessions_screen.dart';
@@ -256,10 +257,11 @@ class SettingsScreen extends StatelessWidget {
             onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const LogsScreen())),
           ),
           ListTile(
+            key: const ValueKey('about'),
             leading: const Icon(Icons.info_outline),
-            title: const Text('Dishstash $appVersion'),
-            subtitle: const Text('Fonts, ingredient pictures and nutrition data: licences'),
-            onTap: () => showLicensePage(context: context, applicationName: 'Dishstash', applicationVersion: appVersion),
+            title: const Text('About Dishstash'),
+            subtitle: const Text("Version $appVersion. What's new, who made it, help and licences"),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AboutScreen())),
           ),
         ],
       ),

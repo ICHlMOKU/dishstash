@@ -3,6 +3,17 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.11.0] - 2026-12-19
+
+### Added
+- **About Dishstash** (Settings → About): who made it, **What's new** with every version and
+  what changed in it, the guide, **Report a problem** (opens GitHub), licences, and the app's and the server's
+  versions.
+
+### Changed
+- The app is signed with its own release key from this version. Coming from an older build, uninstall the old
+  app once and install this one; your recipes are on the server and come straight back.
+
 ## [1.10.0] - 2026-12-19
 
 Security, after a review of the whole app and server.

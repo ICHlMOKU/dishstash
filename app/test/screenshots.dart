@@ -6,6 +6,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:dishstash/api/models.dart';
+import 'package:dishstash/screens/about_screen.dart';
 import 'package:dishstash/screens/backups_screen.dart';
 import 'package:dishstash/screens/connect_screen.dart';
 import 'package:dishstash/screens/cook_screen.dart';
@@ -878,6 +879,25 @@ void main() {
     await _settle(tester);
     expect(_limitsSaved['lina']!['ai_allowed'], false);
     expect(find.textContaining('Your AI off'), findsOneWidget);
+    await _finish(tester, state);
+  });
+
+  testWidgets("about: who made it, both versions, and what's new", (tester) async {
+    await _prepare(tester);
+    final state = _state();
+    await tester.pumpWidget(_app(state, const SettingsScreen()));
+    await _settle(tester);
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('about')), 200);
+    await tester.tap(find.byKey(const ValueKey('about')));
+    await _shoot(tester, '17_about');
+    expect(find.text('Made by $developerName'), findsOneWidget);
+    expect(find.textContaining('Server 1.5.0'), findsOneWidget, reason: "the server's version from /api/health");
+
+    await tester.tap(find.byKey(const ValueKey('whats-new')));
+    await _shoot(tester, '18_whats_new');
+    final version = RegExp(r'^version:\s*([^+\s]+)', multiLine: true).firstMatch(File('pubspec.yaml').readAsStringSync())!.group(1);
+    expect(find.byKey(ValueKey('version-$version')), findsOneWidget, reason: 'the newest version comes first');
+    expect(find.textContaining('About Dishstash', findRichText: true), findsWidgets);
     await _finish(tester, state);
   });
 

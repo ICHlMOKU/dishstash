@@ -7,6 +7,7 @@ on:
       - "app/**"
       - ".github/workflows/android-app.yml"
       - ".github/scripts/**"
+      - "CHANGELOG.md"
   workflow_dispatch:
 
 permissions:
@@ -43,6 +44,9 @@ jobs:
         env:
           SIGNING_PASSPHRASE: ${{ secrets.SIGNING_PASSPHRASE }}
         run: bash ../.github/scripts/release-key.sh
+      # About → What's new shows the changelog: the app bundles a copy of it.
+      - name: Bundle the changelog
+        run: cp ../CHANGELOG.md assets/CHANGELOG.md
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
