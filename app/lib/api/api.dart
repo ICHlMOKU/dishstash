@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import '../util/actions.dart';
 import '../util/app_log.dart';
 import '../util/network_check.dart';
 
@@ -161,6 +162,8 @@ class Api {
       }
     }
     if (response.statusCode >= 200 && response.statusCode < 300) {
+      final done = describeAction(what);
+      if (done != null) AppLog.info(done);
       return data;
     }
     var message = 'Something went wrong (error ${response.statusCode}).';

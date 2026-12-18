@@ -59,7 +59,7 @@ class _PeopleScreenState extends State<PeopleScreen> {
 
   Future<void> _setLimits(Member person) async {
     final api = AppScope.read(context).api;
-    final limits = await openSheet<Map<String, int?>>(context, (_) => _LimitsSheet(person: person));
+    final limits = await openSheet<Map<String, Object?>>(context, (_) => _LimitsSheet(person: person));
     if (limits == null) return;
     try {
       await api.put('/api/users/${person.id}/limits', limits);
@@ -224,6 +224,7 @@ class _LimitsSheet extends StatefulWidget {
 class _LimitsSheetState extends State<_LimitsSheet> {
   late final _ai = TextEditingController(text: widget.person.aiDailyLimit?.toString() ?? '');
   late final _storage = TextEditingController(text: storageFieldText(widget.person.storageLimitMb));
+  late bool _aiAllowed = widget.person.aiAllowed;
   String? _aiProblem;
   String? _storageProblem;
 
@@ -242,7 +243,7 @@ class _LimitsSheetState extends State<_LimitsSheet> {
       _storageProblem = storage == -1 ? 'Type a number of GB, like 1 or 0.5, or leave it empty' : null;
     });
     if (ai == -1 || storage == -1) return;
-    Navigator.pop(context, {'ai_daily_limit': ai, 'storage_limit_mb': storage});
+    Navigator.pop(context, {'ai_daily_limit': ai, 'storage_limit_mb': storage, 'ai_allowed': _aiAllowed});
   }
 
   @override
@@ -260,9 +261,22 @@ class _LimitsSheetState extends State<_LimitsSheet> {
               Text('Limits for ${person.displayName}', style: theme.textTheme.headlineSmall),
               const SizedBox(height: 6),
               Text('Now: ${usageLine(person)}', style: theme.textTheme.bodySmall),
-              const SizedBox(height: 16),
+              const SizedBox(height: 8),
+              SwitchListTile(
+                key: const ValueKey('limit-ai-allowed'),
+                contentPadding: EdgeInsets.zero,
+                value: _aiAllowed,
+                activeThumbColor: Palette.saffron,
+                onChanged: (value) => setState(() => _aiAllowed = value),
+                title: const Text('Can use my AI'),
+                subtitle: Text(_aiAllowed
+                    ? 'Their recipes are read by your AI, with your keys.'
+                    : 'Off: their recipes are read without AI, unless they add their own keys.'),
+              ),
+              const SizedBox(height: 8),
               TextField(
                 key: const ValueKey('limit-ai'),
+                enabled: _aiAllowed,
                 controller: _ai,
                 keyboardType: TextInputType.number,
                 decoration: fieldDecoration(context, label: 'AI uses per day', hint: 'No limit').copyWith(errorText: _aiProblem),
@@ -300,7 +314,7 @@ class _LimitsSheetState extends State<_LimitsSheet> {
               const SizedBox(height: 8),
               TextButton(
                 key: const ValueKey('no-limits'),
-                onPressed: () => Navigator.pop(context, <String, int?>{'ai_daily_limit': null, 'storage_limit_mb': null}),
+                onPressed: () => Navigator.pop(context, <String, Object?>{'ai_daily_limit': null, 'storage_limit_mb': null, 'ai_allowed': true}),
                 child: const Text('No limits'),
               ),
             ],

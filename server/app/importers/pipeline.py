@@ -31,7 +31,8 @@ def _ai_on() -> bool:
     """An AI is set up and this person's daily AI limit isn't used up."""
     if not ai.configured():
         if ai_providers.blocked():
-            quota.note("Read without AI: the admin turned off the shared AI.")
+            quota.note("Read without AI: the admin turned off their AI for you.")
+            log.info("Reading without AI: the admin turned off their AI for this person")
         return False
     if not quota.ai_ok():
         quota.note("Read without AI: today's AI limit is used up.")

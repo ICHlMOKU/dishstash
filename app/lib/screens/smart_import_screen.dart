@@ -8,8 +8,9 @@ import '../widgets/ai_provider_card.dart';
 import '../widgets/common.dart';
 
 /// The AIs smart import may use (each with its own switch, tried in order).
-/// The admin sets up the server's AIs, chooses whether everyone may use them, sets listening to videos and signs
-/// the server in to Instagram, TikTok and Facebook. Anyone else picks the server's AI or their own keys.
+/// The admin sets up the server's AIs, sets listening to videos and signs the server in to Instagram, TikTok and
+/// Facebook (who may use the server's AIs is set per person in People). Anyone else picks the server's AI or their
+/// own keys.
 class SmartImportScreen extends StatefulWidget {
   const SmartImportScreen({super.key});
 
@@ -19,7 +20,7 @@ class SmartImportScreen extends StatefulWidget {
 
 class _SmartImportScreenState extends State<SmartImportScreen> {
   List<AiProvider> _providers = [];
-  bool _shared = true;
+  bool _allowed = true;
   String _source = 'server';
   bool _serverReady = false;
   bool _transcribe = true;
@@ -49,7 +50,7 @@ class _SmartImportScreenState extends State<SmartImportScreen> {
 
   void _read(Map data) {
     _providers = AiProvider.listFrom(data);
-    _shared = data['ai_shared'] != false;
+    _allowed = data['ai_allowed'] != false;
     _source = data['ai_source'] == 'own' ? 'own' : 'server';
     _serverReady = data['server_ai_ready'] == true;
     _transcribe = data['transcribe'] == true;
@@ -115,20 +116,6 @@ class _SmartImportScreenState extends State<SmartImportScreen> {
 
   bool get _isAdmin => AppScope.read(context).user?.isAdmin == true;
 
-  /// The admin's switch: may everyone on this server use these AIs?
-  Future<void> _setShared(bool shared) async {
-    final api = AppScope.read(context).api;
-    setState(() => _shared = shared);
-    try {
-      final data = await api.put('/api/settings/ai-shared', {'shared': shared}) as Map;
-      if (mounted) await _onSettings(data);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _shared = !shared);
-      showError(context, e);
-    }
-  }
-
   /// Anyone else: the server's AI or their own keys.
   Future<void> _setSource(String source) async {
     final api = AppScope.read(context).api;
@@ -146,7 +133,7 @@ class _SmartImportScreenState extends State<SmartImportScreen> {
 
   /// What the server's AI means for this person right now.
   String get _serverLine {
-    if (!_shared) return 'The admin has turned off the shared AI. Choose My own keys to use your own.';
+    if (!_allowed) return 'The admin has turned off their AI for you. Choose My own keys to use your own.';
     if (!_serverReady) return "The server has no AI set up yet. Choose My own keys to use your own.";
     return "Your recipes are read by the AI the admin set up. There's nothing to set here.";
   }
@@ -255,16 +242,10 @@ class _SmartImportScreenState extends State<SmartImportScreen> {
                   padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
                   sliver: SliverToBoxAdapter(
                     child: admin
-                        ? SwitchListTile(
-                            key: const ValueKey('ai-shared'),
-                            contentPadding: EdgeInsets.zero,
-                            value: _shared,
-                            activeThumbColor: Palette.saffron,
-                            onChanged: _setShared,
-                            title: const Text('Share my AI with everyone'),
-                            subtitle: Text(_shared
-                                ? 'People on this server use these AIs with your keys, within the limits you set in People.'
-                                : 'Off: people use their own keys. Without their own, their recipes are read without AI.'),
+                        ? Text(
+                            'Everyone on this server uses these AIs with your keys, unless you turn it off for someone '
+                            'in People. They can also use their own keys.',
+                            style: theme.textTheme.bodySmall,
                           )
                         : Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,

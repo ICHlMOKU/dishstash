@@ -5,7 +5,7 @@ one fails (offline, a refused key, out of free quota) the next one is asked, so 
 API keys stay on the server: the app only ever sees their last four characters.
 
 Whose AIs: the admin's (the server's own) by default. A person can instead use their own keys, kept apart from
-the admin's, and the admin can stop sharing the server's AIs. What is in force for the work at hand is set with
+the admin's, and the admin can turn the server's AIs off for any one person (People). What is in force for the work at hand is set with
 editing() (Settings → Smart import) or acting_for() (an import, nutrition, Make it cheaper).
 """
 
@@ -76,7 +76,7 @@ class Provider:
 
 # None: the server's AIs, set up by the admin. A person's id: that person's own keys.
 _scope: contextvars.ContextVar[int | None] = contextvars.ContextVar("ai_scope", default=None)
-# True while working for someone on the server's AIs after the admin stopped sharing them.
+# True while working for someone the admin doesn't let use the server's AIs.
 _blocked: contextvars.ContextVar[bool] = contextvars.ContextVar("ai_blocked", default=False)
 
 
@@ -100,13 +100,10 @@ def _put(key: str, value: str) -> None:
     )
 
 
-def shared() -> bool:
-    """Whether people may use the server's AIs (the admin's switch; on unless turned off)."""
-    return settings.get("ai_shared") != "false"
-
-
-def set_shared(on: bool) -> None:
-    settings.put("ai_shared", "true" if on else "false")
+def allowed(user_id: int) -> bool:
+    """Whether the admin lets this person use the server's AIs (the switch in People; on unless turned off)."""
+    row = db.one("SELECT is_admin, ai_allowed FROM users WHERE id = ?", (user_id,))
+    return row is None or bool(row["is_admin"]) or bool(row["ai_allowed"])
 
 
 def source_of(user_id: int) -> str:
@@ -138,13 +135,12 @@ def editing(user: dict):
 
 
 def acting_for(user_id: int | None):
-    """While working for this person: their own AIs, the server's, or none when the admin isn't sharing them."""
+    """While working for this person: their own AIs, the server's, or none when the admin turned it off for them."""
     if user_id is None:
         return _use(None, False)
     if source_of(user_id) == "own":
         return _use(user_id, False)
-    row = db.one("SELECT is_admin FROM users WHERE id = ?", (user_id,))
-    return _use(None, bool(row) and not row["is_admin"] and not shared())
+    return _use(None, not allowed(user_id))
 
 
 def blocked() -> bool:
@@ -164,7 +160,7 @@ def server_ready() -> bool:
 def missing_message() -> str:
     """Why there is no AI for the work at hand, in the words of the one it is done for."""
     if _blocked.get():
-        return "The admin has turned off the shared AI. Add your own in Settings → Smart import."
+        return "The admin has turned off their AI for you. Add your own in Settings → Smart import."
     if _scope.get() is not None:
         return "Add your own AI in Settings → Smart import, or switch to the server's AI there."
     return "Smart import isn't set up. Turn on an AI in Settings → Smart import."

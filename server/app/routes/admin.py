@@ -82,6 +82,7 @@ def users(user=Depends(auth.admin_user)):
             "storage_limit_mb": r["storage_limit_mb"],
             "storage_used_bytes": quota.storage_used(r["id"]),
             "ai_source": ai_providers.source_of(r["id"]),
+            "ai_allowed": ai_providers.allowed(r["id"]),
         }
         for r in rows
     ]
@@ -91,6 +92,8 @@ class Limits(BaseModel):
     # empty: no limit
     ai_daily_limit: int | None = None
     storage_limit_mb: int | None = None
+    # may they use your AI (the server's)? empty: leave as it is
+    ai_allowed: bool | None = None
 
 
 @router.put("/users/{user_id}/limits")
@@ -108,6 +111,9 @@ def set_limits(user_id: int, body: Limits, user=Depends(auth.admin_user)):
         "UPDATE users SET ai_daily_limit = ?, storage_limit_mb = ? WHERE id = ?",
         (body.ai_daily_limit, body.storage_limit_mb, user_id),
     )
+    if body.ai_allowed is not None:
+        db.execute("UPDATE users SET ai_allowed = ? WHERE id = ?", (1 if body.ai_allowed else 0, user_id))
+        log.info("%s %s use your AI", person["display_name"], "may" if body.ai_allowed else "may no longer")
     log.info(
         "Limits for %s: AI %s, storage %s",
         person["display_name"],
@@ -140,11 +146,15 @@ def delete_user(user_id: int, user=Depends(auth.admin_user)):
         raise HTTPException(400, "You can't delete your own account.")
     files = db.all_rows("SELECT image, video FROM recipes WHERE owner_id = ?", (user_id,))
     db.execute("DELETE FROM users WHERE id = ?", (user_id,))
+    removed = 0
     for row in files:
         if row["image"] and not db.one("SELECT 1 FROM recipes WHERE image = ?", (row["image"],)):
             images.delete(row["image"])
+            removed += 1
         if row["video"] and not db.one("SELECT 1 FROM recipes WHERE video = ?", (row["video"],)):
             videos.delete(row["video"])
+            removed += 1
+    log.info("Deleted an account with %s recipes; %s photos and videos only they used were deleted", len(files), removed)
     return {"ok": True}
 
 
@@ -154,7 +164,7 @@ def _ai_settings(user: dict) -> dict:
         providers = [ai_providers.public(p) for p in ai_providers.all_providers()]
     return {
         "ai_providers": providers,
-        "ai_shared": ai_providers.shared(),
+        "ai_allowed": ai_providers.allowed(user["id"]),
         "ai_source": ai_providers.source_of(user["id"]),
         "server_ai_ready": ai_providers.server_ready(),
     }
@@ -189,18 +199,6 @@ def change_ai_source(body: AiSource, user=Depends(auth.current_user)):
         raise HTTPException(400, "Pick the server's AI or your own.")
     ai_providers.set_source(user["id"], body.source)
     log.info("%s now uses %s", user["display_name"], "their own AI keys" if body.source == "own" else "the server's AI")
-    return get_settings(user)
-
-
-class AiShared(BaseModel):
-    shared: bool
-
-
-@router.put("/settings/ai-shared")
-def change_ai_shared(body: AiShared, user=Depends(auth.admin_user)):
-    """The admin's switch: may people use the server's AIs?"""
-    ai_providers.set_shared(body.shared)
-    log.info("The server's AI is %s", "shared with everyone" if body.shared else "no longer shared: people need their own keys")
     return get_settings(user)
 
 

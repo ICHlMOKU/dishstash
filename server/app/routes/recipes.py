@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 import json
 import secrets
 
@@ -12,6 +14,7 @@ from pydantic import BaseModel
 from .. import ai, ai_providers, auth, cloud, db, images, nutrition, quota, store, videos
 
 router = APIRouter(prefix="/api")
+log = logging.getLogger("dishstash.recipes")
 
 
 @router.get("/recipes")
@@ -155,6 +158,7 @@ async def cheaper(recipe_id: int, user=Depends(auth.current_user)):
         raise HTTPException(400, "This recipe has no ingredients to look at.")
     refusal = quota.ai_refusal(user["id"])
     if refusal:
+        log.warning("Make it cheaper for %s refused: %s", user["display_name"], refusal)
         raise HTTPException(429, refusal)
     try:
         swaps = await run_in_threadpool(_cheaper_for, user["id"], row["title"], ingredients)
@@ -202,9 +206,11 @@ def start_nutrition(recipe_id: int, user=Depends(auth.current_user)):
     row = store.get_visible_recipe(recipe_id, user["id"])
     with ai_providers.acting_for(user["id"]):
         if not ai.configured():
+            log.warning("Nutrition for %s: no AI. %s", user["display_name"], ai_providers.missing_message())
             raise HTTPException(503, ai_providers.missing_message())
     refusal = quota.ai_refusal(user["id"])
     if refusal:
+        log.warning("Nutrition for %s refused: %s", user["display_name"], refusal)
         raise HTTPException(429, refusal)
     recipe = {
         "title": row["title"],

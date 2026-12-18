@@ -11,7 +11,9 @@ from fastapi.staticfiles import StaticFiles
 
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import cloud, db, logbook
+from starlette.concurrency import run_in_threadpool
+
+from . import activity, auth, cloud, db, logbook
 from .routes import admin, auth_routes, folders, groceries, imports, invites, plan, recipes, share, storage
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -33,11 +35,22 @@ _app_log.info("Dishstash server %s started; data in %s, videos in %s", VERSION, 
 app = FastAPI(title="Dishstash", docs_url=None, redoc_url=None, openapi_url=None)
 
 
+def _who(request: Request) -> str | None:
+    user = auth.user_from_request(request)
+    return user["display_name"] if user else None
+
+
 @app.middleware("http")
 async def no_cache_api(request: Request, call_next):
+    path = request.url.path
+    changes = path.startswith("/api/") and request.method not in ("GET", "HEAD", "OPTIONS")
+    # who it is, read before the request runs (a sign-out or a deleted account is gone afterwards)
+    who = await run_in_threadpool(_who, request) if changes else None
     response = await call_next(request)
-    if request.url.path.startswith("/api/"):
+    if path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
+    if changes:
+        activity.record(request.method, path, response.status_code, who)
     return response
 
 

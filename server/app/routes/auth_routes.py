@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 import time
 from collections import defaultdict
 
@@ -12,6 +14,7 @@ from .. import ai, ai_providers, auth, cloud, db
 from .invites import accept_invite, load_invite
 
 router = APIRouter(prefix="/api")
+log = logging.getLogger("dishstash.accounts")
 
 _failures: dict[str, list[float]] = defaultdict(list)
 WINDOW = 15 * 60
@@ -94,8 +97,11 @@ def login(body: LoginBody, request: Request, response: Response):
     row = db.one("SELECT id, password_hash FROM users WHERE username = ?", (body.username.strip(),))
     if row is None or not auth.check_password(body.password, row["password_hash"]):
         _failures[key].append(time.time())
+        log.warning("Sign-in failed for username %r from %s (%s)", body.username.strip()[:60], _client_ip(request),
+                    "no such username" if row is None else "wrong password")
         raise HTTPException(401, "That username and password don't match.")
     _failures.pop(key, None)
+    log.info("%s signed in from %s", body.username.strip(), _client_ip(request))
     token = auth.create_session(row["id"])
     auth.set_session_cookie(response, request, token)
     return {"ok": True, "token": token}

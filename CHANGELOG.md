@@ -3,6 +3,21 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.8.1] - 2026-12-18
+
+### Changed
+- Who may use the admin's AI is now set per person: People → tap a person → **Can use my AI**. Off: their
+  recipes are read without AI (the import says why) until they add their own keys; People shows "Your AI off".
+  The one switch for everyone in Smart import is gone (if it was off, it is now off for each person).
+
+### Added
+- The server log has one line for everything anyone changes, with their name ("Alex deleted recipe 12"), and
+  every import: who it was for, whether the AI read it, whether the video was kept, and why one failed. Failed
+  sign-ins (never the password), limits used up, AI turned off for someone, and each file moved to or deleted
+  from cloud storage are logged too.
+- The phone's log has one line for everything you change from the phone ("Edited recipe 7", "Units: Metric",
+  "Connected cloud storage"), and when you connect to or leave a server. What you type is never logged.
+
 ## [1.8.0] - 2026-12-18
 
 ### Added

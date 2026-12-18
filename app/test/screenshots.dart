@@ -250,7 +250,7 @@ final _storageSent = <Map<String, dynamic>>[];
 Map<String, dynamic>? _memberSettings;
 
 Map<String, dynamic> _memberView() => {
-      'ai_shared': true,
+      'ai_allowed': true,
       'ai_source': 'server',
       'server_ai_ready': true,
       'ai_providers': [
@@ -282,9 +282,6 @@ http.Client _fakeServer() {
       final providers = List<Map>.from(_settings['ai_providers'] as List)
         ..sort((a, b) => order.indexOf('${a['kind']}').compareTo(order.indexOf('${b['kind']}')));
       body = {..._settings, 'ai_providers': providers};
-    } else if (request.method == 'PUT' && path == '/api/settings/ai-shared') {
-      _settings['ai_shared'] = (jsonDecode(request.body) as Map)['shared'];
-      body = _settings;
     } else if (request.method == 'PUT' && path == '/api/settings/ai-source') {
       _memberSettings!['ai_source'] = (jsonDecode(request.body) as Map)['source'];
       body = _memberSettings;
@@ -661,20 +658,6 @@ void main() {
     await _finish(tester, state);
   });
 
-  testWidgets("smart import: the admin's switch to share the AI", (tester) async {
-    await _prepare(tester);
-    final state = _state();
-    await tester.pumpWidget(_app(state, const SmartImportScreen()));
-    await _settle(tester);
-    expect(find.text('Share my AI with everyone'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('ai-shared')));
-    await _settle(tester);
-    expect(_settings['ai_shared'], false);
-    expect(find.textContaining('Off: people use their own keys.'), findsOneWidget);
-    _settings.remove('ai_shared');
-    await _finish(tester, state);
-  });
-
   testWidgets("smart import for someone else: the server's AI, or their own keys", (tester) async {
     await _prepare(tester);
     _memberSettings = _memberView();
@@ -796,7 +779,7 @@ void main() {
     await _shoot(tester, '13b_people_limits');
     await tester.tap(find.byKey(const ValueKey('save-limits')));
     await _settle(tester);
-    expect(_limitsSaved['lina'], {'ai_daily_limit': 20, 'storage_limit_mb': 512});
+    expect(_limitsSaved['lina'], {'ai_daily_limit': 20, 'storage_limit_mb': 512, 'ai_allowed': true});
     expect(find.textContaining('0 of 20 AI today  ·  0 MB of 512 MB'), findsOneWidget);
 
     // Alex's sheet opens with his limits filled in; "No limits" takes them off.
@@ -806,8 +789,21 @@ void main() {
     expect(find.widgetWithText(TextField, '1'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('no-limits')));
     await _settle(tester);
-    expect(_limitsSaved['alex'], {'ai_daily_limit': null, 'storage_limit_mb': null});
+    expect(_limitsSaved['alex'], {'ai_daily_limit': null, 'storage_limit_mb': null, 'ai_allowed': true});
     expect(find.textContaining('12 AI today  ·  320 MB'), findsOneWidget);
+
+    // Lina: turn the server's AI off for her only.
+    await tester.tap(find.byKey(const ValueKey('person-lina')));
+    await _settle(tester);
+    await tester.tap(find.byKey(const ValueKey('limit-ai-allowed')));
+    await _settle(tester);
+    expect(find.textContaining('Off: their recipes are read without AI'), findsOneWidget);
+    await _shoot(tester, '13c_people_ai_off');
+    await tester.ensureVisible(find.byKey(const ValueKey('save-limits')));
+    await tester.tap(find.byKey(const ValueKey('save-limits')));
+    await _settle(tester);
+    expect(_limitsSaved['lina']!['ai_allowed'], false);
+    expect(find.textContaining('Your AI off'), findsOneWidget);
     await _finish(tester, state);
   });
 

@@ -429,6 +429,7 @@ class Member {
     this.storageLimitMb,
     this.storageUsedBytes = 0,
     this.aiSource = 'server',
+    this.aiAllowed = true,
   });
 
   factory Member.fromJson(Map<String, dynamic> json) => Member(
@@ -443,6 +444,7 @@ class Member {
         storageLimitMb: _intOrNull(json['storage_limit_mb']),
         storageUsedBytes: _int(json['storage_used_bytes']),
         aiSource: _str(json['ai_source']) == 'own' ? 'own' : 'server',
+        aiAllowed: json['ai_allowed'] != false,
       );
 
   final int id;
@@ -462,6 +464,9 @@ class Member {
 
   /// 'own' when they use their own AI keys (the admin's daily limit doesn't apply), otherwise 'server'.
   final String aiSource;
+
+  /// Whether the admin lets them use the server's AI (the switch in People).
+  final bool aiAllowed;
 }
 
 List<T> listOf<T>(dynamic data, T Function(Map<String, dynamic>) build) => _maps(data).map(build).toList();

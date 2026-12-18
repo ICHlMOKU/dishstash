@@ -20,7 +20,9 @@ String _trim(double value) {
 String usageLine(Member person) {
   final ai = person.aiSource == 'own'
       ? '${person.aiUsedToday} AI today (own keys)'
-      : person.aiDailyLimit == null || person.isAdmin
+      : !person.aiAllowed && !person.isAdmin
+          ? 'Your AI off'
+          : person.aiDailyLimit == null || person.isAdmin
           ? '${person.aiUsedToday} AI today'
           : '${person.aiUsedToday} of ${person.aiDailyLimit} AI today';
   final storage = person.storageLimitMb == null || person.isAdmin

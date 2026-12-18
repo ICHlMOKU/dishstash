@@ -225,6 +225,12 @@ def init() -> None:
     # which AI a person uses: the server's (the admin's) or their own keys
     if "ai_source" not in user_columns:
         c.execute("ALTER TABLE users ADD COLUMN ai_source TEXT NOT NULL DEFAULT 'server'")
+    # whether the admin lets this person use the server's AI (per person, set in People)
+    if "ai_allowed" not in user_columns:
+        c.execute("ALTER TABLE users ADD COLUMN ai_allowed INTEGER NOT NULL DEFAULT 1")
+    if c.execute("SELECT 1 FROM settings WHERE key = 'ai_shared' AND value = 'false'").fetchone():
+        c.execute("UPDATE users SET ai_allowed = 0 WHERE is_admin = 0")
+    c.execute("DELETE FROM settings WHERE key = 'ai_shared'")
     c.execute(
         "UPDATE jobs SET status='failed', message='The server restarted while this was importing. Try again.', updated_at=? "
         "WHERE status IN ('queued','working')",

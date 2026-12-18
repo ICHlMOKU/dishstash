@@ -376,6 +376,7 @@ def offload(kind: str, name: str) -> bool:
         remove(kind, name)
         return False
     path.unlink(missing_ok=True)
+    log.info("Moved %s (%s) to the cloud", name, _gb(size))
     after = used_bytes()
     if limit_bytes() and (after - size) < limit_bytes() * WARN_AT <= after:
         log.warning("Cloud storage is %s%% full (%s of %s)", round(after / limit_bytes() * 100), _gb(after), _gb(limit_bytes()))
@@ -392,6 +393,7 @@ def remove(kind: str, name: str | None) -> None:
         log.warning("Couldn't delete %s from the cloud: %s", name, exc)
         return
     db.execute("DELETE FROM cloud_files WHERE kind = ? AND name = ?", (kind, name))
+    log.info("Deleted %s from the cloud", name)
     if used_bytes() < limit_bytes():
         settings.put("cloud_full", "false")
 
@@ -405,6 +407,7 @@ def bring_back(kind: str, name: str) -> None:
         tmp.replace(path)
     remove_object(cfg, f"{kind}/{name}")
     db.execute("DELETE FROM cloud_files WHERE kind = ? AND name = ?", (kind, name))
+    log.info("Brought %s back to the server", name)
 
 
 def progress() -> dict:
@@ -424,6 +427,7 @@ def move_all(to: str) -> dict:
     else:
         items = [(row["kind"], row["name"]) for row in db.all_rows("SELECT kind, name FROM cloud_files")]
     _progress.update(state="working", done=0, total=len(items), message="")
+    log.info("Moving %s files %s", len(items), "to the cloud" if to == "cloud" else "back to the server")
     _mover.submit(_move, to, items)
     return progress()
 

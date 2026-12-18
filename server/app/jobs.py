@@ -49,10 +49,39 @@ def start(user_id: int, kind: str, label: str, payload, folder_id: int | None = 
     return job_id
 
 
+KIND_WORDS = {"url": "a link", "text": "pasted text", "photo": "photos"}
+
+
+def _name(user_id: int) -> str:
+    row = db.one("SELECT display_name FROM users WHERE id = ?", (user_id,))
+    return row["display_name"] if row else f"person {user_id}"
+
+
 def _run(job_id: str, user_id: int, kind: str, payload, folder_id: int | None) -> None:
-    # the importing person's AI: their own keys, the server's, or none when the admin isn't sharing it
+    who = _name(user_id)
+    label = payload if kind == "url" else KIND_WORDS.get(kind, kind)
+    log.info("Importing %s for %s: %s", KIND_WORDS.get(kind, kind), who, str(label)[:200])
+    # the importing person's AI: their own keys, the server's, or none when the admin turned it off for them
     with ai_providers.acting_for(user_id):
         _work(job_id, user_id, kind, payload, folder_id)
+    row = db.one("SELECT status, message, recipe_id FROM jobs WHERE id = ?", (job_id,))
+    if row is None:
+        return
+    if row["status"] == "failed":
+        log.warning("Import for %s failed: %s", who, row["message"])
+    elif row["recipe_id"]:
+        recipe = db.one("SELECT title, video, image FROM recipes WHERE id = ?", (row["recipe_id"],))
+        if recipe and row["message"] == "You already saved this one.":
+            log.info("%s already had \"%s\" (recipe %s)", who, recipe["title"], row["recipe_id"])
+        elif recipe:
+            log.info(
+                "Saved \"%s\" (recipe %s) for %s: %s, %s%s",
+                recipe["title"], row["recipe_id"], who,
+                "read by the AI" if quota.ai_was_used() else "read without AI",
+                "video kept" if recipe["video"] else "no video",
+                f". {row['message']}" if row["message"] else "",
+            )
+    db.reset_connection()
 
 
 def _work(job_id: str, user_id: int, kind: str, payload, folder_id: int | None) -> None:

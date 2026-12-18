@@ -1,0 +1,98 @@
+/// What a request that changed something did, in plain words, for the phone's log.
+///
+/// Every change that worked is one line in the phone's log (a change that failed is already there as a warning,
+/// with the server's reason). Reading isn't logged, and neither is what was sent: it can hold passwords and keys.
+library;
+
+final List<(String, RegExp, String)> _actions = [
+  for (final (method, pattern, words) in const [
+    ('POST', r'/api/auth/login', 'Signed in'),
+    ('POST', r'/api/auth/logout', 'Signed out'),
+    ('POST', r'/api/auth/setup', "Set up the server's first account"),
+    ('POST', r'/api/auth/register', 'Made an account with an invite'),
+    ('PUT', r'/api/me', 'Changed my name'),
+    ('PUT', r'/api/me/password', 'Changed my password'),
+    ('POST', r'/api/imports', 'Started importing a recipe'),
+    ('POST', r'/api/imports/photos', 'Started importing a recipe from photos'),
+    ('DELETE', r'/api/imports/([\w-]+)', 'Cleared an import from the list'),
+    ('POST', r'/api/recipes', 'Wrote a new recipe'),
+    ('PUT', r'/api/recipes/(\d+)', 'Edited recipe {0}'),
+    ('DELETE', r'/api/recipes/(\d+)', 'Deleted recipe {0}'),
+    ('POST', r'/api/recipes/(\d+)/image', 'Changed the photo of recipe {0}'),
+    ('DELETE', r'/api/recipes/(\d+)/image', 'Removed the photo of recipe {0}'),
+    ('DELETE', r'/api/recipes/(\d+)/video', 'Removed the video of recipe {0}'),
+    ('POST', r'/api/recipes/(\d+)/nutrition', 'Asked for nutrition for recipe {0}'),
+    ('POST', r'/api/recipes/(\d+)/cheaper', 'Asked for cheaper swaps for recipe {0}'),
+    ('POST', r'/api/recipes/(\d+)/cheaper/apply', 'Applied cheaper swaps to recipe {0}'),
+    ('POST', r'/api/recipes/(\d+)/copy', 'Saved a copy of recipe {0}'),
+    ('POST', r'/api/recipes/(\d+)/share', 'Made a share link for recipe {0}'),
+    ('DELETE', r'/api/recipes/(\d+)/share', 'Turned off the share link of recipe {0}'),
+    ('POST', r'/api/shared/([\w-]+)/save', 'Saved a shared recipe'),
+    ('POST', r'/api/folders', 'Made a folder'),
+    ('PUT', r'/api/folders/(\d+)', 'Renamed folder {0}'),
+    ('DELETE', r'/api/folders/(\d+)', 'Deleted folder {0}'),
+    ('POST', r'/api/folders/(\d+)/recipes', 'Added recipes to folder {0}'),
+    ('DELETE', r'/api/folders/(\d+)/recipes/(\d+)', 'Took recipe {1} out of folder {0}'),
+    ('POST', r'/api/folders/(\d+)/invite', 'Made an invite link for folder {0}'),
+    ('DELETE', r'/api/folders/(\d+)/members/(\d+)', 'Removed person {1} from folder {0}'),
+    ('POST', r'/api/invites/([\w-]+)/accept', 'Joined with an invite link'),
+    ('POST', r'/api/lists', 'Made a grocery list'),
+    ('PUT', r'/api/lists/(\d+)', 'Renamed grocery list {0}'),
+    ('DELETE', r'/api/lists/(\d+)', 'Deleted grocery list {0}'),
+    ('POST', r'/api/lists/(\d+)/items', 'Added an item to grocery list {0}'),
+    ('PUT', r'/api/lists/(\d+)/items/(\d+)', 'Changed an item on grocery list {0}'),
+    ('DELETE', r'/api/lists/(\d+)/items/(\d+)', 'Deleted an item from grocery list {0}'),
+    ('POST', r'/api/lists/(\d+)/recipes', 'Added ingredients to grocery list {0}'),
+    ('POST', r'/api/lists/(\d+)/clear', 'Cleared the ticked items on grocery list {0}'),
+    ('POST', r'/api/lists/(\d+)/invite', 'Made an invite link for grocery list {0}'),
+    ('DELETE', r'/api/lists/(\d+)/members/(\d+)', 'Removed person {1} from grocery list {0}'),
+    ('POST', r'/api/plan', 'Added a meal to the plan'),
+    ('PUT', r'/api/plan/(\d+)', 'Moved or changed meal {0} in the plan'),
+    ('DELETE', r'/api/plan/(\d+)', 'Took meal {0} off the plan'),
+    ('POST', r'/api/plan/to-list', "Added the plan's ingredients to a grocery list"),
+    ('POST', r'/api/users', 'Added a person'),
+    ('PUT', r'/api/users/(\d+)/password', 'Set a new password for person {0}'),
+    ('PUT', r'/api/users/(\d+)/limits', 'Changed the limits and AI switch for person {0}'),
+    ('DELETE', r'/api/users/(\d+)', 'Deleted person {0}'),
+    ('PUT', r'/api/settings', 'Changed listening to videos'),
+    ('POST', r'/api/settings/test-ai', 'Tested an Ollama address'),
+    ('POST', r'/api/settings/instagram-cookies', 'Uploaded an Instagram sign-in file'),
+    ('DELETE', r'/api/settings/instagram-cookies', 'Removed the Instagram sign-in file'),
+    ('POST', r'/api/settings/login/(\w+)', 'Signed the server in to {0}'),
+    ('DELETE', r'/api/settings/login/(\w+)', 'Signed the server out of {0}'),
+    ('POST', r'/api/settings/ai/(\w+)/test', 'Tested {0}: working, saved and switched on'),
+    ('PUT', r'/api/settings/ai/(\w+)', 'Changed {0} (switch or model)'),
+    ('DELETE', r'/api/settings/ai/(\w+)', "Removed {0}'s key or address"),
+    ('PUT', r'/api/settings/ai-order', 'Changed the order of the AIs'),
+    ('PUT', r'/api/settings/ai-source', "Chose whose AI reads my recipes (the server's or my own keys)"),
+    ('POST', r'/api/storage/test', 'Connected cloud storage (test file written, read back and deleted)'),
+    ('PUT', r'/api/storage', 'Changed cloud storage (switch or limit)'),
+    ('POST', r'/api/storage/move', 'Started moving videos and photos'),
+    ('DELETE', r'/api/storage', 'Disconnected cloud storage'),
+  ])
+    (method, RegExp('^$pattern/?\$'), words),
+];
+
+const _names = {'ollama': 'Ollama', 'gemini': 'Google Gemini', 'claude': 'Claude', 'openai': 'ChatGPT',
+  'instagram': 'Instagram', 'tiktok': 'TikTok', 'facebook': 'Facebook'};
+
+/// [what] is "POST /api/recipes/7"; null for reading, which isn't logged.
+String? describeAction(String what) {
+  final space = what.indexOf(' ');
+  if (space < 0) return null;
+  final method = what.substring(0, space);
+  final path = what.substring(space + 1).split('?').first;
+  if (method == 'GET' || !path.startsWith('/api/')) return null;
+  for (final (wanted, pattern, words) in _actions) {
+    if (wanted != method) continue;
+    final found = pattern.firstMatch(path);
+    if (found == null) continue;
+    var text = words;
+    for (var i = 0; i < found.groupCount; i++) {
+      final value = found.group(i + 1) ?? '';
+      text = text.replaceAll('{$i}', _names[value] ?? value);
+    }
+    return text;
+  }
+  return '$method $path';
+}

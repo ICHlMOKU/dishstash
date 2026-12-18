@@ -813,9 +813,10 @@ def test_limits_per_person_for_ai_and_storage(clients, monkeypatch):
         settings.put("ollama_model", "")
 
 
-def test_own_ai_keys_and_the_admins_sharing_switch(clients, clean_ai, monkeypatch):
-    """A person can use the server's AI or their own keys. The admin can stop sharing the server's AI; then
-    people on it get recipes read without AI, while people on their own keys carry on, without the admin's limit."""
+def test_own_ai_keys_and_the_admins_switch_per_person(clients, clean_ai, monkeypatch):
+    """A person can use the server's AI or their own keys. The admin can turn the server's AI off for one person;
+    then that person gets recipes read without AI (others aren't touched), and on their own keys they carry on,
+    without the admin's limit."""
     from app import ai, ai_providers, settings
     from tests.test_ai_providers import turn_on
 
@@ -839,23 +840,26 @@ def test_own_ai_keys_and_the_admins_sharing_switch(clients, clean_ai, monkeypatc
 
     # By default Omid uses the server's AI.
     mine = omid.get("/api/settings").json()
-    assert mine["ai_source"] == "server" and mine["ai_shared"] is True and mine["server_ai_ready"] is True
+    assert mine["ai_source"] == "server" and mine["ai_allowed"] is True and mine["server_ai_ready"] is True
     assert "instagram_login" not in mine
     assert omid.get("/api/auth/status").json()["ai_enabled"] is True
     assert wait_for(omid, omid.post("/api/imports", json={"text": text}).json()["id"])["message"] == ""
     assert seen[-1] == [("gemini", None, "0000")]
 
-    # Only the admin turns sharing off, and the admin has no "own keys" to pick.
-    assert omid.put("/api/settings/ai-shared", json={"shared": False}).status_code == 403
+    # Only the admin turns it off, for one person; the admin has no "own keys" to pick.
+    assert omid.put(f"/api/users/{omid_id}/limits", json={"ai_allowed": False}).status_code == 403
     assert owner.put("/api/settings/ai-source", json={"source": "own"}).status_code == 400
-    assert owner.put("/api/settings/ai-shared", json={"shared": False}).json()["ai_shared"] is False
+    assert owner.put(f"/api/users/{omid_id}/limits", json={"ai_allowed": False}).status_code == 200
     try:
+        assert next(p for p in owner.get("/api/users").json() if p["id"] == omid_id)["ai_allowed"] is False
+        assert all(p["ai_allowed"] for p in owner.get("/api/users").json() if p["id"] != omid_id)
+        assert omid.get("/api/settings").json()["ai_allowed"] is False
         assert omid.get("/api/auth/status").json()["ai_enabled"] is False
         job = wait_for(omid, omid.post("/api/imports", json={"text": text.replace("Soup", "Onion soup")}).json()["id"])
         assert job["status"] == "done"
-        assert job["message"] == "Read without AI: the admin turned off the shared AI."
+        assert job["message"] == "Read without AI: the admin turned off their AI for you."
         r = omid.post(f"/api/recipes/{job['recipe']['id']}/nutrition")
-        assert r.status_code == 503 and "turned off the shared AI" in r.json()["detail"]
+        assert r.status_code == 503 and "turned off their AI for you" in r.json()["detail"]
         # The admin still has the AI.
         assert owner.get("/api/auth/status").json()["ai_enabled"] is True
         assert wait_for(owner, owner.post("/api/imports", json={"text": text.replace("Soup", "Admin soup")}).json()["id"])["message"] == ""
@@ -876,7 +880,7 @@ def test_own_ai_keys_and_the_admins_sharing_switch(clients, clean_ai, monkeypatc
         assert next(p for p in added["ai_providers"] if p["kind"] == "gemini")["key_hint"] == "…7777"
         assert ai_providers.load("gemini").key == "AIza-server-key-0000"
         assert "7777" not in json.dumps(owner.get("/api/settings").json())
-        owner.put(f"/api/users/{omid_id}/limits", json={"ai_daily_limit": 0, "storage_limit_mb": None})
+        owner.put(f"/api/users/{omid_id}/limits", json={"ai_daily_limit": 0, "storage_limit_mb": None, "ai_allowed": False})
         job = wait_for(omid, omid.post("/api/imports", json={"text": text.replace("Soup", "Leek soup")}).json()["id"])
         assert job["message"] == "" and seen[-1] == [("gemini", omid_id, "7777")]
         assert omid.get("/api/auth/status").json()["ai_enabled"] is True
@@ -889,8 +893,7 @@ def test_own_ai_keys_and_the_admins_sharing_switch(clients, clean_ai, monkeypatc
             assert r.status_code == 400 and "private or home-network" in r.json()["detail"], (address, r.json())
         assert not any("192.168" in s["url"] or "localhost" in s["url"] or "10.0.0.5" in s["url"] for s in web.sent)
     finally:
-        settings.put("ai_shared", "true")
-        owner.put(f"/api/users/{omid_id}/limits", json={"ai_daily_limit": None, "storage_limit_mb": None})
+        owner.put(f"/api/users/{omid_id}/limits", json={"ai_daily_limit": None, "storage_limit_mb": None, "ai_allowed": True})
 
 
 class FakeBucket:
@@ -1020,3 +1023,33 @@ def test_cloud_storage_for_photos_and_videos(clients, monkeypatch):
     finally:
         for key in ("cloud_endpoint", "cloud_bucket", "cloud_key_id", "cloud_secret", "cloud_region", "cloud_on", "cloud_limit_gb", "cloud_full"):
             settings.put(key, "")
+
+
+def test_the_server_log_names_who_changed_what(clients):
+    """Every change that worked is one plain line with the person's name; failures say why; no secrets."""
+    from app import activity, logbook
+
+    owner, _ = clients
+    logbook.setup()
+    assert activity.describe("DELETE", "/api/folders/4/recipes/12") == "took recipe 12 out of folder 4"
+    assert activity.describe("PUT", "/api/recipes/7") == "edited recipe 7"
+    assert activity.describe("GET", "/api/recipes") is None
+    assert activity.describe("POST", "/api/storage/test") is None  # writes its own, fuller line
+
+    stranger = TestClient(owner.app)
+    assert stranger.post("/api/auth/login", json={"username": "sam", "password": "not-it-123"}).status_code == 401
+    recipe = owner.post("/api/recipes", json={"title": "Log soup", "ingredients": ["1 leek"]}).json()
+    owner.put(f"/api/recipes/{recipe['id']}", json={**owner.get(f"/api/recipes/{recipe['id']}").json(), "title": "Log soup 2"})
+    failed = wait_for(owner, owner.post("/api/imports", json={"text": "hello"}).json()["id"])
+    assert failed["status"] == "failed"
+    owner.delete(f"/api/recipes/{recipe['id']}")
+
+    texts = [line["message"] for line in owner.get("/api/logs").json()["lines"]]
+    joined = "\n".join(texts)
+    assert "Sign-in failed for username 'sam'" in joined and "wrong password" in joined
+    assert "not-it-123" not in joined
+    assert "Sam wrote a new recipe" in joined
+    assert f"Sam edited recipe {recipe['id']}" in joined
+    assert f"Sam deleted recipe {recipe['id']}" in joined
+    assert "Importing pasted text for Sam" in joined
+    assert "Import for Sam failed:" in joined

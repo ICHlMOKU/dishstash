@@ -34,6 +34,9 @@ void main() {
     final own = Member(id: 3, username: 'omid', displayName: 'Omid', isAdmin: false, recipeCount: 0, isYou: false,
         aiDailyLimit: 5, aiUsedToday: 7, aiSource: 'own');
     expect(usageLine(own), '7 AI today (own keys)  ·  0 MB');
+    final off = Member(id: 4, username: 'lina', displayName: 'Lina', isAdmin: false, recipeCount: 0, isYou: false,
+        aiAllowed: false, storageUsedBytes: 335544320);
+    expect(usageLine(off), 'Your AI off  ·  320 MB');
   });
 
   test('typed limits: empty is no limit, storage is in GB', () {

@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api/api.dart';
 import '../api/models.dart';
+import '../util/app_log.dart';
 import '../util/units.dart';
 
 /// Who is signed in, to which server, and the recipe imports that are running.
@@ -74,6 +75,7 @@ class AppState extends ChangeNotifier {
 
   /// How amounts and oven temperatures are shown on this phone.
   Future<void> setUnits(Units value) async {
+    if (units != value) AppLog.info('Units: ${value.label}');
     units = value;
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
@@ -167,6 +169,7 @@ class AppState extends ChangeNotifier {
     final check = await checkServer(address);
     if (!check.ok) throw ApiException(check.problem!);
     final normalized = check.address;
+    AppLog.info('Connecting to $normalized${check.version.isEmpty ? '' : ' (Dishstash ${check.version})'}');
     final probe = _bare(normalized);
     final status = await probe.get('/api/auth/status') as Map;
     server = normalized;
@@ -235,6 +238,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> changeServer() async {
+    AppLog.info('Left the server $server to use a different one');
     await signOut();
     server = null;
     _api = null;
