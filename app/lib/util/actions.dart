@@ -12,6 +12,13 @@ final List<(String, RegExp, String)> _actions = [
     ('POST', r'/api/auth/register', 'Made an account with an invite'),
     ('PUT', r'/api/me', 'Changed my name'),
     ('PUT', r'/api/me/password', 'Changed my password'),
+    ('PUT', r'/api/me/settings', ''),
+    ('POST', r'/api/me/export', 'Asked for an export of my recipes (opens in the browser)'),
+    ('POST', r'/api/me/import', 'Opened the page to import recipes (in the browser)'),
+    ('POST', r'/api/backups', 'Backed up the server now'),
+    ('POST', r'/api/backups/([\w.-]+)/restore', 'Restored the server from backup {0}'),
+    ('POST', r'/api/backups/([\w.-]+)/download', 'Asked to download backup {0} (opens in the browser)'),
+    ('POST', r'/api/backups/upload', 'Opened the page to restore the server from a file (in the browser)'),
     ('POST', r'/api/imports', 'Started importing a recipe'),
     ('POST', r'/api/imports/photos', 'Started importing a recipe from photos'),
     ('DELETE', r'/api/imports/([\w-]+)', 'Cleared an import from the list'),
@@ -76,7 +83,7 @@ final List<(String, RegExp, String)> _actions = [
 const _names = {'ollama': 'Ollama', 'gemini': 'Google Gemini', 'claude': 'Claude', 'openai': 'ChatGPT',
   'instagram': 'Instagram', 'tiktok': 'TikTok', 'facebook': 'Facebook'};
 
-/// [what] is "POST /api/recipes/7"; null for reading, which isn't logged.
+/// [what] is "POST /api/recipes/7"; null for reading, and for changes logged another way.
 String? describeAction(String what) {
   final space = what.indexOf(' ');
   if (space < 0) return null;
@@ -87,6 +94,7 @@ String? describeAction(String what) {
     if (wanted != method) continue;
     final found = pattern.firstMatch(path);
     if (found == null) continue;
+    if (words.isEmpty) return null; // logged another way
     var text = words;
     for (var i = 0; i < found.groupCount; i++) {
       final value = found.group(i + 1) ?? '';

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'native.dart';
 import 'screens/connect_screen.dart';
 import 'screens/home_shell.dart';
+import 'screens/new_password_screen.dart';
 import 'state/app_state.dart';
 import 'theme.dart';
 import 'util/app_log.dart';
@@ -84,6 +85,7 @@ class _Root extends StatelessWidget {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
     if (!state.signedIn) return const ConnectScreen();
+    if (state.user!.mustChangePassword) return const NewPasswordScreen();
     return const HomeShell();
   }
 }

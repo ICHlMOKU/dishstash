@@ -68,6 +68,35 @@ def _ai_for(user: dict | None) -> bool:
         return ai.configured()
 
 
+# The app's own choices kept with the account, so a new phone or a reinstall gets them back.
+APP_SETTINGS = {"units": ("asWritten", "metric", "us")}
+
+
+def app_settings(user_id: int) -> dict:
+    rows = db.all_rows("SELECT key, value FROM user_settings WHERE user_id = ? AND key LIKE 'app:%'", (user_id,))
+    return {row["key"][4:]: row["value"] for row in rows if row["key"][4:] in APP_SETTINGS}
+
+
+class AppSettings(BaseModel):
+    units: str | None = None
+
+
+@router.put("/me/settings")
+def save_app_settings(body: AppSettings, user=Depends(auth.current_user)):
+    for key, allowed in APP_SETTINGS.items():
+        value = getattr(body, key)
+        if value is None:
+            continue
+        if value not in allowed:
+            raise HTTPException(400, f"{key} can't be {value}.")
+        db.execute(
+            "INSERT INTO user_settings (user_id, key, value) VALUES (?, ?, ?) "
+            "ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value",
+            (user["id"], f"app:{key}", value),
+        )
+    return app_settings(user["id"])
+
+
 @router.get("/auth/status")
 def status(request: Request):
     user = auth.user_from_request(request)
@@ -77,6 +106,7 @@ def status(request: Request):
         "user": user,
         "ai_enabled": _ai_for(user),
         "storage_note": cloud.note() if user and user["is_admin"] else "",
+        "settings": app_settings(user["id"]) if user else {},
     }
 
 
@@ -146,7 +176,11 @@ def change_password(body: PasswordBody, request: Request, user=Depends(auth.curr
         raise HTTPException(400, "Your current password isn't right.")
     if len(body.new_password) < 6:
         raise HTTPException(400, "Passwords need at least 6 characters.")
-    db.execute("UPDATE users SET password_hash = ? WHERE id = ?", (auth.hash_password(body.new_password), user["id"]))
+    if body.new_password == body.current_password:
+        raise HTTPException(400, "Choose a password that's different from the one you were given.")
+    db.execute("UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?",
+               (auth.hash_password(body.new_password), user["id"]))
+    log.info("%s changed their password", user["display_name"])
     token = auth.request_token(request)
     db.execute("DELETE FROM sessions WHERE user_id = ? AND token != ?", (user["id"], token or ""))
     return {"ok": True}

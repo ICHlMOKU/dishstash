@@ -14,7 +14,8 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.concurrency import run_in_threadpool
 
 from . import activity, auth, cloud, db, logbook
-from .routes import admin, auth_routes, folders, groceries, imports, invites, plan, recipes, share, storage
+from . import backup
+from .routes import admin, auth_routes, backups, folders, groceries, imports, invites, plan, recipes, share, storage
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 # uvicorn sets up logging before this file loads, which leaves basicConfig without effect and hid every
@@ -31,6 +32,7 @@ db.init()
 logbook.setup()
 VERSION = os.environ.get("DISHSTASH_VERSION", "dev")
 _app_log.info("Dishstash server %s started; data in %s, videos in %s", VERSION, db.DATA_DIR, db.VIDEO_DIR)
+backup.start_nightly()
 
 app = FastAPI(title="Dishstash", docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -54,7 +56,7 @@ async def no_cache_api(request: Request, call_next):
     return response
 
 
-for module in (auth_routes, invites, recipes, imports, folders, groceries, plan, admin, share, storage):
+for module in (auth_routes, invites, recipes, imports, folders, groceries, plan, admin, share, storage, backups):
     app.include_router(module.router)
 
 

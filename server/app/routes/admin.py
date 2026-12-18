@@ -126,6 +126,8 @@ def set_limits(user_id: int, body: Limits, user=Depends(auth.admin_user)):
 @router.post("/users")
 def add_user(body: NewUser, user=Depends(auth.admin_user)):
     user_id = auth.create_user(body.username, body.password, body.display_name)
+    # the password you made is only to get them in: the app asks them for their own at the first sign-in
+    db.execute("UPDATE users SET must_change_password = 1 WHERE id = ?", (user_id,))
     return {"id": user_id}
 
 
@@ -135,7 +137,8 @@ def reset_password(user_id: int, body: PasswordReset, user=Depends(auth.admin_us
         raise HTTPException(400, "Passwords need at least 6 characters.")
     if db.one("SELECT 1 FROM users WHERE id = ?", (user_id,)) is None:
         raise HTTPException(404, "That person isn't on this server.")
-    db.execute("UPDATE users SET password_hash = ? WHERE id = ?", (auth.hash_password(body.password), user_id))
+    db.execute("UPDATE users SET password_hash = ?, must_change_password = 1 WHERE id = ?",
+               (auth.hash_password(body.password), user_id))
     db.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
     return {"ok": True}
 

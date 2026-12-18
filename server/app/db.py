@@ -226,6 +226,9 @@ def init() -> None:
     if "ai_source" not in user_columns:
         c.execute("ALTER TABLE users ADD COLUMN ai_source TEXT NOT NULL DEFAULT 'server'")
     # whether the admin lets this person use the server's AI (per person, set in People)
+    # a password the admin set (new account or reset) is changed by its owner at the next sign-in
+    if "must_change_password" not in user_columns:
+        c.execute("ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0")
     if "ai_allowed" not in user_columns:
         c.execute("ALTER TABLE users ADD COLUMN ai_allowed INTEGER NOT NULL DEFAULT 1")
     if c.execute("SELECT 1 FROM settings WHERE key = 'ai_shared' AND value = 'false'").fetchone():

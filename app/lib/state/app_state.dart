@@ -80,6 +80,25 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('units', value.name);
+    // kept with the account too, so a reinstall or another phone gets it back
+    if (signedIn) {
+      unawaited(api.put('/api/me/settings', {'units': value.name}).then((_) {}, onError: (Object _) {}));
+    }
+  }
+
+  /// The choices kept with the account, from the server: they win over this phone's, which may be a reinstall.
+  Future<void> _takeSettings(Object? remote) async {
+    if (remote is! Map) return;
+    final name = remote['units'];
+    if (name is String) {
+      final saved = Units.fromName(name);
+      if (saved != units) {
+        units = saved;
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('units', saved.name);
+        AppLog.info('Units from your account: ${saved.label}');
+      }
+    }
   }
 
   Future<void> _save() async {
@@ -218,6 +237,7 @@ class AppState extends ChangeNotifier {
     final rawUser = status['user'];
     aiEnabled = status['ai_enabled'] == true;
     storageNote = (status['storage_note'] ?? '').toString();
+    await _takeSettings(status['settings']);
     if (rawUser is Map) {
       user = User.fromJson(Map<String, dynamic>.from(rawUser));
       await _save();

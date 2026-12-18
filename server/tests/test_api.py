@@ -922,6 +922,17 @@ class FakeBucket:
         if method == "PUT":
             self.objects[path] = body
             return Answer(200, {})
+        if method == "GET" and "list-type=2" in url:
+            from urllib.parse import parse_qs, urlparse as parse
+
+            prefix = parse_qs(parse(url).query).get("prefix", [""])[0]
+            inside = path.rstrip("/") + "/"
+            keys = sorted(k[len(inside):] for k in self.objects if k.startswith(inside + prefix))
+            answer = Answer(200, {})
+            answer.text = "<ListBucketResult>" + "".join(
+                f"<Contents><Key>{k}</Key><Size>{len(self.objects[inside + k])}</Size></Contents>" for k in keys
+            ) + "<IsTruncated>false</IsTruncated></ListBucketResult>"
+            return answer
         if method == "GET":
             if path not in self.objects:
                 return Answer(404, {})
@@ -1053,3 +1064,133 @@ def test_the_server_log_names_who_changed_what(clients):
     assert f"Sam deleted recipe {recipe['id']}" in joined
     assert "Importing pasted text for Sam" in joined
     assert "Import for Sam failed:" in joined
+
+
+def test_a_password_the_admin_made_is_changed_at_first_sign_in_and_settings_follow_the_account(clients):
+    owner, _ = clients
+    assert owner.post("/api/users", json={"username": "neda", "password": "given-pass-1", "display_name": "Neda"}).status_code == 200
+    neda = TestClient(owner.app)
+    assert neda.post("/api/auth/login", json={"username": "neda", "password": "given-pass-1"}).status_code == 200
+    assert neda.get("/api/auth/status").json()["user"]["must_change_password"] is True
+    same = neda.put("/api/me/password", json={"current_password": "given-pass-1", "new_password": "given-pass-1"})
+    assert same.status_code == 400
+    assert neda.put("/api/me/password", json={"current_password": "given-pass-1", "new_password": "her-own-pass"}).status_code == 200
+    assert neda.get("/api/auth/status").json()["user"]["must_change_password"] is False
+    # a reset by the admin asks again
+    neda_id = next(p["id"] for p in owner.get("/api/users").json() if p["username"] == "neda")
+    owner.put(f"/api/users/{neda_id}/password", json={"password": "reset-pass-2"})
+    again = TestClient(owner.app)
+    assert again.post("/api/auth/login", json={"username": "neda", "password": "reset-pass-2"}).status_code == 200
+    assert again.get("/api/auth/status").json()["user"]["must_change_password"] is True
+    # the admin and people who joined with an invite chose their own
+    assert owner.get("/api/auth/status").json()["user"]["must_change_password"] is False
+
+    # Settings follow the account: a new phone signing in gets them back.
+    assert again.get("/api/auth/status").json()["settings"] == {}
+    assert again.put("/api/me/settings", json={"units": "metric"}).json() == {"units": "metric"}
+    assert again.put("/api/me/settings", json={"units": "kilos"}).status_code == 400
+    fresh = TestClient(owner.app)
+    fresh.post("/api/auth/login", json={"username": "neda", "password": "reset-pass-2"})
+    assert fresh.get("/api/auth/status").json()["settings"] == {"units": "metric"}
+
+
+def test_export_my_recipes_and_import_them_back(clients):
+    """One file with someone's recipes, photos, folders and grocery lists; importing it into an empty account
+    brings them all back, and importing it twice doesn't double anything."""
+    import io
+    import zipfile
+
+    owner, _ = clients
+    assert owner.post("/api/users", json={"username": "kian", "password": "kian-pass-1", "display_name": "Kian"}).status_code == 200
+    kian = TestClient(owner.app)
+    kian.post("/api/auth/login", json={"username": "kian", "password": "kian-pass-1"})
+    soup = kian.post("/api/recipes", json={"title": "Ash reshteh", "ingredients": ["1 cup lentils", "200g noodles"],
+                                           "steps": ["Cook."], "source_url": "https://example.com/ash"}).json()
+    kian.post(f"/api/recipes/{soup['id']}/image", files={"file": ("ash.jpg", small_jpeg(), "image/jpeg")})
+    kian.post("/api/recipes", json={"title": "Kuku sabzi", "ingredients": ["6 eggs", "herbs"]})
+    folder = kian.post("/api/folders", json={"name": "Persian"}).json()
+    assert kian.post(f"/api/folders/{folder["id"]}/recipes", json={"recipe_id": soup["id"]}).status_code == 200
+    kian.put("/api/me/settings", json={"units": "us"})
+
+    link = kian.post("/api/me/export", json={"videos": True}).json()["url"]
+    assert link.startswith("/export/") and len(link) > 30
+    response = TestClient(owner.app).get(link)  # the phone's browser: no sign-in, the link is the key
+    assert response.status_code == 200 and response.headers["content-type"] == "application/zip"
+    assert "dishstash-recipes-" in response.headers["content-disposition"]
+    archive = zipfile.ZipFile(io.BytesIO(response.content))
+    data = json.loads(archive.read("export.json"))
+    assert data["format"] == "dishstash-export" and len(data["recipes"]) == 2
+    ash = next(r for r in data["recipes"] if r["title"] == "Ash reshteh")
+    assert ash["image"] in archive.namelist()
+    assert data["folders"] == [{"name": "Persian", "recipes": [data["recipes"].index(ash)]}]
+    assert data["settings"] == {"units": "us"}
+    assert TestClient(owner.app).get("/export/made-up-token").status_code == 410
+
+    # Into a new, empty account (a reinstall on another server works the same way).
+    assert owner.post("/api/users", json={"username": "kian2", "password": "kian-pass-2", "display_name": "Kian"}).status_code == 200
+    other = TestClient(owner.app)
+    other.post("/api/auth/login", json={"username": "kian2", "password": "kian-pass-2"})
+    page_link = other.post("/api/me/import").json()["url"]
+    browser = TestClient(owner.app)
+    assert "Import recipes into Dishstash" in browser.get(page_link).text
+    done = browser.post(page_link, files={"file": ("export.zip", response.content, "application/zip")})
+    assert done.status_code == 200 and "2 recipes added" in done.text
+    assert browser.post(page_link, files={"file": ("export.zip", response.content, "application/zip")}).status_code == 410  # used once
+    mine = other.get("/api/recipes").json()
+    titles = sorted(r["title"] for r in (mine["recipes"] if isinstance(mine, dict) else mine))
+    assert titles == ["Ash reshteh", "Kuku sabzi"]
+    folders = other.get("/api/folders").json()
+    assert any(f["name"] == "Persian" and f["recipe_count"] == 1 for f in (folders["folders"] if isinstance(folders, dict) else folders))
+    assert other.get("/api/auth/status").json()["settings"] == {"units": "us"}
+
+    # Again: nothing doubles up.
+    again = TestClient(owner.app)
+    second = again.post(other.post("/api/me/import").json()["url"], files={"file": ("export.zip", response.content, "application/zip")})
+    assert "0 recipes added" in second.text and "2 you already had" in second.text
+    bad = TestClient(owner.app).post(other.post("/api/me/import").json()["url"], files={"file": ("notes.zip", b"not a zip", "application/zip")})
+    assert bad.status_code == 400 and "a Dishstash export" in bad.text
+
+
+def test_server_backups_nightly_copy_restore_and_cloud(clients, monkeypatch):
+    from app import backup, cloud, db, settings
+
+    owner, guest = clients
+    assert guest.get("/api/backups").status_code == 403
+    state = owner.post("/api/backups").json()
+    first = state["backups"][0]
+    assert first["kind"] == "manual" and first["on_server"] and not first["in_cloud"]
+
+    # Something changes, then the backup is restored: the change is gone, and the state before was kept.
+    recipe = owner.post("/api/recipes", json={"title": "Made after the backup", "ingredients": ["salt"]}).json()
+    assert owner.post(f"/api/backups/{first['name']}/restore").status_code == 200
+    assert db.one("SELECT 1 FROM recipes WHERE id = ?", (recipe["id"],)) is None
+    kinds = [b["kind"] for b in owner.get("/api/backups").json()["backups"]]
+    assert "before-restore" in kinds
+    assert owner.post("/api/backups/../../etc/passwd/restore").status_code in (400, 404)
+
+    # Download a copy through the browser, and restore from that file.
+    link = owner.post(f"/api/backups/{first['name']}/download").json()["url"]
+    copy = TestClient(owner.app).get(link)
+    assert copy.status_code == 200 and copy.content[:15] == b"SQLite format 3"
+    page = owner.post("/api/backups/upload").json()["url"]
+    assert TestClient(owner.app).post(page, files={"file": ("x.db", b"not a database at all", "application/octet-stream")}).status_code == 400
+    page = owner.post("/api/backups/upload").json()["url"]
+    restored = TestClient(owner.app).post(page, files={"file": (first["name"], copy.content, "application/octet-stream")})
+    assert restored.status_code == 200 and "Restored" in restored.text
+
+    # With cloud storage connected, each backup is copied there too, and can be restored from there.
+    bucket = FakeBucket()
+    monkeypatch.setattr(cloud.httpx, "Client", bucket)
+    cloud.save_config(cloud.Config("b2", "https://s3.us-west-004.backblazeb2.com", "dishstash-photos", "004keyid", "K004-secret-abcd", "us-west-004"))
+    try:
+        made = backup.make_backup("auto")
+        assert f"/dishstash-photos/backups/{made.name}" in bucket.objects
+        assert int(settings.get("cloud_backup_bytes")) == made.stat().st_size
+        made.unlink()  # a dead disk: only the cloud copy is left
+        listed = next(b for b in owner.get("/api/backups").json()["backups"] if b["name"] == made.name)
+        assert listed["in_cloud"] and not listed["on_server"]
+        assert owner.post(f"/api/backups/{made.name}/restore").status_code == 200
+        assert (backup.backup_dir() / made.name).is_file()
+    finally:
+        for key in ("cloud_endpoint", "cloud_bucket", "cloud_key_id", "cloud_secret", "cloud_region", "cloud_backup_bytes"):
+            settings.put(key, "")

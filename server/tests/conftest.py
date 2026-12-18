@@ -7,6 +7,7 @@ import pytest
 
 DATA = tempfile.mkdtemp(prefix="dishstash-test-")
 os.environ["DISHSTASH_DATA"] = DATA
+os.environ["DISHSTASH_AUTO_BACKUP"] = "false"
 os.environ.setdefault("OLLAMA_URL", "")
 os.environ.setdefault("OLLAMA_MODEL", "")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))

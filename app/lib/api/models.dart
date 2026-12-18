@@ -25,13 +25,14 @@ List<Map<String, dynamic>> _maps(dynamic value) {
 }
 
 class User {
-  User({required this.id, required this.username, required this.displayName, required this.isAdmin});
+  User({required this.id, required this.username, required this.displayName, required this.isAdmin, this.mustChangePassword = false});
 
   factory User.fromJson(Map<String, dynamic> json) => User(
         id: _int(json['id']),
         username: _str(json['username']),
         displayName: _str(json['display_name']),
         isAdmin: _bool(json['is_admin']),
+        mustChangePassword: _bool(json['must_change_password']),
       );
 
   final int id;
@@ -39,11 +40,15 @@ class User {
   final String displayName;
   final bool isAdmin;
 
+  /// The admin made (or reset) this password: the app asks for the person's own before anything else.
+  final bool mustChangePassword;
+
   Map<String, dynamic> toJson() => {
         'id': id,
         'username': username,
         'display_name': displayName,
         'is_admin': isAdmin,
+        'must_change_password': mustChangePassword,
       };
 }
 

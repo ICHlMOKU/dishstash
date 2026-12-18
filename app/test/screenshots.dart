@@ -6,10 +6,12 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:dishstash/api/models.dart';
+import 'package:dishstash/screens/backups_screen.dart';
 import 'package:dishstash/screens/connect_screen.dart';
 import 'package:dishstash/screens/cook_screen.dart';
 import 'package:dishstash/screens/home_shell.dart';
 import 'package:dishstash/screens/logs_screen.dart';
+import 'package:dishstash/screens/new_password_screen.dart';
 import 'package:dishstash/screens/people_screen.dart';
 import 'package:dishstash/screens/recipe_screen.dart';
 import 'package:dishstash/screens/settings_screen.dart';
@@ -246,6 +248,17 @@ final _storage = <String, dynamic>{
 };
 final _storageSent = <Map<String, dynamic>>[];
 
+/// Server backups on the fake server.
+final _backups = <Map<String, dynamic>>[
+  {'name': 'dishstash-2026-12-18-0300-auto.db', 'size': 4404019, 'kind': 'auto', 'on_server': true, 'in_cloud': true, 'when': '2026-12-18 03:00'},
+  {'name': 'dishstash-2026-12-17-0300-auto.db', 'size': 4194304, 'kind': 'auto', 'on_server': true, 'in_cloud': true, 'when': '2026-12-17 03:00'},
+  {'name': 'dishstash-2026-12-16-0300-auto.db', 'size': 3984588, 'kind': 'auto', 'on_server': false, 'in_cloud': true, 'when': '2026-12-16 03:00'},
+];
+
+/// The signed-in person's password was made by the admin; and the passwords the app sent to change it.
+bool _mustChange = false;
+final _passwordsSent = <Map<String, dynamic>>[];
+
 /// Smart import as someone who isn't the admin sees it, when a test sets it: their own AIs, none set up yet.
 Map<String, dynamic>? _memberSettings;
 
@@ -303,6 +316,18 @@ http.Client _fakeServer() {
       body = _storage;
     } else if (path == '/api/storage') {
       body = _storage;
+    } else if (request.method == 'POST' && path == '/api/backups') {
+      _backups.insert(0, {'name': 'dishstash-2026-12-18-2101-manual.db', 'size': 4404019, 'kind': 'manual',
+        'on_server': true, 'in_cloud': true, 'when': '2026-12-18 21:01'});
+      body = {'backups': _backups, 'next': '2026-12-19 03:00', 'last': ''};
+    } else if (path == '/api/backups') {
+      body = {'backups': _backups, 'next': '2026-12-19 03:00', 'last': ''};
+    } else if (request.method == 'PUT' && path == '/api/me/password') {
+      _passwordsSent.add(Map<String, dynamic>.from(jsonDecode(request.body) as Map));
+      _mustChange = false;
+      body = {'ok': true};
+    } else if (request.method == 'PUT' && path == '/api/me/settings') {
+      body = jsonDecode(request.body);
     } else if (path == '/api/users') {
       body = _people;
     } else if (request.method == 'PUT' && path.startsWith('/api/users/') && path.endsWith('/limits')) {
@@ -344,7 +369,9 @@ http.Client _fakeServer() {
     } else if (path == '/api/auth/status') {
       body = _memberSettings != null
           ? {'setup_needed': false, 'user': {'id': 2, 'username': 'alex', 'display_name': 'Alex', 'is_admin': false}, 'ai_enabled': false}
-          : {'setup_needed': false, 'user': {'id': 1, 'username': 'sam', 'display_name': 'Sam', 'is_admin': true}, 'ai_enabled': true};
+          : _mustChange
+              ? {'setup_needed': false, 'user': {'id': 3, 'username': 'lina', 'display_name': 'Lina', 'is_admin': false, 'must_change_password': true}, 'ai_enabled': true}
+              : {'setup_needed': false, 'user': {'id': 1, 'username': 'sam', 'display_name': 'Sam', 'is_admin': true}, 'ai_enabled': true};
     }
     if (body == null) return http.Response('{"detail":"not found"}', 404);
     return http.Response.bytes(utf8.encode(jsonEncode(body)), 200, headers: {'content-type': 'application/json'});
@@ -718,6 +745,41 @@ void main() {
     expect(find.text('In the cloud: 8.2 GB of 10 GB  ·  212 files'), findsOneWidget);
     expect(find.text('Cloud storage is 82% full (8.2 GB of 10.0 GB).'), findsOneWidget);
     await _shoot(tester, '14b_storage_connected');
+    await _finish(tester, state);
+  });
+
+  testWidgets('a password the admin made: choose your own before anything else', (tester) async {
+    await _prepare(tester);
+    _mustChange = true;
+    final state = _state()..user = User(id: 3, username: 'lina', displayName: 'Lina', isAdmin: false, mustChangePassword: true);
+    await tester.pumpWidget(_app(state, const NewPasswordScreen()));
+    await _shoot(tester, '15_new_password');
+    await tester.enterText(find.byKey(const ValueKey('given-password')), 'given-pass-1');
+    await tester.enterText(find.byKey(const ValueKey('new-password')), 'my-own-pass');
+    await tester.enterText(find.byKey(const ValueKey('new-password-again')), 'my-own-pas');
+    await tester.tap(find.byKey(const ValueKey('save-password')));
+    await _settle(tester);
+    expect(find.text("The two new passwords aren't the same."), findsOneWidget);
+    expect(_passwordsSent, isEmpty);
+    await tester.enterText(find.byKey(const ValueKey('new-password-again')), 'my-own-pass');
+    await tester.tap(find.byKey(const ValueKey('save-password')));
+    await _settle(tester);
+    expect(_passwordsSent.single, {'current_password': 'given-pass-1', 'new_password': 'my-own-pass'});
+    expect(state.user!.mustChangePassword, false, reason: 'the server cleared it, and the app moves on');
+    await _finish(tester, state);
+  });
+
+  testWidgets('backups: nightly copies, back up now', (tester) async {
+    await _prepare(tester);
+    final state = _state();
+    await tester.pumpWidget(_app(state, const BackupsScreen()));
+    await _shoot(tester, '16_backups');
+    expect(find.text('2026-12-18 03:00  ·  Nightly'), findsOneWidget);
+    expect(find.text('4 MB  ·  in cloud storage'), findsOneWidget); // only in the cloud: the server's disk lost it
+    expect(find.textContaining('in cloud storage'), findsWidgets);
+    await tester.tap(find.byKey(const ValueKey('back-up-now')));
+    await _settle(tester);
+    expect(find.text('2026-12-18 21:01  ·  Made with Back up now'), findsOneWidget);
     await _finish(tester, state);
   });
 

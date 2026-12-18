@@ -1,10 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../native.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../util/app_log.dart';
 import '../util/units.dart';
 import '../widgets/common.dart';
+import 'backups_screen.dart';
 import 'logs_screen.dart';
 import 'people_screen.dart';
 import 'smart_import_screen.dart';
@@ -35,6 +37,61 @@ class SettingsScreen extends StatelessWidget {
     try {
       await state.api.put('/api/me/password', {'current_password': current, 'new_password': next});
       if (context.mounted) showMessage(context, 'Password changed. Other phones signed in to your account are signed out.');
+    } catch (e) {
+      if (context.mounted) showError(context, e);
+    }
+  }
+
+  /// Export: everything of yours in one file, downloaded by the phone's browser.
+  Future<void> _export(BuildContext context) async {
+    final state = AppScope.read(context);
+    var videos = false;
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialog) => AlertDialog(
+          title: const Text('Export my recipes'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('One file with all your recipes, their photos, your folders, grocery lists and settings. '
+                  'Keep it somewhere safe; Import recipes loads it back, here or on another server.'),
+              SwitchListTile(
+                key: const ValueKey('export-videos'),
+                contentPadding: EdgeInsets.zero,
+                value: videos,
+                onChanged: (value) => setDialog(() => videos = value),
+                title: const Text('Include videos'),
+                subtitle: const Text('Much bigger file'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Download')),
+          ],
+        ),
+      ),
+    );
+    if (go != true) return;
+    try {
+      final data = await state.api.post('/api/me/export', {'videos': videos}) as Map;
+      await Native.openUrl(state.api.imageUrl(data['url'] as String));
+      if (context.mounted) showMessage(context, 'Your browser is downloading the file. It works for 15 minutes.');
+    } catch (e) {
+      if (context.mounted) showError(context, e);
+    }
+  }
+
+  /// Import: the browser page picks the file and sends it to the server.
+  Future<void> _import(BuildContext context) async {
+    final state = AppScope.read(context);
+    try {
+      final data = await state.api.post('/api/me/import') as Map;
+      await Native.openUrl(state.api.imageUrl(data['url'] as String));
+      if (context.mounted) showMessage(context, 'Pick your export file in the browser, then come back here.');
+      state.recipesChanged();
     } catch (e) {
       if (context.mounted) showError(context, e);
     }
@@ -125,6 +182,20 @@ class SettingsScreen extends StatelessWidget {
             subtitle: Text(state.units == Units.asWritten ? 'As written' : '${state.units.label}: ${state.units.detail}'),
             onTap: () => _chooseUnits(context),
           ),
+          ListTile(
+            key: const ValueKey('export'),
+            leading: const Icon(Icons.download_outlined),
+            title: const Text('Export my recipes'),
+            subtitle: const Text('All your recipes, photos, folders and lists in one file'),
+            onTap: () => _export(context),
+          ),
+          ListTile(
+            key: const ValueKey('import'),
+            leading: const Icon(Icons.upload_outlined),
+            title: const Text('Import recipes'),
+            subtitle: const Text('Load an export back; nothing doubles up'),
+            onTap: () => _import(context),
+          ),
           const _Heading('Server'),
           ListTile(
             leading: const Icon(Icons.dns_outlined),
@@ -144,6 +215,13 @@ class SettingsScreen extends StatelessWidget {
           ),
           if (user?.isAdmin == true) ...[
             const _Heading('Admin'),
+            ListTile(
+              key: const ValueKey('backups'),
+              leading: const Icon(Icons.backup_outlined),
+              title: const Text('Backups'),
+              subtitle: const Text('The server backs itself up every night. Restore or download a copy.'),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const BackupsScreen())),
+            ),
             ListTile(
               key: const ValueKey('storage'),
               leading: const Icon(Icons.cloud_outlined),

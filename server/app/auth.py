@@ -87,7 +87,7 @@ def user_from_request(request: Request):
     if not token:
         return None
     row = db.one(
-        "SELECT u.id, u.username, u.display_name, u.is_admin, s.last_seen FROM sessions s "
+        "SELECT u.id, u.username, u.display_name, u.is_admin, u.must_change_password, s.last_seen FROM sessions s "
         "JOIN users u ON u.id = s.user_id WHERE s.token = ?",
         (token,),
     )
@@ -107,6 +107,7 @@ def user_from_request(request: Request):
         "username": row["username"],
         "display_name": row["display_name"],
         "is_admin": bool(row["is_admin"]),
+        "must_change_password": bool(row["must_change_password"]),
     }
 
 

@@ -3,6 +3,22 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.9.0] - 2026-12-18
+
+### Added
+- **Choose your own password**: someone signing in with a password the admin made (a new account, or a reset)
+  is asked for their own before anything else. It can't be the same as the one they were given.
+- **Settings follow your account**: units are kept on the server too, so a reinstall or another phone gets
+  them back when you sign in.
+- **Export my recipes** (Settings → Recipes): one file with all your recipes, their photos, your folders,
+  grocery lists and settings, videos if you want them, downloaded by the phone's browser. **Import recipes**
+  loads it back, on this server or another; recipes you already have are skipped, so nothing doubles up.
+- **Backups** (admin, Settings): the server copies its database every night after 3 am and keeps the last 7,
+  plus a copy before every restore. With cloud storage connected each copy goes there too, so a dead disk
+  loses nothing: a new server connected to the same storage lists them and can restore them. **Back up now**,
+  **Restore** (the server goes back to that copy; the current state is backed up first), **Download** a copy
+  to the phone, and **Restore from a file**. Photos and videos are files, not part of these backups.
+
 ## [1.8.1] - 2026-12-18
 
 ### Changed

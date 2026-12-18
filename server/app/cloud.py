@@ -123,8 +123,14 @@ def limit_bytes() -> int:
 
 
 def used_bytes() -> int:
+    """Photos and videos in the cloud, plus the server backups kept there."""
     row = db.one("SELECT COALESCE(SUM(size), 0) AS total FROM cloud_files")
-    return int(row["total"]) if row else 0
+    files = int(row["total"]) if row else 0
+    try:
+        backups = int(settings.get("cloud_backup_bytes") or 0)
+    except ValueError:
+        backups = 0
+    return files + backups
 
 
 def file_count() -> int:
@@ -305,6 +311,45 @@ def test(cfg: Config) -> None:
     if response.status_code >= 300 or response.content != body:
         raise CloudError("The test file went up but couldn't be read back. Check that the key may read the bucket.")
     remove_object(cfg, key)
+
+
+def list_keys(cfg: Config, prefix: str) -> list[tuple[str, int]]:
+    """The objects under a prefix (name and size), for backups kept in the bucket."""
+    found: list[tuple[str, int]] = []
+    token = ""
+    while True:
+        params = {"list-type": "2", "prefix": prefix}
+        if token:
+            params["continuation-token"] = token
+        sent = sign_headers("GET", cfg.host, f"/{cfg.bucket}", cfg.region, cfg.key_id, cfg.secret, EMPTY_HASH,
+                            datetime.now(timezone.utc), params=params)
+        sent.pop("host")
+        url = f"{urlparse(cfg.endpoint).scheme or 'https'}://{cfg.host}/{quote(cfg.bucket)}?{_query(params)}"
+        try:
+            with httpx.Client(timeout=60.0) as client:
+                response = client.request("GET", url, headers=sent)
+        except httpx.HTTPError as exc:
+            raise CloudError(f"Couldn't reach the storage at {cfg.host} ({exc.__class__.__name__}).") from exc
+        if response.status_code >= 300:
+            raise _explain(cfg, response)
+        text = response.text
+        for block in re.findall(r"<Contents>(.*?)</Contents>", text, re.S):
+            key = re.search(r"<Key>(.*?)</Key>", block, re.S)
+            size = re.search(r"<Size>(\d+)</Size>", block)
+            if key:
+                found.append((key.group(1), int(size.group(1)) if size else 0))
+        more = re.search(r"<NextContinuationToken>(.*?)</NextContinuationToken>", text, re.S)
+        if "<IsTruncated>true</IsTruncated>" not in text or not more:
+            return found
+        token = more.group(1)
+
+
+def fetch_to(kind: str, name: str, path: Path) -> bool:
+    """Copy a file that lives in the cloud to a path here (for an export). False when it isn't in the cloud."""
+    if size_of(kind, name) is None:
+        return False
+    download(config(), f"{kind}/{name}", path)
+    return True
 
 
 def link(kind: str, name: str) -> str | None:
