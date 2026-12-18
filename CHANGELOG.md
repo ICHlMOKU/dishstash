@@ -3,6 +3,14 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.6.6] - 2026-12-18
+
+### Added
+- The phone's log writes a line each time Android changes the network it uses: Wi-Fi or mobile data, whether
+  the internet works through it, the Wi-Fi signal (strong, good, weak, very weak, in dBm), an app routing
+  traffic such as an adblocker, the DNS servers and Private DNS, and when the network is lost. Together with
+  the look-up check from 1.6.4, a dropped connection shows what dropped.
+
 ## [1.6.5] - 2026-12-18
 
 ### Fixed

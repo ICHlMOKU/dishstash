@@ -10,6 +10,7 @@ import 'screens/home_shell.dart';
 import 'state/app_state.dart';
 import 'theme.dart';
 import 'util/app_log.dart';
+import 'util/network_watch.dart';
 
 final navigatorKey = GlobalKey<NavigatorState>();
 final messengerKey = GlobalKey<ScaffoldMessengerState>();
@@ -44,6 +45,7 @@ void main() {
 Future<void> _start(AppState state) async {
   await AppLog.load();
   AppLog.info('Dishstash $appVersion started');
+  NetworkWatch.start();
   await state.load();
   final first = await Native.takeShare();
   if (first != null && first.trim().isNotEmpty) state.receive(first);

@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 
 /**
@@ -88,6 +89,9 @@ class MainActivity : FlutterActivity() {
             }
         }
         channel = methodChannel
+        // each change of the network Android uses, for the app's log
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, "dishstash/network")
+            .setStreamHandler(NetworkWatcher(applicationContext))
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
