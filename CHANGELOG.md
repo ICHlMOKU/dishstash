@@ -3,6 +3,37 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.10.0] - 2026-12-19
+
+Security, after a review of the whole app and server.
+
+### Changed
+- **The app's own signing key.** Builds are signed with a release key made once by GitHub Actions and kept only
+  encrypted (with a passphrase in the owner's GitHub secret and password manager); each APK's certificate is
+  checked before it is published. The old key sat in a build cache that GitHub empties after a week unused.
+  Switching keys means uninstalling the old app once and installing this one (recipes are on the server).
+- **Imports only open the public internet.** Recipe pages, their photos and videos are fetched only from public
+  addresses, checked when each connection is made and at every redirect (never the server's own machine or the
+  home network), with time and size limits. The video downloader only uses each site's own reader.
+- **Instagram, TikTok and Facebook sign-ins are per person.** Anyone can sign the server in to their own
+  accounts in Smart import; imports use the sign-in of the person importing. Others import public posts only,
+  unless the admin switches on **Let others use my sign-ins**; then the import says whose sign-in it used.
+- **Photos and videos are private.** Their addresses carry a grant from the server (good for one to two weeks,
+  renewed whenever the app loads recipes) or the recipe's live share link (stops the moment sharing is off).
+  They're sent so a browser can never run them as a page, and an imported "video" must really be one.
+- **Backups hold no secrets.** No sessions, AI keys, storage secret or media key in backup files; a restore signs
+  everyone out and keeps this server's current keys. Download links work once.
+- **Limits on what's sent.** Size ceilings checked as uploads arrive, archives checked before unpacking (no
+  zip bombs, room on the disk, each person's storage limit), and at most 5 imports waiting per person.
+- **First setup needs the setup code** the server shows in its log (or setup-code.txt in its data folder), and
+  the first account is claimed in one step. Sign-in limits per account and per address; forwarded addresses
+  are believed only from proxies on this machine or the local network (TRUSTED_PROXIES to change).
+- **A temporary password only lets you change it**: the server refuses everything else until you do.
+- **Phone sign-in.** https by default; plain http only for home-network addresses, with a warning. The sign-in
+  is kept encrypted with Android Keystore (moved there from older versions). Sessions end after 2 months
+  unused or 6 months in all; the server keeps only fingerprints of them. **Signed-in phones** (Settings) lists
+  each phone and signs out any of them.
+
 ## [1.9.0] - 2026-12-18
 
 ### Added

@@ -16,5 +16,7 @@
   <Config Name="Ollama model" Target="OLLAMA_MODEL" Default="" Description="Optional. For example gemma3:4b. Can also be set in the app." Type="Variable" Display="always" Required="false" Mask="false"></Config>
   <Config Name="PUID" Target="PUID" Default="99" Type="Variable" Display="advanced" Required="false" Mask="false">99</Config>
   <Config Name="PGID" Target="PGID" Default="100" Type="Variable" Display="advanced" Required="false" Mask="false">100</Config>
+  <Config Name="Setup code" Target="DISHSTASH_SETUP_CODE" Default="" Description="Optional. The code the app asks for when it makes the first account on a new server. Leave empty: the server makes one and shows it in this container's log." Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
+  <Config Name="Trusted proxies" Target="TRUSTED_PROXIES" Default="" Description="Optional. Which proxies may say who is really connecting (for sign-in limits). Empty: this machine and the local network, which covers Cloudflare's tunnel and Nginx Proxy Manager." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
   <Config Name="Update yt-dlp on start" Target="UPDATE_YTDLP" Default="true" Description="Keeps Instagram and TikTok imports working." Type="Variable" Display="advanced" Required="false" Mask="false">true</Config>
 </Container>

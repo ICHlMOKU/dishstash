@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
-from .. import ai, ai_providers, auth, db, images, logbook, quota, settings, videos
+from .. import ai, ai_providers, auth, db, images, logbook, logins, quota, settings, videos
 
 router = APIRouter(prefix="/api")
 log = logging.getLogger("dishstash.settings")
@@ -149,6 +149,7 @@ def delete_user(user_id: int, user=Depends(auth.admin_user)):
         raise HTTPException(400, "You can't delete your own account.")
     files = db.all_rows("SELECT image, video FROM recipes WHERE owner_id = ?", (user_id,))
     db.execute("DELETE FROM users WHERE id = ?", (user_id,))
+    logins.forget_all(user_id)
     removed = 0
     for row in files:
         if row["image"] and not db.one("SELECT 1 FROM recipes WHERE image = ?", (row["image"],)):
@@ -165,11 +166,21 @@ def _ai_settings(user: dict) -> dict:
     """Smart import for this person: the admin sees the server's AIs, anyone else their own."""
     with ai_providers.editing(user):
         providers = [ai_providers.public(p) for p in ai_providers.all_providers()]
+    admin = db.one("SELECT id, display_name FROM users WHERE is_admin = 1 ORDER BY id LIMIT 1")
     return {
         "ai_providers": providers,
         "ai_allowed": ai_providers.allowed(user["id"]),
         "ai_source": ai_providers.source_of(user["id"]),
         "server_ai_ready": ai_providers.server_ready(),
+        # this person's own Instagram, TikTok and Facebook sign-ins
+        **{f"{platform}_login": logins.has(user["id"], platform) for platform in logins.PLATFORMS},
+        "logins_shared": logins.shared(),
+        # sign-ins the admin shares with everyone (shown to someone without their own)
+        "shared_logins": [
+            logins.NAMES[platform] for platform in logins.PLATFORMS
+            if logins.shared() and admin and admin["id"] != user["id"] and logins.has(admin["id"], platform)
+        ],
+        "shared_by": admin["display_name"] if admin else "",
     }
 
 
@@ -182,11 +193,21 @@ def get_settings(user=Depends(auth.current_user)):
         "ollama_model": settings.get("ollama_model"),
         "transcribe": settings.transcribe_enabled(),
         "whisper_model": settings.get("whisper_model") or "small",
-        "instagram_cookies": settings.cookies_path("instagram").exists(),
-        "instagram_login": settings.cookies_path("instagram").exists(),
-        "tiktok_login": settings.cookies_path("tiktok").exists(),
-        "facebook_login": settings.cookies_path("facebook").exists(),
+        "instagram_cookies": logins.has(user["id"], "instagram"),
     }
+
+
+class LoginsShared(BaseModel):
+    shared: bool
+
+
+@router.put("/settings/logins-shared")
+def change_logins_shared(body: LoginsShared, user=Depends(auth.admin_user)):
+    """The admin's choice: may people without their own sign-in import with the admin's?"""
+    settings.put("logins_shared", "true" if body.shared else "false")
+    log.info("%s's Instagram, TikTok and Facebook sign-ins are %s", user["display_name"],
+             "now used for people without their own" if body.shared else "only used for their own imports")
+    return get_settings(user)
 
 
 class AiSource(BaseModel):
@@ -241,13 +262,13 @@ async def upload_cookies(file: UploadFile = File(...), user=Depends(auth.admin_u
     text = data.decode("utf-8", errors="ignore")
     if "instagram.com" not in text or len(data) > 2 * 1024 * 1024:
         raise HTTPException(400, "That doesn't look like an Instagram cookies file (cookies.txt format).")
-    settings.cookies_path("instagram").write_text(text, encoding="utf-8")
+    logins.save(user["id"], "instagram", text)
     return {"ok": True}
 
 
 @router.delete("/settings/instagram-cookies")
 def delete_cookies(user=Depends(auth.admin_user)):
-    settings.cookies_path("instagram").unlink(missing_ok=True)
+    logins.forget(user["id"], "instagram")
     return {"ok": True}
 
 
@@ -268,25 +289,23 @@ def cookie_file(platform: str, header: str, now: int) -> str:
 
 
 @router.post("/settings/login/{platform}")
-def save_login(platform: str, body: PlatformLogin, user=Depends(auth.admin_user)):
+def save_login(platform: str, body: PlatformLogin, user=Depends(auth.current_user)):
     if platform not in settings.LOGIN_PLATFORMS:
         raise HTTPException(404, "Sign-in is only for Instagram, TikTok and Facebook.")
     names = {part.strip().partition("=")[0].strip() for part in body.cookies.split(";")}
     if not names & set(LOGIN_COOKIES[platform]) or len(body.cookies) > 64 * 1024:
         raise HTTPException(400, "That sign-in didn't finish. Sign in again and wait for your feed to show.")
-    path = settings.cookies_path(platform)
-    path.write_text(cookie_file(platform, body.cookies, int(time.time())), encoding="utf-8")
-    path.chmod(0o600)  # it is a live sign-in: only the server may read it
-    log.info("Saved the %s sign-in from the app", platform.title())
+    logins.save(user["id"], platform, cookie_file(platform, body.cookies, int(time.time())))
+    log.info("Saved %s's %s sign-in from the app", user["display_name"], logins.NAMES[platform])
     return get_settings(user)
 
 
 @router.delete("/settings/login/{platform}")
-def delete_login(platform: str, user=Depends(auth.admin_user)):
+def delete_login(platform: str, user=Depends(auth.current_user)):
     if platform not in settings.LOGIN_PLATFORMS:
         raise HTTPException(404, "Sign-in is only for Instagram, TikTok and Facebook.")
-    settings.cookies_path(platform).unlink(missing_ok=True)
-    log.info("Signed out of %s", platform.title())
+    logins.forget(user["id"], platform)
+    log.info("%s signed the server out of their %s", user["display_name"], logins.NAMES[platform])
     return get_settings(user)
 
 

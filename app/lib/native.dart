@@ -79,6 +79,17 @@ class Native {
   }
 
   /// Forgets the Instagram, TikTok and Facebook sign-ins kept by the sign-in pages on this phone.
+  /// This phone's maker and model, for Signed-in phones on the server.
+  static Future<String?> deviceName() async {
+    try {
+      return await _channel.invokeMethod<String>('deviceName');
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
   static Future<void> forgetSignIns() async {
     try {
       await _channel.invokeMethod<void>('forgetSignIns');

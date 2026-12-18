@@ -5,6 +5,8 @@ services:
     container_name: dishstash
     restart: unless-stopped
     ports:
+      # Reachable from your home network. If only a tunnel or proxy on this same machine should reach it,
+      # write "127.0.0.1:8484:8484" instead.
       - "8484:8484"
     environment:
       PUID: "1000"   # the user that owns the files (run `id` to see yours)
@@ -13,6 +15,11 @@ services:
       # Optional smart import with Ollama (can also be set in the app):
       # OLLAMA_URL: http://192.168.1.20:11434
       # OLLAMA_MODEL: gemma3:4b
+      # The code the app asks for when it makes the first account (empty: the server makes one and prints it
+      # in its log, `docker logs dishstash`):
+      # DISHSTASH_SETUP_CODE: your-own-code
+      # Which proxies may say who is really connecting (default: this machine and the local network):
+      # TRUSTED_PROXIES: 127.0.0.1,172.16.0.0/12
     volumes:
       - ./data:/data       # recipes, photos and settings
       - ./videos:/videos   # saved videos

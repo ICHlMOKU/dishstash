@@ -10,10 +10,13 @@ import httpx
 from bs4 import BeautifulSoup
 from recipe_scrapers import scrape_html
 
+from .. import net
 from ..images import BROWSER_UA
 from . import ImportFailed
 
 log = logging.getLogger("dishstash.web")
+
+MAX_PAGE_BYTES = 8 * 1024 * 1024  # recipe pages are well under this; a bigger "page" isn't one
 
 NUTRITION_LABELS = {
     "calories": "Calories",
@@ -38,16 +41,24 @@ def fetch(url: str) -> tuple[str, str]:
         "Accept-Language": "en-AU,en;q=0.9",
     }
     try:
-        with httpx.Client(timeout=25.0, follow_redirects=True, headers=headers) as client:
-            response = client.get(url)
+        net.check_url(url)
+        with net.client(timeout=25.0, headers=headers) as client:
+            with client.stream("GET", url) as response:
+                if response.status_code >= 400:
+                    raise ImportFailed(f"The website refused the request (error {response.status_code}).")
+                content_type = response.headers.get("content-type", "")
+                if "html" not in content_type and "xml" not in content_type and content_type:
+                    raise ImportFailed("That link isn't a web page.")
+                body = net.read_capped(response, MAX_PAGE_BYTES, max_seconds=60)
+                final_url = str(response.url)
+                encoding = response.encoding or "utf-8"
+    except net.Blocked as exc:
+        raise ImportFailed(str(exc)) from exc
+    except net.TooBig as exc:
+        raise ImportFailed("That web page is too big to read.") from exc
     except httpx.HTTPError as exc:
-        raise ImportFailed(f"Couldn't open that link: {exc}") from exc
-    if response.status_code >= 400:
-        raise ImportFailed(f"The website refused the request (error {response.status_code}).")
-    content_type = response.headers.get("content-type", "")
-    if "html" not in content_type and "xml" not in content_type and content_type:
-        raise ImportFailed("That link isn't a web page.")
-    return str(response.url), response.text
+        raise ImportFailed(net.blocked_reason(exc) or f"Couldn't open that link: {exc}") from exc
+    return final_url, body.decode(encoding, errors="replace")
 
 
 def _safe(fn, default=None):

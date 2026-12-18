@@ -47,7 +47,7 @@ def _gone() -> HTMLResponse:
 
 @router.get("/export/{token}")
 async def download_export(token: str):
-    link = backup.use_link(token, "export")
+    link = backup.use_link(token, "export", once=True)
     if link is None:
         return _gone()
     backup.cleanup_temp()
@@ -105,7 +105,7 @@ async def import_upload(token: str, file: UploadFile = File(...)):
         path.unlink(missing_ok=True)
     lines = [f"{result['recipes']} recipes added", f"{result['skipped']} you already had"]
     if result["videos"] or result["videos_skipped"]:
-        lines.append(f"{result['videos']} videos" + (f" ({result['videos_skipped']} left out: your storage is full)" if result["videos_skipped"] else ""))
+        lines.append(f"{result['videos']} videos" + (f" ({result['videos_skipped']} left out: your storage is full, or not a video)" if result["videos_skipped"] else ""))
     if result["folders"]:
         lines.append(f"{result['folders']} folders")
     if result["lists"]:
@@ -152,7 +152,7 @@ async def backup_download_link(name: str, user=Depends(auth.admin_user)):
 
 @router.get("/backup/{token}")
 def download_backup(token: str):
-    link = backup.use_link(token, "backup")
+    link = backup.use_link(token, "backup", once=True)
     if link is None:
         return _gone()
     path = backup.backup_dir() / link["data"]["name"]

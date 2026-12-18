@@ -166,11 +166,11 @@ def test_tiktok_oembed(monkeypatch):
 
 
 def test_facebook_share_link_is_read_like_a_browser_without_signing_in(monkeypatch, tmp_path, fixture_text):
-    from app import settings
+    from app import logins
 
     client = FakeClient({"facebook.com/share/r/1CjRi8rC7c": fixture_text("facebook_share.html")})
     monkeypatch.setattr(social, "_client", lambda: client)
-    monkeypatch.setattr(settings, "cookies_path", lambda platform: tmp_path / f"{platform}_cookies.txt")
+    monkeypatch.setattr(logins, "current", lambda platform: (tmp_path / f"{platform}_cookies.txt") if (tmp_path / f"{platform}_cookies.txt").exists() else None)
 
     def no_ytdlp(url, platform):
         raise AssertionError("without a Facebook sign-in yt-dlp finds no video, so it isn't asked")
@@ -188,11 +188,11 @@ def test_facebook_share_link_is_read_like_a_browser_without_signing_in(monkeypat
 
 
 def test_facebook_with_a_sign_in_also_asks_ytdlp_and_keeps_the_video_link(monkeypatch, tmp_path, fixture_text):
-    from app import settings
+    from app import logins
 
     client = FakeClient({"facebook.com/share/r/": fixture_text("facebook_share.html")})
     monkeypatch.setattr(social, "_client", lambda: client)
-    monkeypatch.setattr(settings, "cookies_path", lambda platform: tmp_path / f"{platform}_cookies.txt")
+    monkeypatch.setattr(logins, "current", lambda platform: (tmp_path / f"{platform}_cookies.txt") if (tmp_path / f"{platform}_cookies.txt").exists() else None)
     (tmp_path / "facebook_cookies.txt").write_text(
         "# Netscape HTTP Cookie File\n.facebook.com\tTRUE\t/\tTRUE\t4102444800\tc_user\t1000123\n"
     )
@@ -212,10 +212,10 @@ def test_facebook_with_a_sign_in_also_asks_ytdlp_and_keeps_the_video_link(monkey
 
 
 def test_a_facebook_login_page_is_not_taken_for_the_post(monkeypatch, tmp_path):
-    from app import settings
+    from app import logins
 
     monkeypatch.setattr(social, "_client", lambda: FakeClient({"facebook.com": "<html><head><title>Log in to Facebook</title></head></html>"}))
-    monkeypatch.setattr(settings, "cookies_path", lambda platform: tmp_path / f"{platform}_cookies.txt")
+    monkeypatch.setattr(logins, "current", lambda platform: (tmp_path / f"{platform}_cookies.txt") if (tmp_path / f"{platform}_cookies.txt").exists() else None)
     assert social._facebook_page("https://www.facebook.com/share/r/X/") is None
 
 

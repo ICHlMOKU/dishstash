@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../api/api.dart';
 import '../api/models.dart';
 import '../util/app_log.dart';
+import '../util/secure_store.dart';
 import '../util/units.dart';
 
 /// Who is signed in, to which server, and the recipe imports that are running.
@@ -48,7 +49,15 @@ class AppState extends ChangeNotifier {
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
     server = prefs.getString('server');
-    token = prefs.getString('token');
+    token = await SecureStore.read('token');
+    // older versions kept the sign-in in the plain settings file: move it into the encrypted store
+    final legacy = prefs.getString('token');
+    if (legacy != null) {
+      token ??= legacy;
+      await SecureStore.write('token', token!);
+      await prefs.remove('token');
+      AppLog.info('Moved the sign-in into encrypted storage');
+    }
     final savedUser = prefs.getString('user');
     if (savedUser != null) {
       try {
@@ -109,10 +118,11 @@ class AppState extends ChangeNotifier {
       await prefs.remove('server');
     }
     if (token != null) {
-      await prefs.setString('token', token!);
+      await SecureStore.write('token', token!);
     } else {
-      await prefs.remove('token');
+      await SecureStore.delete('token');
     }
+    await prefs.remove('token');
     if (user != null) {
       await prefs.setString('user', jsonEncode(user!.toJson()));
     } else {
@@ -140,6 +150,11 @@ class AppState extends ChangeNotifier {
     }
     final host = uri.host;
     final port = uri.hasPort ? uri.port : (uri.scheme == 'https' ? 443 : 80);
+    if (uri.scheme == 'http' && !Api.isHomeAddress(host)) {
+      return ServerCheck(normalized,
+          problem: 'Use https:// for an address on the internet: plain http:// would send your password and '
+              'recipes unprotected. Plain http is only for addresses on your home network.');
+    }
     try {
       final health = await _bare(normalized).get('/api/health', timeout: const Duration(seconds: 15));
       if (health is! Map || health['app'] != 'dishstash') {
@@ -205,7 +220,7 @@ class AppState extends ChangeNotifier {
     token = result['token'] as String;
     _api = null;
     await refreshStatus();
-    unawaited(loadJobs());
+    if (user?.mustChangePassword != true) unawaited(loadJobs());
     notifyListeners();
   }
 
@@ -214,9 +229,9 @@ class AppState extends ChangeNotifier {
     await _signedIn(result);
   }
 
-  Future<void> setupFirstAccount(String username, String password, String name) async {
-    final result = await _bare(server!)
-        .post('/api/auth/setup', {'username': username.trim(), 'password': password, 'display_name': name.trim()});
+  Future<void> setupFirstAccount(String username, String password, String name, String setupCode) async {
+    final result = await _bare(server!).post('/api/auth/setup',
+        {'username': username.trim(), 'password': password, 'display_name': name.trim(), 'setup_code': setupCode.trim()});
     await _signedIn(result);
   }
 
@@ -411,4 +426,7 @@ class ServerCheck {
   final String? problem;
 
   bool get ok => problem == null;
+
+  /// Plain http (only allowed on the home network): nothing is encrypted on the way.
+  bool get unencrypted => address.startsWith('http://');
 }

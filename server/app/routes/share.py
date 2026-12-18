@@ -10,7 +10,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
-from .. import auth, db, store
+from .. import auth, db, media, store
 
 router = APIRouter()
 
@@ -36,7 +36,8 @@ def public_recipe(row) -> dict:
     return {
         "title": row["title"],
         "description": row["description"],
-        "image": store.image_url(row["image"]),
+        # the shared page's photo works only while the recipe is shared
+        "image": media.shared_url("images", row["image"], row["share_token"]),
         "source_url": row["source_url"],
         "source_kind": row["source_kind"],
         "author": row["author"],

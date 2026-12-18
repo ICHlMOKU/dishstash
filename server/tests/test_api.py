@@ -14,6 +14,13 @@ def clients(app_module):
     return owner, guest
 
 
+def _chose_own_password(username):
+    """People the admin makes are asked for their own password at first sign-in; most tests skip that step."""
+    from app import db
+
+    db.execute("UPDATE users SET must_change_password = 0 WHERE username = ?", (username,))
+
+
 def wait_for(client, job_id, seconds=60):
     deadline = time.time() + seconds
     while time.time() < deadline:
@@ -35,7 +42,11 @@ def test_first_setup_and_login(clients):
     status = owner.get("/api/auth/status").json()
     assert status["setup_needed"] is True
     assert owner.get("/api/recipes").status_code == 401
-    r = owner.post("/api/auth/setup", json={"username": "sam", "password": "secret123", "display_name": "Sam"})
+    no_code = owner.post("/api/auth/setup", json={"username": "sam", "password": "secret123", "display_name": "Sam"})
+    assert no_code.status_code == 403 and "setup code" in no_code.json()["detail"]
+    wrong = owner.post("/api/auth/setup", json={"username": "sam", "password": "secret123", "setup_code": "NOPE-NOPE"})
+    assert wrong.status_code == 403
+    r = owner.post("/api/auth/setup", json={"username": "sam", "password": "secret123", "display_name": "Sam", "setup_code": "test-code"})
     assert r.status_code == 200
     status = owner.get("/api/auth/status").json()
     assert status["setup_needed"] is False
@@ -337,6 +348,7 @@ def test_admin_people_and_settings(clients):
     assert {p["username"] for p in people} == {"sam", "alex"}
     assert guest.get("/api/users").status_code == 403
     assert owner.post("/api/users", json={"username": "arash", "password": "secret789", "display_name": "Arash"}).status_code == 200
+    _chose_own_password("arash")
     assert owner.post("/api/users", json={"username": "ARASH", "password": "secret789"}).status_code == 409
     saved = owner.put("/api/settings", json={"ollama_url": "192.168.1.50:11434", "ollama_model": "qwen2.5:3b", "transcribe": False}).json()
     assert saved["ollama_url"] == "http://192.168.1.50:11434"
@@ -388,36 +400,75 @@ def test_phone_app_token_and_pages(app_module, clients):
 
 
 def test_instagram_tiktok_and_facebook_sign_in_from_the_app(clients):
-    from app import settings
+    """Each person's sign-ins are their own. Someone without one imports public posts only, unless the admin
+    shares theirs; then the import says whose sign-in it used."""
+    from app import logins
 
     owner, guest = clients
+    me = owner.get("/api/auth/status").json()["user"]["id"]
+    them = guest.get("/api/auth/status").json()["user"]["id"]
     cookies = "csrftoken=abc123; ds_user_id=42; sessionid=42%3Asecret%3A1; mid=Zz"
-    assert guest.post("/api/settings/login/instagram", json={"cookies": cookies}).status_code == 403
     assert owner.post("/api/settings/login/instagram", json={"cookies": "csrftoken=abc123; mid=Zz"}).status_code == 400
     assert owner.post("/api/settings/login/youtube", json={"cookies": cookies}).status_code == 404
 
     saved = owner.post("/api/settings/login/instagram", json={"cookies": cookies}).json()
     assert saved["instagram_login"] is True and saved["tiktok_login"] is False
-    lines = settings.cookies_path("instagram").read_text().splitlines()
+    lines = logins.path_for(me, "instagram").read_text().splitlines()
     assert lines[0] == "# Netscape HTTP Cookie File"
     rows = [line.split("\t") for line in lines if line and not line.startswith("#")]
     assert ["sessionid", "42%3Asecret%3A1"] in [row[5:] for row in rows]
     assert all(row[0] == ".instagram.com" and len(row) == 7 for row in rows)
-    assert oct(settings.cookies_path("instagram").stat().st_mode & 0o777) == "0o600"
+    assert oct(logins.path_for(me, "instagram").stat().st_mode & 0o777) == "0o600"
+
+    # The other person has no sign-in of their own, and doesn't get the admin's.
+    theirs = guest.get("/api/settings").json()
+    assert theirs["instagram_login"] is False and theirs["shared_logins"] == []
+    with logins.acting_for(them):
+        assert logins.current("instagram") is None
+    with logins.acting_for(me):
+        assert logins.current("instagram") == logins.path_for(me, "instagram")
+
+    # Only the admin can share theirs; then it is used for them, and the import says whose.
+    assert guest.put("/api/settings/logins-shared", json={"shared": True}).status_code == 403
+    assert owner.put("/api/settings/logins-shared", json={"shared": True}).json()["logins_shared"] is True
+    try:
+        theirs = guest.get("/api/settings").json()
+        assert theirs["shared_logins"] == ["Instagram"] and theirs["shared_by"] == "Sam"
+        with logins.acting_for(them):
+            assert logins.current("instagram") == logins.path_for(me, "instagram")
+            assert logins.used_shared() == ("Sam's Instagram sign-in",)
+            assert logins.current("tiktok") is None
+        # Their own sign-in always comes first.
+        assert guest.post("/api/settings/login/instagram", json={"cookies": cookies}).json()["instagram_login"] is True
+        with logins.acting_for(them):
+            assert logins.current("instagram") == logins.path_for(them, "instagram")
+            assert logins.used_shared() == ()
+        assert guest.delete("/api/settings/login/instagram").json()["instagram_login"] is False
+        assert logins.has(me, "instagram")  # signing themselves out never touches the admin's
+    finally:
+        owner.put("/api/settings/logins-shared", json={"shared": False})
 
     saved = owner.post("/api/settings/login/tiktok", json={"cookies": "ttwid=1; sid_tt=abc; sessionid=abc"}).json()
     assert saved["tiktok_login"] is True
-    assert ".tiktok.com\tTRUE\t/\tTRUE" in settings.cookies_path("tiktok").read_text()
+    assert ".tiktok.com\tTRUE\t/\tTRUE" in logins.path_for(me, "tiktok").read_text()
 
     assert owner.post("/api/settings/login/facebook", json={"cookies": "datr=x; fr=y"}).status_code == 400
     saved = owner.post("/api/settings/login/facebook", json={"cookies": "datr=x; c_user=1000123; xs=12%3Aabc"}).json()
     assert saved["facebook_login"] is True
-    assert ".facebook.com\tTRUE\t/\tTRUE" in settings.cookies_path("facebook").read_text()
+    assert ".facebook.com\tTRUE\t/\tTRUE" in logins.path_for(me, "facebook").read_text()
     assert owner.delete("/api/settings/login/facebook").json()["facebook_login"] is False
 
     assert owner.delete("/api/settings/login/instagram").json()["instagram_login"] is False
     assert owner.delete("/api/settings/login/tiktok").json()["tiktok_login"] is False
-    assert not settings.cookies_path("tiktok").exists()
+    assert not logins.path_for(me, "tiktok").exists()
+
+    # A sign-in saved before they were per person was the admin's: it moves to the admin.
+    from app import db
+
+    (db.DATA_DIR / "tiktok_cookies.txt").write_text("# Netscape HTTP Cookie File\n")
+    logins.migrate()
+    assert not (db.DATA_DIR / "tiktok_cookies.txt").exists() and logins.has(me, "tiktok")
+    owner.delete("/api/settings/login/tiktok")
 
 
 def test_instagram_video_is_listened_to_with_the_caption(clients, monkeypatch):
@@ -470,7 +521,7 @@ def test_instagram_video_is_listened_to_with_the_caption(clients, monkeypatch):
         assert recipe["author"] == "food_.arezou"
         assert heard["video_url"] == VIDEO_LINK
         assert heard["listened_to"] == "a1b2c3d4e5f6a1b2c3d4e5f6.mp4"
-        assert recipe["video"] == "/videos/a1b2c3d4e5f6a1b2c3d4e5f6.mp4"
+        assert recipe["video"].startswith("/videos/a1b2c3d4e5f6a1b2c3d4e5f6.mp4?t=")
         whole = owner.get(recipe["video"])
         assert whole.status_code == 200 and len(whole.content) == 12 + 256 * 40
         part = owner.get(recipe["video"], headers={"Range": "bytes=0-11"})
@@ -607,7 +658,7 @@ def test_ai_test_saves_the_key_switches_it_on_and_never_shows_it(clients, clean_
     # Someone else's test saves their own key, never the server's.
     theirs = guest.post("/api/settings/ai/claude/test", json={"key": "sk-ant-guest-1111"}).json()
     assert next(p for p in theirs["ai_providers"] if p["kind"] == "claude")["key_hint"] == "…1111"
-    assert "instagram_login" not in theirs  # the server's own settings stay the admin's
+    assert "transcribe" not in theirs and "instagram_cookies" not in theirs  # the server's own settings stay the admin's
     assert ai_providers.load("claude").key == ""
     assert guest.delete("/api/settings/ai/claude").status_code == 200
     saved = owner.post("/api/settings/ai/claude/test", json={"key": "sk-ant-secret-9999"}).json()
@@ -736,6 +787,7 @@ def test_limits_per_person_for_ai_and_storage(clients, monkeypatch):
 
     owner, _ = clients
     assert owner.post("/api/users", json={"username": "lina", "password": "secret789", "display_name": "Lina"}).status_code == 200
+    _chose_own_password("lina")
     lina = TestClient(owner.app)
     assert lina.post("/api/auth/login", json={"username": "lina", "password": "secret789"}).status_code == 200
     lina_id = next(p["id"] for p in owner.get("/api/users").json() if p["username"] == "lina")
@@ -822,6 +874,7 @@ def test_own_ai_keys_and_the_admins_switch_per_person(clients, clean_ai, monkeyp
 
     owner, _ = clients
     assert owner.post("/api/users", json={"username": "omid", "password": "secret789", "display_name": "Omid"}).status_code == 200
+    _chose_own_password("omid")
     omid = TestClient(owner.app)
     assert omid.post("/api/auth/login", json={"username": "omid", "password": "secret789"}).status_code == 200
     omid_id = next(p["id"] for p in owner.get("/api/users").json() if p["username"] == "omid")
@@ -841,7 +894,7 @@ def test_own_ai_keys_and_the_admins_switch_per_person(clients, clean_ai, monkeyp
     # By default Omid uses the server's AI.
     mine = omid.get("/api/settings").json()
     assert mine["ai_source"] == "server" and mine["ai_allowed"] is True and mine["server_ai_ready"] is True
-    assert "instagram_login" not in mine
+    assert "transcribe" not in mine
     assert omid.get("/api/auth/status").json()["ai_enabled"] is True
     assert wait_for(omid, omid.post("/api/imports", json={"text": text}).json()["id"])["message"] == ""
     assert seen[-1] == [("gemini", None, "0000")]
@@ -981,7 +1034,7 @@ def test_cloud_storage_for_photos_and_videos(clients, monkeypatch):
         # A new photo goes up and the server's copy goes.
         recipe = owner.post("/api/recipes", json={"title": "Cloud cake", "ingredients": ["1 egg"]}).json()
         image = owner.post(f"/api/recipes/{recipe['id']}/image", files={"file": ("cake.jpg", small_jpeg(), "image/jpeg")}).json()["image"]
-        name = image.rsplit("/", 1)[1]
+        name = image.rsplit("/", 1)[1].split("?")[0]
         assert _wait(lambda: cloud.size_of("images", name) is not None and not (db.IMAGE_DIR / name).exists())
         assert f"/dishstash-photos/images/{name}" in bucket.objects
         served = owner.get(image, follow_redirects=False)
@@ -995,7 +1048,7 @@ def test_cloud_storage_for_photos_and_videos(clients, monkeypatch):
         owner.put("/api/storage", json={"limit_gb": 0.0000004})  # about 430 bytes: room for the first photo only
         other = owner.post("/api/recipes", json={"title": "Big cake", "ingredients": ["2 eggs"]}).json()
         second = owner.post(f"/api/recipes/{other['id']}/image", files={"file": ("big.jpg", small_jpeg((10, 200, 30)), "image/jpeg")}).json()["image"]
-        second_name = second.rsplit("/", 1)[1]
+        second_name = second.rsplit("/", 1)[1].split("?")[0]
         assert _wait(lambda: settings.get("cloud_full") == "true")
         assert (db.IMAGE_DIR / second_name).exists() and cloud.size_of("images", second_name) is None
         assert owner.get(second).status_code == 200
@@ -1085,12 +1138,19 @@ def test_a_password_the_admin_made_is_changed_at_first_sign_in_and_settings_foll
     # the admin and people who joined with an invite chose their own
     assert owner.get("/api/auth/status").json()["user"]["must_change_password"] is False
 
+    # Until then the server only lets the app ask for its status, change the password or sign out.
+    blocked = again.put("/api/me/settings", json={"units": "metric"})
+    assert blocked.status_code == 403 and blocked.json()["detail"] == "Choose your own password first."
+    assert again.get("/api/recipes").status_code == 403
+    assert again.post("/api/imports", json={"text": "Soup"}).status_code == 403
+    assert again.put("/api/me/password", json={"current_password": "reset-pass-2", "new_password": "neda-own-2"}).status_code == 200
+
     # Settings follow the account: a new phone signing in gets them back.
     assert again.get("/api/auth/status").json()["settings"] == {}
     assert again.put("/api/me/settings", json={"units": "metric"}).json() == {"units": "metric"}
     assert again.put("/api/me/settings", json={"units": "kilos"}).status_code == 400
     fresh = TestClient(owner.app)
-    fresh.post("/api/auth/login", json={"username": "neda", "password": "reset-pass-2"})
+    fresh.post("/api/auth/login", json={"username": "neda", "password": "neda-own-2"})
     assert fresh.get("/api/auth/status").json()["settings"] == {"units": "metric"}
 
 
@@ -1102,6 +1162,7 @@ def test_export_my_recipes_and_import_them_back(clients):
 
     owner, _ = clients
     assert owner.post("/api/users", json={"username": "kian", "password": "kian-pass-1", "display_name": "Kian"}).status_code == 200
+    _chose_own_password("kian")
     kian = TestClient(owner.app)
     kian.post("/api/auth/login", json={"username": "kian", "password": "kian-pass-1"})
     soup = kian.post("/api/recipes", json={"title": "Ash reshteh", "ingredients": ["1 cup lentils", "200g noodles"],
@@ -1125,9 +1186,11 @@ def test_export_my_recipes_and_import_them_back(clients):
     assert data["folders"] == [{"name": "Persian", "recipes": [data["recipes"].index(ash)]}]
     assert data["settings"] == {"units": "us"}
     assert TestClient(owner.app).get("/export/made-up-token").status_code == 410
+    assert TestClient(owner.app).get(link).status_code == 410  # the link worked once
 
     # Into a new, empty account (a reinstall on another server works the same way).
     assert owner.post("/api/users", json={"username": "kian2", "password": "kian-pass-2", "display_name": "Kian"}).status_code == 200
+    _chose_own_password("kian2")
     other = TestClient(owner.app)
     other.post("/api/auth/login", json={"username": "kian2", "password": "kian-pass-2"})
     page_link = other.post("/api/me/import").json()["url"]
@@ -1151,19 +1214,43 @@ def test_export_my_recipes_and_import_them_back(clients):
     assert bad.status_code == 400 and "a Dishstash export" in bad.text
 
 
+def _sign_in_again(owner, guest):
+    """A restore signs everyone out."""
+    assert owner.post("/api/auth/login", json={"username": "sam", "password": "newsecret1"}).status_code == 200
+    assert guest.post("/api/auth/login", json={"username": "alex", "password": "secret456"}).status_code == 200
+
+
 def test_server_backups_nightly_copy_restore_and_cloud(clients, monkeypatch):
+    """Backups hold no sessions or keys; a restore signs everyone out and keeps the server's current keys."""
+    import sqlite3
+
     from app import backup, cloud, db, settings
 
     owner, guest = clients
+    settings.put("ai_gemini_key", "AIza-live-key-1234")
+    settings.put("media_secret", settings.get("media_secret") or "x")
     assert guest.get("/api/backups").status_code == 403
     state = owner.post("/api/backups").json()
     first = state["backups"][0]
     assert first["kind"] == "manual" and first["on_server"] and not first["in_cloud"]
 
+    # Nothing in the file signs anyone in or spends anyone's money.
+    copy_db = sqlite3.connect(backup.backup_dir() / first["name"])
+    assert copy_db.execute("SELECT COUNT(*) FROM sessions").fetchone()[0] == 0
+    assert copy_db.execute("SELECT COUNT(*) FROM settings WHERE key IN ('ai_gemini_key', 'cloud_secret', 'media_secret')").fetchone()[0] == 0
+    assert copy_db.execute("SELECT COUNT(*) FROM users").fetchone()[0] > 0
+    copy_db.close()
+    raw = (backup.backup_dir() / first["name"]).read_bytes()
+    assert b"AIza-live-key-1234" not in raw  # not even in deleted space
+    assert oct((backup.backup_dir() / first["name"]).stat().st_mode & 0o777) == "0o600"
+
     # Something changes, then the backup is restored: the change is gone, and the state before was kept.
     recipe = owner.post("/api/recipes", json={"title": "Made after the backup", "ingredients": ["salt"]}).json()
     assert owner.post(f"/api/backups/{first['name']}/restore").status_code == 200
     assert db.one("SELECT 1 FROM recipes WHERE id = ?", (recipe["id"],)) is None
+    assert owner.get("/api/auth/status").json()["user"] is None  # everyone signs in again
+    assert settings.get("ai_gemini_key") == "AIza-live-key-1234"  # this server's keys are kept
+    _sign_in_again(owner, guest)
     kinds = [b["kind"] for b in owner.get("/api/backups").json()["backups"]]
     assert "before-restore" in kinds
     assert owner.post("/api/backups/../../etc/passwd/restore").status_code in (400, 404)
@@ -1172,11 +1259,13 @@ def test_server_backups_nightly_copy_restore_and_cloud(clients, monkeypatch):
     link = owner.post(f"/api/backups/{first['name']}/download").json()["url"]
     copy = TestClient(owner.app).get(link)
     assert copy.status_code == 200 and copy.content[:15] == b"SQLite format 3"
+    assert TestClient(owner.app).get(link).status_code == 410  # a download link works once
     page = owner.post("/api/backups/upload").json()["url"]
     assert TestClient(owner.app).post(page, files={"file": ("x.db", b"not a database at all", "application/octet-stream")}).status_code == 400
     page = owner.post("/api/backups/upload").json()["url"]
     restored = TestClient(owner.app).post(page, files={"file": (first["name"], copy.content, "application/octet-stream")})
     assert restored.status_code == 200 and "Restored" in restored.text
+    _sign_in_again(owner, guest)
 
     # With cloud storage connected, each backup is copied there too, and can be restored from there.
     bucket = FakeBucket()
@@ -1191,6 +1280,169 @@ def test_server_backups_nightly_copy_restore_and_cloud(clients, monkeypatch):
         assert listed["in_cloud"] and not listed["on_server"]
         assert owner.post(f"/api/backups/{made.name}/restore").status_code == 200
         assert (backup.backup_dir() / made.name).is_file()
+        assert cloud.config().secret == "K004-secret-abcd"  # still connected after the restore
+        _sign_in_again(owner, guest)
     finally:
-        for key in ("cloud_endpoint", "cloud_bucket", "cloud_key_id", "cloud_secret", "cloud_region", "cloud_backup_bytes"):
+        for key in ("cloud_endpoint", "cloud_bucket", "cloud_key_id", "cloud_secret", "cloud_region", "cloud_backup_bytes", "ai_gemini_key"):
             settings.put(key, "")
+
+
+def test_photos_and_videos_need_a_grant_or_a_live_share_link(clients, monkeypatch):
+    """A photo's address alone opens nothing: it needs the server's grant (in every recipe the app loads) or
+    the recipe's live share link. Files never run as a web page."""
+    import io
+    import zipfile
+
+    from app import media, videos
+
+    owner, guest = clients
+    recipe = owner.post("/api/recipes", json={"title": "Private cake", "ingredients": ["1 egg"]}).json()
+    image = owner.post(f"/api/recipes/{recipe['id']}/image", files={"file": ("cake.jpg", small_jpeg(), "image/jpeg")}).json()["image"]
+    bare = image.split("?")[0]
+    assert "?t=" in image
+
+    served = guest.get(image)
+    assert served.status_code == 200 and served.headers["content-type"] == "image/jpeg"
+    assert served.headers["x-content-type-options"] == "nosniff"
+    assert "sandbox" in served.headers["content-security-policy"]
+    assert guest.get(bare).status_code == 404  # the address alone
+    assert guest.get(bare + "?t=made-up").status_code == 404
+    assert guest.get(bare.replace("/images/", "/videos/") + "?t=" + image.split("?t=")[1]).status_code == 404  # for that file only
+
+    # A grant lasts one to two weeks.
+    later = time.time() + 15 * 24 * 3600
+    monkeypatch.setattr(media.time, "time", lambda: later)
+    assert guest.get(image).status_code == 404
+    assert guest.get(owner.get(f"/api/recipes/{recipe['id']}").json()["image"]).status_code == 200  # fresh one
+    monkeypatch.undo()
+
+    # The share link opens its own photo while it's shared, and stops the moment sharing is off.
+    link = owner.post(f"/api/recipes/{recipe['id']}/share").json()
+    token = link["url"].rstrip("/").rsplit("/", 1)[1] if "url" in link else link["token"]
+    page_image = TestClient(owner.app).get(f"/api/shared/{token}").json()["image"]
+    assert page_image == f"{bare}?s={token}"
+    assert TestClient(owner.app).get(page_image).status_code == 200
+    owner.delete(f"/api/recipes/{recipe['id']}/share")
+    assert TestClient(owner.app).get(page_image).status_code == 404
+
+    # A "video" in an import that is really a web page is never saved.
+    assert videos.kind_of(b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 20) == ".mp4"
+    assert videos.kind_of(b"\x00\x00\x00\x14ftypqt  " + b"\x00" * 20) == ".mov"
+    assert videos.kind_of(b"\x1a\x45\xdf\xa3\x9f\x42\x86\x81\x01\x42\x82\x84webm") == ".webm"
+    assert videos.kind_of(b"<html><script>alert(1)</script>") is None
+    data = {"format": "dishstash-export", "version": 1, "recipes": [
+        {"title": "Trick", "ingredients": ["1 egg"], "video": "videos/x.mp4"},
+        {"title": "Real", "ingredients": ["2 eggs"], "video": "videos/y.html.mp4"},
+    ]}
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("export.json", json.dumps(data))
+        archive.writestr("videos/x.mp4", b"<html><script>document.cookie</script></html>")
+        archive.writestr("videos/y.html.mp4", b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 200)
+    page = owner.post("/api/me/import").json()["url"]
+    done = TestClient(owner.app).post(page, files={"file": ("e.zip", buffer.getvalue(), "application/zip")})
+    assert "2 recipes added" in done.text and "1 videos (1 left out" in done.text
+    mine = owner.get("/api/recipes").json()
+    rows = mine["recipes"] if isinstance(mine, dict) else mine
+    trick = next(r for r in rows if r["title"] == "Trick")
+    real = next(r for r in rows if r["title"] == "Real")
+    assert trick["has_video"] is False and real["has_video"] is True
+    video = owner.get(f"/api/recipes/{real['id']}").json()["video"]
+    assert video.split("?")[0].endswith(".mp4") and ".html" not in video
+    assert owner.get(video).headers["content-type"] == "video/mp4"
+    ranged = owner.get(video, headers={"Range": "bytes=0-9"})
+    assert ranged.status_code == 206 and len(ranged.content) == 10  # seeking in a video still works
+    assert ranged.headers["content-type"] == "video/mp4"
+
+
+def test_uploads_and_imports_have_limits(clients, monkeypatch):
+    """A big upload or a flood of imports can't fill the server's memory or disk."""
+    import io
+    import zipfile
+
+    from app import jobs, limits
+
+    owner, _ = clients
+    # anything sent has a ceiling by route
+    big = {"title": "x", "ingredients": ["y"], "description": "z" * (5 * 1024 * 1024)}
+    assert owner.post("/api/recipes", json=big).status_code == 413
+    recipe = owner.post("/api/recipes", json={"title": "Limits soup", "ingredients": ["1 leek"]}).json()
+    huge_photo = b"\xff\xd8" + b"\x00" * (26 * 1024 * 1024)
+    assert owner.post("/api/imports/photos", files={"files": ("p.jpg", huge_photo, "image/jpeg")}).status_code == 413
+    assert owner.post(f"/api/recipes/{recipe['id']}/image", files={"file": ("p.jpg", huge_photo + b"\x00" * (5 * 1024 * 1024), "image/jpeg")}).status_code == 413
+
+    # the import queue is bounded
+    monkeypatch.setattr(jobs, "PER_PERSON", 0)
+    refused = owner.post("/api/imports", json={"text": "Soup\nIngredients\n1 leek\nMethod\nCook."})
+    assert refused.status_code == 429 and "imports going already" in refused.json()["detail"]
+    monkeypatch.undo()
+
+    # archives: no zip bombs, no filling the disk
+    def archive(**files):
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as z:
+            z.writestr("export.json", json.dumps({"format": "dishstash-export", "version": 1, "recipes": [
+                {"title": "Bomb", "ingredients": ["1"], "video": "videos/v.mp4"}]}))
+            for name, data in files.items():
+                z.writestr(name.replace("__", "/"), data)
+        return buffer.getvalue()
+
+    bomb = archive(videos__v_mp4=b"\x00" * (60 * 1024 * 1024)).replace(b"videos/v_mp4", b"videos/v.mp4")
+    page = owner.post("/api/me/import").json()["url"]
+    done = TestClient(owner.app).post(page, files={"file": ("e.zip", bomb, "application/zip")})
+    assert done.status_code == 400 and "looks damaged" in done.text
+
+    small = archive(videos__v_mp4=b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 100).replace(b"videos/v_mp4", b"videos/v.mp4")
+    monkeypatch.setattr(limits, "free_bytes", lambda: 10)
+    page = owner.post("/api/me/import").json()["url"]
+    full = TestClient(owner.app).post(page, files={"file": ("e.zip", small, "application/zip")})
+    assert full.status_code == 507  # refused before it was even taken in
+    owner.delete(f"/api/recipes/{recipe['id']}")
+
+
+def test_sign_in_protections_and_signed_in_phones(clients, monkeypatch):
+    """Forwarded addresses from anyone are ignored; wrong passwords are limited per account and per address;
+    the database keeps only fingerprints of sessions; each phone can be seen and signed out; sessions end."""
+    from app import auth, db
+    from app.routes import auth_routes
+
+    owner, _ = clients
+    auth_routes._failures.clear()
+    monkeypatch.setattr(auth_routes, "LIMITS", {"pair": 3, "account": 5, "address": 8})
+    # a made-up X-Forwarded-For doesn't get anyone more tries
+    for n in range(3):
+        r = TestClient(owner.app).post("/api/auth/login", json={"username": "sam", "password": "nope"},
+                                       headers={"X-Forwarded-For": f"203.0.113.{n}", "CF-Connecting-IP": f"198.51.100.{n}"})
+        assert r.status_code == 401
+    assert TestClient(owner.app).post("/api/auth/login", json={"username": "sam", "password": "newsecret1"},
+                                      headers={"X-Forwarded-For": "203.0.113.99"}).status_code == 429
+    # and an account is limited whatever address the tries come from
+    auth_routes._failures.clear()
+    for n in range(5):
+        TestClient(owner.app, client=(f"203.0.113.{n}", 5000)).post("/api/auth/login", json={"username": "sam", "password": "nope"})
+    assert TestClient(owner.app, client=("203.0.113.50", 5000)).post(
+        "/api/auth/login", json={"username": "sam", "password": "newsecret1"}).status_code == 429
+    auth_routes._failures.clear()
+
+    # sessions: only fingerprints stored; the phone's name shown; others can be signed out
+    phone = TestClient(owner.app)
+    token = phone.post("/api/auth/login", json={"username": "sam", "password": "newsecret1"},
+                       headers={"X-Dishstash-Device": "Pixel 11 Pro XL"}).json()["token"]
+    assert db.one("SELECT 1 FROM sessions WHERE token = ?", (token,)) is None
+    assert db.one("SELECT 1 FROM sessions WHERE token = ?", (auth.stored(token),)) is not None
+    listed = phone.get("/api/me/sessions").json()
+    mine = next(s for s in listed if s["this_one"])
+    assert mine["device"] == "Pixel 11 Pro XL"
+    other = next(s for s in owner.get("/api/me/sessions").json() if s["device"] == "Pixel 11 Pro XL")
+    assert owner.delete(f"/api/me/sessions/{other['id']}").status_code == 200
+    assert phone.get("/api/auth/status").json()["user"] is None  # signed out from the other phone
+
+    # a session saved before fingerprints still works after the upgrade
+    old = "plain-old-token-" + "x" * 20
+    db.execute("INSERT INTO sessions (token, user_id, created_at, last_seen) VALUES (?, 1, ?, ?)", (old, db.now(), db.now()))
+    auth.migrate_sessions()
+    assert TestClient(owner.app).get("/api/auth/status", headers={"Authorization": f"Bearer {old}"}).json()["user"]["username"] == "sam"
+
+    # sessions end: unused for 60 days, or 180 days old however much used
+    db.execute("UPDATE sessions SET created_at = '2026-01-01T00:00:00Z' WHERE token = ?", (auth.stored(old),))
+    assert TestClient(owner.app).get("/api/auth/status", headers={"Authorization": f"Bearer {old}"}).json()["user"] is None

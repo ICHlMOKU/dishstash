@@ -12,7 +12,8 @@ from fastapi import HTTPException, Request
 from . import db
 
 COOKIE = "dishstash_session"
-SESSION_DAYS = 365
+SESSION_DAYS = 60  # signed out after this long without using the app
+MAX_SESSION_DAYS = 180  # and after this long whatever (sign in again, then it starts over)
 
 
 def hash_password(password: str) -> str:
@@ -52,11 +53,31 @@ def create_user(username: str, password: str, display_name: str, is_admin: bool 
     return int(cursor.lastrowid)
 
 
-def create_session(user_id: int) -> str:
+def stored(token: str) -> str:
+    """What the database keeps of a session: its fingerprint, never the token itself, so the database (or a
+    copy of it) can't be used to sign in."""
+    return "h:" + hashlib.sha256(token.encode()).hexdigest()
+
+
+def device_name(request: Request) -> str:
+    """How a phone names itself when it signs in (shown under Signed-in phones)."""
+    named = request.headers.get("x-dishstash-device", "").strip()
+    agent = request.headers.get("user-agent", "").strip()
+    return (named or agent or "Unknown")[:80]
+
+
+def create_session(user_id: int, device: str = "") -> str:
     token = secrets.token_urlsafe(32)
     stamp = db.now()
-    db.execute("INSERT INTO sessions (token, user_id, created_at, last_seen) VALUES (?, ?, ?, ?)", (token, user_id, stamp, stamp))
+    db.execute("INSERT INTO sessions (token, user_id, created_at, last_seen, device) VALUES (?, ?, ?, ?, ?)",
+               (stored(token), user_id, stamp, stamp, device[:80]))
     return token
+
+
+def migrate_sessions() -> None:
+    """Sessions saved before fingerprints were kept: replace each token by its fingerprint (still signed in)."""
+    for row in db.all_rows("SELECT token FROM sessions WHERE token NOT LIKE 'h:%'"):
+        db.execute("UPDATE sessions SET token = ? WHERE token = ?", (stored(row["token"]), row["token"]))
 
 
 def set_session_cookie(response, request: Request, token: str) -> None:
@@ -86,23 +107,30 @@ def user_from_request(request: Request):
     token = request_token(request)
     if not token:
         return None
+    key = stored(token)
     row = db.one(
-        "SELECT u.id, u.username, u.display_name, u.is_admin, u.must_change_password, s.last_seen FROM sessions s "
-        "JOIN users u ON u.id = s.user_id WHERE s.token = ?",
-        (token,),
+        "SELECT u.id, u.username, u.display_name, u.is_admin, u.must_change_password, s.rowid AS session_id, "
+        "s.created_at, s.last_seen FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ?",
+        (key,),
     )
     if row is None:
         return None
-    try:
-        last_seen = datetime.strptime(row["last_seen"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-    except ValueError:
-        last_seen = datetime.now(timezone.utc)
-    if datetime.now(timezone.utc) - last_seen > timedelta(days=SESSION_DAYS):
-        db.execute("DELETE FROM sessions WHERE token = ?", (token,))
+    now = datetime.now(timezone.utc)
+
+    def when(text):
+        try:
+            return datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+        except (TypeError, ValueError):
+            return now
+
+    # unused for SESSION_DAYS, or older than MAX_SESSION_DAYS however much it is used: sign in again
+    if now - when(row["last_seen"]) > timedelta(days=SESSION_DAYS) or now - when(row["created_at"]) > timedelta(days=MAX_SESSION_DAYS):
+        db.execute("DELETE FROM sessions WHERE token = ?", (key,))
         return None
-    if datetime.now(timezone.utc) - last_seen > timedelta(hours=6):
-        db.execute("UPDATE sessions SET last_seen = ? WHERE token = ?", (db.now(), token))
+    if now - when(row["last_seen"]) > timedelta(hours=6):
+        db.execute("UPDATE sessions SET last_seen = ? WHERE token = ?", (db.now(), key))
     return {
+        "session_id": row["session_id"],
         "id": row["id"],
         "username": row["username"],
         "display_name": row["display_name"],
@@ -111,10 +139,16 @@ def user_from_request(request: Request):
     }
 
 
+# With a password the admin made (new account or reset), only these work until the person picks their own.
+WHILE_PASSWORD_IS_TEMPORARY = {"/api/auth/status", "/api/me/password", "/api/auth/logout"}
+
+
 def current_user(request: Request) -> dict:
     user = user_from_request(request)
     if user is None:
         raise HTTPException(401, "Sign in to continue.")
+    if user["must_change_password"] and request.url.path not in WHILE_PASSWORD_IS_TEMPORARY:
+        raise HTTPException(403, "Choose your own password first.")
     return user
 
 

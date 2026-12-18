@@ -226,6 +226,10 @@ def init() -> None:
     if "ai_source" not in user_columns:
         c.execute("ALTER TABLE users ADD COLUMN ai_source TEXT NOT NULL DEFAULT 'server'")
     # whether the admin lets this person use the server's AI (per person, set in People)
+    # which phone a session is (shown under Signed-in phones)
+    session_columns = [row[1] for row in c.execute("PRAGMA table_info(sessions)")]
+    if "device" not in session_columns:
+        c.execute("ALTER TABLE sessions ADD COLUMN device TEXT NOT NULL DEFAULT ''")
     # a password the admin set (new account or reset) is changed by its owner at the next sign-in
     if "must_change_password" not in user_columns:
         c.execute("ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0")

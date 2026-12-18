@@ -10,7 +10,7 @@ from collections import defaultdict
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
 
-from .. import ai, ai_providers, auth, cloud, db
+from .. import ai, ai_providers, auth, cloud, db, first_setup
 from .invites import accept_invite, load_invite
 
 router = APIRouter(prefix="/api")
@@ -18,28 +18,48 @@ log = logging.getLogger("dishstash.accounts")
 
 _failures: dict[str, list[float]] = defaultdict(list)
 WINDOW = 15 * 60
-MAX_FAILURES = 10
+# wrong tries allowed in 15 minutes: for one username from one address, for one username from anywhere,
+# and from one address for any usernames
+LIMITS = {"pair": 10, "account": 30, "address": 50}
+MAX_KEYS = 20000  # the memory this may use is bounded, whatever is thrown at it
 
 
 def _client_ip(request: Request) -> str:
-    return (
-        request.headers.get("cf-connecting-ip")
-        or request.headers.get("x-forwarded-for", "").split(",")[0].strip()
-        or (request.client.host if request.client else "unknown")
-    )
+    """The address the request came from. Forwarded addresses count only from a proxy the server trusts
+    (uvicorn's --forwarded-allow-ips: the server itself and local networks, unless configured otherwise);
+    a header sent by anyone else is ignored."""
+    return request.client.host if request.client else "unknown"
 
 
-def _check_rate(key: str) -> None:
+def _keys(request: Request, username: str) -> dict:
+    address, name = _client_ip(request), username.strip().lower()[:80]
+    return {"pair": f"p:{address}:{name}", "account": f"a:{name}", "address": f"i:{address}"}
+
+
+def _check_rate(keys: dict) -> None:
     now = time.time()
-    _failures[key] = [t for t in _failures[key] if now - t < WINDOW]
-    if len(_failures[key]) >= MAX_FAILURES:
-        raise HTTPException(429, "Too many wrong passwords. Wait 15 minutes and try again.")
+    for kind, key in keys.items():
+        _failures[key] = [t for t in _failures.get(key, []) if now - t < WINDOW]
+        if not _failures[key]:
+            _failures.pop(key, None)
+        elif len(_failures[key]) >= LIMITS[kind]:
+            raise HTTPException(429, "Too many wrong passwords. Wait 15 minutes and try again.")
+
+
+def _failed(keys: dict) -> None:
+    if len(_failures) > MAX_KEYS:  # drop the oldest
+        for key in sorted(_failures, key=lambda k: _failures[k][-1] if _failures[k] else 0)[: MAX_KEYS // 2]:
+            _failures.pop(key, None)
+    now = time.time()
+    for key in keys.values():
+        _failures[key].append(now)
 
 
 class SetupBody(BaseModel):
     username: str
     password: str
     display_name: str = ""
+    setup_code: str = ""
 
 
 class LoginBody(BaseModel):
@@ -112,27 +132,47 @@ def status(request: Request):
 
 @router.post("/auth/setup")
 def setup(body: SetupBody, request: Request, response: Response):
+    """The first account, made with the setup code the server printed in its log at its first start.
+    Checking that there is no account yet and making this one happen in one step, so two can't both win."""
     if db.one("SELECT 1 FROM users LIMIT 1"):
         raise HTTPException(400, "This server is already set up. Sign in instead.")
-    user_id = auth.create_user(body.username, body.password, body.display_name, is_admin=True)
-    token = auth.create_session(user_id)
+    keys = {"address": f"i:{_client_ip(request)}"}
+    _check_rate(keys)
+    if not first_setup.matches(body.setup_code):
+        _failed(keys)
+        log.warning("First setup refused from %s: wrong setup code", _client_ip(request))
+        raise HTTPException(403, "That setup code isn't right. It's in the server's log (on Unraid: the dishstash "
+                                 "container's log icon), or in setup-code.txt in its data folder.")
+    connection = db.conn()
+    connection.execute("BEGIN IMMEDIATE")
+    try:
+        if connection.execute("SELECT 1 FROM users LIMIT 1").fetchone():
+            raise HTTPException(400, "This server is already set up. Sign in instead.")
+        user_id = auth.create_user(body.username, body.password, body.display_name, is_admin=True)
+        connection.execute("COMMIT")
+    except BaseException:
+        connection.execute("ROLLBACK")
+        raise
+    first_setup.used()
+    log.info("%s made the first account (the admin) from %s", body.display_name.strip() or body.username.strip(), _client_ip(request))
+    token = auth.create_session(user_id, auth.device_name(request))
     auth.set_session_cookie(response, request, token)
     return {"ok": True, "token": token}
 
 
 @router.post("/auth/login")
 def login(body: LoginBody, request: Request, response: Response):
-    key = f"{_client_ip(request)}:{body.username.strip().lower()}"
-    _check_rate(key)
+    keys = _keys(request, body.username)
+    _check_rate(keys)
     row = db.one("SELECT id, password_hash FROM users WHERE username = ?", (body.username.strip(),))
     if row is None or not auth.check_password(body.password, row["password_hash"]):
-        _failures[key].append(time.time())
+        _failed(keys)
         log.warning("Sign-in failed for username %r from %s (%s)", body.username.strip()[:60], _client_ip(request),
                     "no such username" if row is None else "wrong password")
         raise HTTPException(401, "That username and password don't match.")
-    _failures.pop(key, None)
+    _failures.pop(keys["pair"], None)
     log.info("%s signed in from %s", body.username.strip(), _client_ip(request))
-    token = auth.create_session(row["id"])
+    token = auth.create_session(row["id"], auth.device_name(request))
     auth.set_session_cookie(response, request, token)
     return {"ok": True, "token": token}
 
@@ -141,21 +181,22 @@ def login(body: LoginBody, request: Request, response: Response):
 def logout(request: Request, response: Response):
     token = auth.request_token(request)
     if token:
-        db.execute("DELETE FROM sessions WHERE token = ?", (token,))
+        db.execute("DELETE FROM sessions WHERE token = ?", (auth.stored(token),))
     response.delete_cookie(auth.COOKIE, path="/")
     return {"ok": True}
 
 
 @router.post("/auth/register")
 def register(body: RegisterBody, request: Request, response: Response):
-    _check_rate(f"register:{_client_ip(request)}")
+    keys = {"address": f"r:{_client_ip(request)}"}
+    _check_rate(keys)
     invite = load_invite(body.invite)
     if invite is None:
-        _failures[f"register:{_client_ip(request)}"].append(time.time())
+        _failed(keys)
         raise HTTPException(400, "That invite link has expired. Ask for a new one.")
     user_id = auth.create_user(body.username, body.password, body.display_name)
     accept_invite(invite, user_id)
-    token = auth.create_session(user_id)
+    token = auth.create_session(user_id, auth.device_name(request))
     auth.set_session_cookie(response, request, token)
     return {"ok": True, "token": token, "kind": invite["kind"], "target_id": invite["target_id"]}
 
@@ -182,5 +223,28 @@ def change_password(body: PasswordBody, request: Request, user=Depends(auth.curr
                (auth.hash_password(body.new_password), user["id"]))
     log.info("%s changed their password", user["display_name"])
     token = auth.request_token(request)
-    db.execute("DELETE FROM sessions WHERE user_id = ? AND token != ?", (user["id"], token or ""))
+    db.execute("DELETE FROM sessions WHERE user_id = ? AND token != ?", (user["id"], auth.stored(token) if token else ""))
     return {"ok": True}
+
+
+@router.get("/me/sessions")
+def my_sessions(user=Depends(auth.current_user)):
+    """The phones (and browsers) signed in to this account."""
+    rows = db.all_rows("SELECT rowid AS id, device, created_at, last_seen FROM sessions WHERE user_id = ? ORDER BY last_seen DESC",
+                       (user["id"],))
+    return [{"id": r["id"], "device": r["device"] or "Unknown", "signed_in": r["created_at"], "last_used": r["last_seen"],
+             "this_one": r["id"] == user["session_id"]} for r in rows]
+
+
+@router.delete("/me/sessions/{session_id}")
+def sign_out_one(session_id: int, user=Depends(auth.current_user)):
+    db.execute("DELETE FROM sessions WHERE rowid = ? AND user_id = ?", (session_id, user["id"]))
+    log.info("%s signed out one of their phones", user["display_name"])
+    return my_sessions(user)
+
+
+@router.delete("/me/sessions")
+def sign_out_others(user=Depends(auth.current_user)):
+    db.execute("DELETE FROM sessions WHERE user_id = ? AND rowid != ?", (user["id"], user["session_id"]))
+    log.info("%s signed out all their other phones", user["display_name"])
+    return my_sessions(user)

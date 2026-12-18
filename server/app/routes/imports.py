@@ -22,15 +22,25 @@ def _folder(folder_id: int | None, user_id: int) -> int | None:
     return None
 
 
+PHOTO_LIMIT = 25 * 1024 * 1024
+
+
+def _start(*args) -> str:
+    try:
+        return jobs.start(*args)
+    except jobs.Busy as exc:
+        raise HTTPException(429, str(exc)) from exc
+
+
 @router.post("/imports")
 def start_import(body: ImportBody, user=Depends(auth.current_user)):
     folder_id = _folder(body.folder_id, user["id"])
     if body.url.strip():
-        job_id = jobs.start(user["id"], "url", body.url.strip(), body.url.strip(), folder_id)
+        job_id = _start(user["id"], "url", body.url.strip(), body.url.strip(), folder_id)
     elif body.text.strip():
         text = body.text.strip()[:30000]
         label = text.split("\n", 1)[0][:120]
-        job_id = jobs.start(user["id"], "text", label, text, folder_id)
+        job_id = _start(user["id"], "text", label, text, folder_id)
     else:
         raise HTTPException(400, "Paste a link or some recipe text.")
     return jobs.job_dict(db.one("SELECT * FROM jobs WHERE id = ?", (job_id,)))
@@ -44,15 +54,15 @@ async def start_photo_import(
 ):
     photos = []
     for upload in files[:6]:
-        data = await upload.read()
-        if len(data) > 25 * 1024 * 1024:
+        data = await upload.read(PHOTO_LIMIT + 1)  # never more than the limit in memory
+        if len(data) > PHOTO_LIMIT:
             raise HTTPException(413, "One of the photos is too big (25 MB at most).")
         if data:
             photos.append(data)
     if not photos:
         raise HTTPException(400, "Add a photo of the recipe first.")
     label = f"{len(photos)} photo" + ("s" if len(photos) > 1 else "")
-    job_id = jobs.start(user["id"], "photo", label, photos, _folder(folder_id, user["id"]))
+    job_id = _start(user["id"], "photo", label, photos, _folder(folder_id, user["id"]))
     return jobs.job_dict(db.one("SELECT * FROM jobs WHERE id = ?", (job_id,)))
 
 

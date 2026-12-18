@@ -803,6 +803,18 @@ void main() {
     await _shoot(tester, '00_connect_test');
     expect(find.text('Dishstash 1.5.0 found at https://recipes.example.com'), findsOneWidget);
     expect(state.server, isNull, reason: "testing an address doesn't connect to it");
+    expect(find.byKey(const ValueKey('unencrypted')), findsNothing);
+
+    // plain http only on the home network, with a warning; never to an address on the internet
+    await tester.enterText(find.byType(TextField), 'http://203.0.113.5:8484');
+    await tester.tap(find.byKey(const ValueKey('test-server')));
+    await _settle(tester);
+    expect(find.textContaining('Use https:// for an address on the internet'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), '192.168.1.20:8484');
+    await tester.tap(find.byKey(const ValueKey('test-server')));
+    await _settle(tester);
+    expect(find.text('Dishstash 1.5.0 found at http://192.168.1.20:8484'), findsOneWidget);
+    expect(find.byKey(const ValueKey('unencrypted')), findsOneWidget);
     await _finish(tester, state);
   });
 

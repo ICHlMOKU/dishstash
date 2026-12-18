@@ -9,7 +9,7 @@ import secrets
 import httpx
 from PIL import Image, ImageOps
 
-from . import cloud, db
+from . import cloud, db, net
 
 log = logging.getLogger("dishstash.images")
 
@@ -51,20 +51,17 @@ def download(url: str, referer: str | None = None) -> str | None:
     if referer:
         headers["Referer"] = referer
     try:
-        with httpx.Client(timeout=20.0, follow_redirects=True, headers=headers) as client:
+        with net.client(timeout=20.0, headers=headers) as client:
             with client.stream("GET", url) as response:
                 if response.status_code != 200:
                     return None
-                chunks = []
-                size = 0
-                for chunk in response.iter_bytes():
-                    size += len(chunk)
-                    if size > MAX_BYTES:
-                        return None
-                    chunks.append(chunk)
-        return save_bytes(b"".join(chunks))
+                data = net.read_capped(response, MAX_BYTES, max_seconds=60)
+        return save_bytes(data)
+    except net.TooBig:
+        log.info("Image at %s is too big", url)
+        return None
     except httpx.HTTPError as exc:
-        log.info("Image download failed for %s: %s", url, exc)
+        log.info("Image download failed for %s: %s", url, net.blocked_reason(exc) or exc)
         return None
 
 

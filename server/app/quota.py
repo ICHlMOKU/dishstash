@@ -60,6 +60,14 @@ def ai_refusal(user_id: int) -> str | None:
     return f"Today's AI limit ({person['ai_daily_limit']}) is used up. It starts again at midnight."
 
 
+def storage_room(user_id: int) -> int | None:
+    """Bytes this person may still add, or None when they have no storage limit."""
+    person = _person(user_id)
+    if person is None or person["is_admin"] or person["storage_limit_mb"] is None:
+        return None
+    return max(0, person["storage_limit_mb"] * 1024 * 1024 - storage_used(user_id))
+
+
 def storage_full(user_id: int) -> bool:
     person = _person(user_id)
     if person is None or person["is_admin"] or person["storage_limit_mb"] is None:

@@ -29,11 +29,24 @@ android {
         versionName = flutter.versionName
     }
 
+    // The app's own release key, opened by the build from its encrypted copy (.github/scripts/release-key.sh).
+    // Without it (a build on a computer of your own) the debug key signs instead.
+    val releaseKey = System.getenv("DISHSTASH_KEYSTORE")?.let { file(it) }?.takeIf { it.exists() }
+    signingConfigs {
+        create("release") {
+            if (releaseKey != null) {
+                storeFile = releaseKey
+                storeType = "PKCS12"
+                storePassword = System.getenv("SIGNING_PASSPHRASE")
+                keyAlias = "dishstash"
+                keyPassword = System.getenv("SIGNING_PASSPHRASE")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // A personal app installed straight onto the phone: signed with the debug key so it installs without a
-            // Play Store keystore. Keep using the same Mac to build updates so they install over the old one.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (releaseKey != null) "release" else "debug")
         }
     }
 }

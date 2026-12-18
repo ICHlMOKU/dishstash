@@ -26,6 +26,9 @@ class _SmartImportScreenState extends State<SmartImportScreen> {
   bool _transcribe = true;
   String _whisper = 'small';
   final Map<String, bool> _signedIn = {'instagram': false, 'tiktok': false, 'facebook': false};
+  bool _loginsShared = false;
+  List<String> _sharedLogins = const [];
+  String _sharedBy = '';
   String? _signingIn;
   bool _loaded = false;
 
@@ -157,6 +160,23 @@ class _SmartImportScreenState extends State<SmartImportScreen> {
     _signedIn['instagram'] = data['instagram_login'] == true;
     _signedIn['tiktok'] = data['tiktok_login'] == true;
     _signedIn['facebook'] = data['facebook_login'] == true;
+    _loginsShared = data['logins_shared'] == true;
+    _sharedLogins = (data['shared_logins'] as List? ?? const []).map((e) => e.toString()).toList();
+    _sharedBy = (data['shared_by'] ?? '').toString();
+  }
+
+  /// The admin's choice: may people without their own sign-in import with the admin's?
+  Future<void> _setLoginsShared(bool shared) async {
+    final api = AppScope.read(context).api;
+    setState(() => _loginsShared = shared);
+    try {
+      final data = await api.put('/api/settings/logins-shared', {'shared': shared}) as Map;
+      if (mounted) setState(() => _readSignIns(data));
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _loginsShared = !shared);
+      showError(context, e);
+    }
   }
 
   Future<void> _signIn(String platform, String name) async {
@@ -316,18 +336,46 @@ class _SmartImportScreenState extends State<SmartImportScreen> {
                           onSelectionChanged: (value) => _saveListening(whisper: value.first),
                         ),
                       ],
-                      const SizedBox(height: 36),
+                    ],
+                  ),
+                ),
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(20, admin ? 0 : 24, 20, 40),
+                  sliver: SliverList.list(
+                    children: [
                       Text('Instagram, TikTok and Facebook', style: theme.textTheme.titleLarge),
                       const SizedBox(height: 6),
                       Text(
-                        'Sign in so your server can download the videos you save and listen to them. You sign in on '
-                        "the site's own page; your password goes only to them.",
+                        'Sign in with your own accounts so the server can download the videos you save, including '
+                        "private ones you can see. You sign in on the site's own page; your password goes only to them. "
+                        'Your sign-ins are only used for your own imports.',
                         style: theme.textTheme.bodyMedium,
                       ),
                       const SizedBox(height: 14),
                       _signInRow(theme, 'instagram', 'Instagram'),
                       _signInRow(theme, 'tiktok', 'TikTok'),
                       _signInRow(theme, 'facebook', 'Facebook'),
+                      if (admin)
+                        SwitchListTile(
+                          key: const ValueKey('logins-shared'),
+                          contentPadding: EdgeInsets.zero,
+                          value: _loginsShared,
+                          activeThumbColor: Palette.saffron,
+                          onChanged: _setLoginsShared,
+                          title: const Text('Let others use my sign-ins'),
+                          subtitle: Text(_loginsShared
+                              ? "People without their own sign-in import with yours, and their import says it was yours."
+                              : 'Off: people without their own sign-in can only import public posts.'),
+                        )
+                      else if (_sharedLogins.isNotEmpty)
+                        Text(
+                          'Without your own sign-in, ${_sharedLogins.join(', ')} posts are read with $_sharedBy\'s '
+                          'sign-in, which the admin shares.',
+                          key: const ValueKey('shared-logins'),
+                          style: theme.textTheme.bodySmall,
+                        )
+                      else
+                        Text('Without your own sign-in, only public posts can be imported.', style: theme.textTheme.bodySmall),
                     ],
                   ),
                 ),

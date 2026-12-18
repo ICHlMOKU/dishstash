@@ -85,6 +85,21 @@ class MainActivity : FlutterActivity() {
                     LoginActivity.forgetAll()
                     result.success(null)
                 }
+                "secureGet" -> result.success(SecureStore.get(applicationContext, call.argument<String>("key") ?: ""))
+                "secureSet" -> {
+                    SecureStore.put(applicationContext, call.argument<String>("key") ?: "", call.argument<String>("value") ?: "")
+                    result.success(null)
+                }
+                "secureDelete" -> {
+                    SecureStore.remove(applicationContext, call.argument<String>("key") ?: "")
+                    result.success(null)
+                }
+                // how this phone names itself under Signed-in phones, e.g. "Google Pixel 11 Pro XL"
+                "deviceName" -> {
+                    val maker = android.os.Build.MANUFACTURER.replaceFirstChar { it.uppercase() }
+                    val model = android.os.Build.MODEL
+                    result.success(if (model.startsWith(maker, ignoreCase = true)) model else "$maker $model")
+                }
                 else -> result.notImplemented()
             }
         }

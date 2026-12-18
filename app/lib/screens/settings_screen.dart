@@ -8,6 +8,7 @@ import '../util/units.dart';
 import '../widgets/common.dart';
 import 'backups_screen.dart';
 import 'logs_screen.dart';
+import 'sessions_screen.dart';
 import 'people_screen.dart';
 import 'smart_import_screen.dart';
 import 'storage_screen.dart';
@@ -173,6 +174,13 @@ class SettingsScreen extends StatelessWidget {
           const _Heading('Account'),
           ListTile(leading: const Icon(Icons.badge_outlined), title: const Text('Change your name'), onTap: () => _rename(context)),
           ListTile(leading: const Icon(Icons.password), title: const Text('Change password'), onTap: () => _password(context)),
+          ListTile(
+            key: const ValueKey('sessions'),
+            leading: const Icon(Icons.devices_outlined),
+            title: const Text('Signed-in phones'),
+            subtitle: const Text('See where you are signed in, and sign out the ones you don\'t use'),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SessionsScreen())),
+          ),
           ListTile(leading: const Icon(Icons.logout), title: const Text('Sign out'), onTap: () => _signOut(context)),
           const _Heading('Recipes'),
           ListTile(

@@ -14,6 +14,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      HAS_RELEASE_KEY: ${{ secrets.SIGNING_PASSPHRASE != '' }}
     defaults:
       run:
         working-directory: app
@@ -27,18 +29,32 @@ jobs:
         with:
           channel: stable
           cache: true
-      # The same signing key every build, so a new version installs over the old one on the phone.
-      - uses: actions/cache@v4
+      # The app's own release key, from its encrypted copy in the repository (see the script). The secret is
+      # the only way to open it; without it the build is signed with a throwaway debug key and says so.
+      # Only until the release key exists: the build machine's debug key, kept so test builds still install over
+      # each other. Never used once SIGNING_PASSPHRASE is set.
+      - if: env.HAS_RELEASE_KEY != 'true'
+        uses: actions/cache@v4
         with:
           path: ~/.android/debug.keystore
           key: dishstash-signing-key
+      - name: Release signing key
+        env:
+          SIGNING_PASSPHRASE: ${{ secrets.SIGNING_PASSPHRASE }}
+        run: bash ../.github/scripts/release-key.sh
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
       - name: Build the APK, with its version shown in the app
+        env:
+          SIGNING_PASSPHRASE: ${{ secrets.SIGNING_PASSPHRASE }}
         run: |
           VERSION=$(sed -n 's/^version: *\([^+]*\).*/\1/p' pubspec.yaml)
           flutter build apk --release --dart-define=APP_VERSION="$VERSION"
+      - name: Check the APK is signed with the app's release key
+        env:
+          SIGNING_PASSPHRASE: ${{ secrets.SIGNING_PASSPHRASE }}
+        run: bash ../.github/scripts/check-signature.sh
       - name: Draw screenshots of the main screens
         run: flutter test test/screenshots.dart
       - uses: actions/upload-artifact@v4

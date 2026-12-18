@@ -15,7 +15,7 @@ from urllib.parse import quote, urlparse
 import httpx
 from bs4 import BeautifulSoup
 
-from .. import db, settings
+from .. import db, logins, net, settings
 from ..images import BROWSER_UA
 from . import ImportFailed
 
@@ -29,6 +29,22 @@ PLATFORM_HOSTS = {
     "pinterest": ("pinterest.com", "pinterest.com.au", "pin.it", "pinterest.co.uk", "pinterest.ca"),
 }
 SOCIAL = set(PLATFORM_HOSTS)
+
+# yt-dlp reads only with the site's own readers, never its catch-all one that would open any address a page
+# points to (on a home server, that could be the home network).
+YTDLP_SITES = {
+    "instagram": [r"instagram.*"],
+    "tiktok": [r"tiktok.*", r"vm\.tiktok"],
+    "youtube": [r"youtube.*"],
+    "facebook": [r"facebook.*"],
+    "pinterest": [r"pinterest.*"],
+}
+
+
+def ytdlp_safety(url: str, platform: str) -> dict:
+    """yt-dlp options that keep it to the post's own site; refuses a link that points at a private address."""
+    net.check_url(url)
+    return {"allowed_extractors": YTDLP_SITES.get(platform, [r"(?!)"])}
 
 
 @dataclass
@@ -65,11 +81,10 @@ def instagram_shortcode(url: str) -> str | None:
 
 
 def _use_login(options: dict, platform: str) -> None:
-    """Let yt-dlp use the Instagram, TikTok or Facebook sign-in saved from the app, when there is one."""
-    if platform in settings.LOGIN_PLATFORMS:
-        cookies = settings.cookies_path(platform)
-        if cookies.exists():
-            options["cookiefile"] = str(cookies)
+    """The importing person's sign-in for that site (or the admin's, when the admin shares theirs)."""
+    cookies = logins.current(platform)
+    if cookies is not None:
+        options["cookiefile"] = str(cookies)
 
 
 def _ytdlp_info(url: str, platform: str) -> dict | None:
@@ -85,6 +100,11 @@ def _ytdlp_info(url: str, platform: str) -> dict | None:
         "socket_timeout": 20,
         "http_headers": {"User-Agent": BROWSER_UA},
     }
+    try:
+        options.update(ytdlp_safety(url, platform))
+    except net.Blocked as exc:
+        log.info("Not reading %s: %s", url, exc)
+        return None
     _use_login(options, platform)
     try:
         with yt_dlp.YoutubeDL(options) as ydl:
@@ -118,11 +138,7 @@ def _from_ytdlp(info: dict, url: str, platform: str) -> Post:
 
 
 def _client() -> httpx.Client:
-    return httpx.Client(
-        timeout=20.0,
-        follow_redirects=True,
-        headers={"User-Agent": BROWSER_UA, "Accept-Language": "en-AU,en;q=0.9"},
-    )
+    return net.client(timeout=20.0, headers={"User-Agent": BROWSER_UA, "Accept-Language": "en-AU,en;q=0.9"})
 
 
 # Instagram puts the post's data (caption, picture, video link) in the embed page only for requests that say how
@@ -300,7 +316,7 @@ def _facebook_page(url: str) -> Post | None:
 def _open_graph(url: str, platform: str) -> Post | None:
     headers = {"User-Agent": "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)"}
     try:
-        with httpx.Client(timeout=20.0, follow_redirects=True, headers=headers) as client:
+        with net.client(timeout=20.0, headers=headers) as client:
             response = client.get(url)
     except httpx.HTTPError:
         return None
@@ -379,8 +395,8 @@ def _is_short_link(url: str) -> bool:
 
 def _saved_login(platform: str) -> http.cookiejar.MozillaCookieJar | None:
     """The sign-in saved from the app for this site, as cookies, or None."""
-    path = settings.cookies_path(platform) if platform in settings.LOGIN_PLATFORMS else None
-    if path is None or not path.exists():
+    path = logins.current(platform)
+    if path is None:
         return None
     jar = http.cookiejar.MozillaCookieJar(str(path))
     try:
@@ -446,7 +462,7 @@ def fetch_post(url: str, platform: str) -> Post:
         if page:
             consider(page)
             url = page.url
-        if settings.cookies_path("facebook").exists():
+        if logins.current("facebook") is not None:
             info = _ytdlp_info(url, platform)  # signed in, yt-dlp can add the whole description
             if info:
                 consider(_from_ytdlp(info, url, platform))

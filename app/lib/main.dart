@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import 'api/api.dart';
 import 'native.dart';
 import 'screens/connect_screen.dart';
 import 'screens/home_shell.dart';
@@ -47,6 +48,7 @@ Future<void> _start(AppState state) async {
   await AppLog.load();
   AppLog.info('Dishstash $appVersion started');
   NetworkWatch.start();
+  Api.deviceName = await Native.deviceName() ?? '';
   await state.load();
   final first = await Native.takeShare();
   if (first != null && first.trim().isNotEmpty) state.receive(first);

@@ -13,7 +13,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from starlette.concurrency import run_in_threadpool
 
-from . import activity, auth, cloud, db, logbook
+from . import activity, auth, cloud, db, first_setup, limits, logbook, logins, media
 from . import backup
 from .routes import admin, auth_routes, backups, folders, groceries, imports, invites, plan, recipes, share, storage
 
@@ -32,6 +32,9 @@ db.init()
 logbook.setup()
 VERSION = os.environ.get("DISHSTASH_VERSION", "dev")
 _app_log.info("Dishstash server %s started; data in %s, videos in %s", VERSION, db.DATA_DIR, db.VIDEO_DIR)
+auth.migrate_sessions()
+first_setup.ensure()
+logins.migrate()
 backup.start_nightly()
 
 app = FastAPI(title="Dishstash", docs_url=None, redoc_url=None, openapi_url=None)
@@ -40,6 +43,9 @@ app = FastAPI(title="Dishstash", docs_url=None, redoc_url=None, openapi_url=None
 def _who(request: Request) -> str | None:
     user = auth.user_from_request(request)
     return user["display_name"] if user else None
+
+
+app.add_middleware(limits.BodyLimit)
 
 
 @app.middleware("http")
@@ -74,15 +80,28 @@ class ServerOrCloud(StaticFiles):
         self.kind = kind
 
     async def get_response(self, path, scope):
+        # only with a grant from the server or a live share link (see media.py); otherwise as if it didn't exist
+        if "/" in path or not media.allowed(self.kind, path, scope.get("query_string", b"")):
+            raise StarletteHTTPException(404)
         try:
-            return await super().get_response(path, scope)
+            response = await super().get_response(path, scope)
         except StarletteHTTPException as exc:
             if exc.status_code != 404:
                 raise
             url = cloud.link(self.kind, path)
             if url is None:
                 raise
-            return RedirectResponse(url, status_code=302)
+            response = RedirectResponse(url, status_code=302)
+        response.headers.update(media.SAFE_HEADERS)
+        response.headers["Cache-Control"] = "private, max-age=604800"
+        if response.status_code in (200, 206):
+            kind = media.content_type(path)
+            if kind and kind.split("/")[0] == ("image" if self.kind == "images" else "video"):
+                response.headers["Content-Type"] = kind
+            else:  # not a type this server makes: never shown in a page
+                response.headers["Content-Type"] = "application/octet-stream"
+                response.headers["Content-Disposition"] = "attachment"
+        return response
 
 
 app.mount("/images", ServerOrCloud(db.IMAGE_DIR, "images"), name="images")

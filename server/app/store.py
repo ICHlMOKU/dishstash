@@ -6,7 +6,7 @@ import json
 
 from fastapi import HTTPException
 
-from . import cloud, db, images, videos
+from . import cloud, db, images, media, videos
 
 
 def _json(value, default):
@@ -17,7 +17,8 @@ def _json(value, default):
 
 
 def image_url(name: str | None) -> str | None:
-    return f"/images/{name}" if name else None
+    """The photo's address with a grant for whoever is shown this recipe (see media.py)."""
+    return media.url("images", name)
 
 
 def recipe_summary(row) -> dict:

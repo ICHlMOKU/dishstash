@@ -20,6 +20,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
   final _name = TextEditingController();
   final _username = TextEditingController();
   final _password = TextEditingController();
+  final _setupCode = TextEditingController();
   bool _busy = false;
   bool _checked = false;
   bool _serverOk = false;
@@ -70,6 +71,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
     _name.dispose();
     _username.dispose();
     _password.dispose();
+    _setupCode.dispose();
     super.dispose();
   }
 
@@ -125,7 +127,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
         case _Mode.signIn:
           await state.login(_username.text, _password.text);
         case _Mode.setup:
-          await state.setupFirstAccount(_username.text, _password.text, _name.text);
+          await state.setupFirstAccount(_username.text, _password.text, _name.text, _setupCode.text);
         case _Mode.join:
           await state.register(_username.text, _password.text, _name.text, _invite ?? '');
           // the invite is used up; nothing left to handle for it
@@ -244,9 +246,20 @@ class _ConnectScreenState extends State<ConnectScreen> {
           Icon(check.ok ? Icons.check_circle_rounded : Icons.error_outline_rounded, color: color, size: 20),
           const SizedBox(width: 8),
           Expanded(
-            child: Text(
-              text,
-              style: theme.textTheme.bodyMedium?.copyWith(color: color, fontWeight: check.ok ? FontWeight.w700 : null),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  text,
+                  style: theme.textTheme.bodyMedium?.copyWith(color: color, fontWeight: check.ok ? FontWeight.w700 : null),
+                ),
+                if (check.ok && check.unencrypted)
+                  Text(
+                    'Not encrypted (http): use this address only on your home Wi-Fi.',
+                    key: const ValueKey('unencrypted'),
+                    style: theme.textTheme.bodySmall?.copyWith(color: Palette.pomegranate),
+                  ),
+              ],
             ),
           ),
         ],
@@ -262,7 +275,9 @@ class _ConnectScreenState extends State<ConnectScreen> {
     };
     final note = switch (_mode) {
       _Mode.signIn => 'Connected to ${state.server}',
-      _Mode.setup => "This server is new. Your account will be the admin, so you can add people and set up smart import.",
+      _Mode.setup => 'This server is new. Your account will be the admin, so you can add people and set up smart import. '
+          "Type the setup code from the server's log (on Unraid: the dishstash container's log icon), or from "
+          'setup-code.txt in its data folder.',
       _Mode.join => 'Someone shared recipes with you. Make an account on their server to see them.',
     };
     return [
@@ -270,6 +285,16 @@ class _ConnectScreenState extends State<ConnectScreen> {
       const SizedBox(height: 6),
       Text(note, style: theme.textTheme.bodySmall),
       const SizedBox(height: 16),
+      if (_mode == _Mode.setup) ...[
+        TextField(
+          key: const ValueKey('setup-code'),
+          controller: _setupCode,
+          autocorrect: false,
+          textCapitalization: TextCapitalization.characters,
+          decoration: fieldDecoration(context, label: 'Setup code', hint: 'ABCD-EFGH', prefix: const Icon(Icons.key_outlined)),
+        ),
+        const SizedBox(height: 12),
+      ],
       if (_mode != _Mode.signIn) ...[
         TextField(
           controller: _name,

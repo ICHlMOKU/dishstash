@@ -51,8 +51,9 @@ class Api {
     }
     if (value.isEmpty) return value;
     if (!value.startsWith('http://') && !value.startsWith('https://')) {
-      final looksLocal = RegExp(r'^(\d{1,3}\.){3}\d{1,3}(:\d+)?$').hasMatch(value) || value.startsWith('localhost');
-      value = '${looksLocal ? 'http' : 'https'}://$value';
+      // https unless it's an address on the home network, where a server usually has no certificate
+      final host = value.split('/').first.split(':').first;
+      value = '${isHomeAddress(host) ? 'http' : 'https'}://$value';
     }
     return value;
   }
@@ -63,9 +64,28 @@ class Api {
     return '$baseUrl$path';
   }
 
+  /// An address on the home network (or this phone), where plain http is allowed: localhost, a name without
+  /// dots (tower), a .local or .lan name, or a private address (192.168.x, 10.x, 172.16-31.x, 169.254.x, fd00::).
+  /// Anything else is on the internet and must use https.
+  static bool isHomeAddress(String host) {
+    final name = host.toLowerCase().replaceAll('[', '').replaceAll(']', '');
+    if (name == 'localhost' || name.endsWith('.local') || name.endsWith('.lan') || name.endsWith('.home.arpa')) return true;
+    final four = RegExp(r'^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$').firstMatch(name);
+    if (four != null) {
+      final a = int.parse(four.group(1)!), b = int.parse(four.group(2)!);
+      return a == 10 || a == 127 || (a == 192 && b == 168) || (a == 172 && b >= 16 && b <= 31) || (a == 169 && b == 254);
+    }
+    if (name.contains(':')) return name == '::1' || name.startsWith('fd') || name.startsWith('fc') || name.startsWith('fe80');
+    return !name.contains('.');
+  }
+
+  /// How this phone names itself when it signs in ("Google Pixel 11 Pro XL"), set at start.
+  static String deviceName = '';
+
   Map<String, String> get _headers => {
         'Accept': 'application/json',
         if (token != null) 'Authorization': 'Bearer $token',
+        if (deviceName.isNotEmpty) 'X-Dishstash-Device': deviceName,
       };
 
   Uri _uri(String path, [Map<String, String>? query]) {

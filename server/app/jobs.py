@@ -6,7 +6,7 @@ import logging
 import secrets
 from concurrent.futures import ThreadPoolExecutor
 
-from . import ai_providers, db, images, quota, store, videos
+from . import ai_providers, db, images, logins, quota, store, videos
 from .importers import ImportFailed, pipeline
 
 log = logging.getLogger("dishstash.jobs")
@@ -37,7 +37,23 @@ def _set(job_id: str, **fields) -> None:
     db.execute(f"UPDATE jobs SET {sets} WHERE id = :id", {**fields, "id": job_id})
 
 
+PER_PERSON = 5  # imports waiting or running for one person
+IN_TOTAL = 30  # and for everyone together
+
+
+class Busy(Exception):
+    """Too many imports are waiting; the person is told to try again shortly."""
+
+
 def start(user_id: int, kind: str, label: str, payload, folder_id: int | None = None) -> str:
+    waiting = db.one("SELECT COUNT(*) AS mine, (SELECT COUNT(*) FROM jobs WHERE status IN ('queued', 'working')) AS everyone "
+                     "FROM jobs WHERE user_id = ? AND status IN ('queued', 'working')", (user_id,))
+    if waiting["mine"] >= PER_PERSON:
+        log.warning("Import refused for person %s: %s already waiting", user_id, waiting["mine"])
+        raise Busy(f"You have {waiting['mine']} imports going already. Try again when one has finished.")
+    if waiting["everyone"] >= IN_TOTAL:
+        log.warning("Import refused: %s imports already waiting on the server", waiting["everyone"])
+        raise Busy("The server is busy with other imports. Try again in a minute.")
     job_id = secrets.token_hex(8)
     stamp = db.now()
     db.execute(
@@ -62,7 +78,7 @@ def _run(job_id: str, user_id: int, kind: str, payload, folder_id: int | None) -
     label = payload if kind == "url" else KIND_WORDS.get(kind, kind)
     log.info("Importing %s for %s: %s", KIND_WORDS.get(kind, kind), who, str(label)[:200])
     # the importing person's AI: their own keys, the server's, or none when the admin turned it off for them
-    with ai_providers.acting_for(user_id):
+    with ai_providers.acting_for(user_id), logins.acting_for(user_id):
         _work(job_id, user_id, kind, payload, folder_id)
     row = db.one("SELECT status, message, recipe_id FROM jobs WHERE id = ?", (job_id,))
     if row is None:
@@ -125,6 +141,8 @@ def _work(job_id: str, user_id: int, kind: str, payload, folder_id: int | None) 
             videos.delete(recipe.get("video"))
             raise
         _add_to_folder(folder_id, recipe_id, user_id)
+        for whose in logins.used_shared():
+            quota.note(f"Read with {whose}.")
         if quota.ai_was_used():
             quota.count_ai(user_id)
         # "Read without AI: today's AI limit is used up." and the like, shown on the import card

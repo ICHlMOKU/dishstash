@@ -16,6 +16,10 @@ if [ -d /videos ]; then
     chown "$PUID:$PGID" /videos
 fi
 
+# Forwarded addresses (who is really signing in) are believed only from a proxy on this machine or the local
+# network, such as Cloudflare's tunnel or Nginx Proxy Manager. Set TRUSTED_PROXIES to change that.
+TRUSTED_PROXIES="${TRUSTED_PROXIES:-127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7}"
+
 exec setpriv --reuid="$PUID" --regid="$PGID" --clear-groups \
     env HOME=/data DISHSTASH_VIDEOS="${DISHSTASH_VIDEOS:-}" python -m uvicorn app.main:app \
-    --host 0.0.0.0 --port 8484 --proxy-headers --forwarded-allow-ips="*"
+    --host 0.0.0.0 --port 8484 --proxy-headers --forwarded-allow-ips="$TRUSTED_PROXIES"

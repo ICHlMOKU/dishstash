@@ -26,7 +26,7 @@ import zipfile
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import cloud, db, images, quota, settings, store
+from . import cloud, db, images, limits, quota, settings, store, videos
 
 log = logging.getLogger("dishstash.backup")
 
@@ -109,6 +109,14 @@ def export(user_id: int, with_videos: bool) -> tuple[Path, dict]:
     person = db.one("SELECT username, display_name FROM users WHERE id = ?", (user_id,))
     rows = db.all_rows("SELECT * FROM recipes WHERE owner_id = ? ORDER BY id", (user_id,))
     path = work_dir() / f"export-{secrets.token_hex(8)}.zip"
+    try:
+        return _write_export(path, user_id, person, rows, with_videos)
+    except Exception:
+        path.unlink(missing_ok=True)  # no half-written file left behind
+        raise
+
+
+def _write_export(path: Path, user_id: int, person, rows, with_videos: bool) -> tuple[Path, dict]:
     recipes, index_of = [], {}
     counts = {"recipes": 0, "photos": 0, "videos": 0, "folders": 0, "lists": 0}
     with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_STORED) as archive:
@@ -155,6 +163,22 @@ class ImportProblem(Exception):
     pass
 
 
+MAX_LIST_BYTES = 50 * 1024 * 1024  # the recipe list itself
+MAX_PHOTO_BYTES = 25 * 1024 * 1024
+MAX_VIDEO_BYTES = 200 * 1024 * 1024
+
+
+def _copy_at_most(archive: zipfile.ZipFile, name: str, target: Path, size: int) -> None:
+    """Unpack one file, never writing more than the size its entry declares."""
+    written = 0
+    with archive.open(name) as source, target.open("wb") as out:
+        while chunk := source.read(1024 * 1024):
+            written += len(chunk)
+            if written > size:
+                raise ImportProblem("That file looks damaged (a video is bigger than it says).")
+            out.write(chunk)
+
+
 def import_file(user_id: int, path: Path) -> dict:
     """Load an export into this person's account. Returns what was added and skipped."""
     try:
@@ -162,6 +186,19 @@ def import_file(user_id: int, path: Path) -> dict:
     except zipfile.BadZipFile as exc:
         raise ImportProblem("That file isn't a Dishstash export (it should be the .zip you exported).") from exc
     with archive:
+        entries = {info.filename: info for info in archive.infolist()}
+        for info in entries.values():
+            # a few bytes that unpack into gigabytes: refused before anything is unpacked
+            if info.file_size > 50 * limits.MB and info.compress_size and info.file_size / info.compress_size > 200:
+                raise ImportProblem("That file looks damaged (it unpacks to far more than its size).")
+        listing = entries.get("export.json")
+        if listing is None or listing.file_size > MAX_LIST_BYTES:
+            raise ImportProblem("That zip isn't a Dishstash export: it has no recipe list in it.")
+        video_bytes = sum(i.file_size for n, i in entries.items() if n.startswith("videos/") and i.file_size <= MAX_VIDEO_BYTES)
+        if video_bytes + limits.SPARE > limits.free_bytes():
+            raise ImportProblem("The server doesn't have room for the videos in that file. Import it without videos, "
+                                "or free some space first.")
+        room = quota.storage_room(user_id)
         try:
             data = json.loads(archive.read("export.json"))
         except (KeyError, ValueError) as exc:
@@ -185,20 +222,31 @@ def import_file(user_id: int, path: Path) -> dict:
                 result["skipped"] += 1
                 continue
             photo = None
-            if recipe.get("image") in names:
+            if recipe.get("image") in names and entries[recipe["image"]].file_size <= MAX_PHOTO_BYTES:
                 photo = images.save_bytes(archive.read(recipe["image"]))
                 result["photos"] += bool(photo)
             video = None
             if recipe.get("video") in names:
-                if quota.storage_full(user_id):
+                size = entries[recipe["video"]].file_size
+                if size > MAX_VIDEO_BYTES or (room is not None and size > room):
                     result["videos_skipped"] += 1
                 else:
-                    suffix = Path(recipe["video"]).suffix.lower()
-                    suffix = suffix if re.fullmatch(r"\.[a-z0-9]{2,5}", suffix) else ".mp4"
-                    video = f"{secrets.token_hex(12)}{suffix}"
-                    with archive.open(recipe["video"]) as source, (db.VIDEO_DIR / video).open("wb") as target:
-                        shutil.copyfileobj(source, target)
-                    result["videos"] += 1
+                    with archive.open(recipe["video"]) as source:
+                        kind = videos.kind_of(source.read(64))
+                    if kind is None:  # not a video, whatever its name says: never saved
+                        result["videos_skipped"] += 1
+                        log.warning("Import: left out %s, which isn't a video", recipe["video"][:80])
+                    else:
+                        video = f"{secrets.token_hex(12)}{kind}"
+                        target_path = db.VIDEO_DIR / video
+                        try:
+                            _copy_at_most(archive, recipe["video"], target_path, size)
+                        except Exception:
+                            target_path.unlink(missing_ok=True)  # no half-written files left behind
+                            raise
+                        if room is not None:
+                            room -= size
+                        result["videos"] += 1
             recipe_id = store.insert_recipe(user_id, {**recipe, "video": video}, photo)
             estimate = recipe.get("nutrition_estimate")
             if isinstance(estimate, dict):
@@ -268,16 +316,43 @@ def _stamp() -> str:
     return datetime.now().strftime("%Y-%m-%d-%H%M")
 
 
+# Never in a backup: anything that would let someone holding the file sign in or spend money as you.
+# (Password hashes stay: without them nobody could sign in after a restore, and they can't be turned back
+# into passwords.) Social sign-ins are files outside the database, so they aren't in backups either.
+SECRET_SETTINGS = ("ai_ollama_key", "ai_gemini_key", "ai_openai_key", "ai_claude_key", "cloud_secret", "media_secret")
+SECRET_PATTERN = "ai_%_key"
+
+
+def _scrub(connection: sqlite3.Connection) -> None:
+    connection.execute("DELETE FROM sessions")
+    connection.execute(f"DELETE FROM settings WHERE key IN ({','.join('?' * len(SECRET_SETTINGS))}) OR key LIKE ?",
+                       (*SECRET_SETTINGS, SECRET_PATTERN))
+    tables = {r[0] for r in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    if "user_settings" in tables:
+        connection.execute("DELETE FROM user_settings WHERE key LIKE ?", (SECRET_PATTERN,))
+    connection.commit()
+    connection.execute("VACUUM")  # rewrites the file, so nothing deleted is left in it
+
+
+def _current_secrets() -> dict:
+    rows = db.all_rows(f"SELECT key, value FROM settings WHERE key IN ({','.join('?' * len(SECRET_SETTINGS))}) OR key LIKE ?",
+                       (*SECRET_SETTINGS, SECRET_PATTERN))
+    own = db.all_rows("SELECT user_id, key, value FROM user_settings WHERE key LIKE ?", (SECRET_PATTERN,))
+    return {"settings": [(r["key"], r["value"]) for r in rows], "own": [(r["user_id"], r["key"], r["value"]) for r in own]}
+
+
 def make_backup(kind: str = "manual") -> Path:
-    """A consistent copy of the database, taken while the server keeps running."""
+    """A consistent copy of the database, taken while the server keeps running, without any secrets."""
     with _backup_lock:
         path = backup_dir() / f"dishstash-{_stamp()}-{kind}.db"
         tmp = path.with_suffix(".part")
         target = sqlite3.connect(tmp)
         try:
             db.conn().backup(target)
+            _scrub(target)
         finally:
             target.close()
+        tmp.chmod(0o600)
         tmp.replace(path)
         _prune()
     log.info("Backed up the database (%s, %s)", path.name, cloud._gb(path.stat().st_size))
@@ -370,8 +445,10 @@ def check_database(path: Path) -> None:
 
 
 def restore(path: Path) -> None:
-    """Put a backup in place of the current database. The current one is backed up first."""
+    """Put a backup in place of the current database. The current one is backed up first. Everyone is signed
+    out, and the keys this server has now (AI keys, the cloud storage secret) are kept, since backups have none."""
     check_database(path)
+    keep = _current_secrets()
     make_backup("before-restore")
     with _backup_lock:
         source = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
@@ -380,7 +457,16 @@ def restore(path: Path) -> None:
         finally:
             source.close()
     db.init()  # brings an older backup up to date with this version
-    log.warning("Restored the database from %s", path.name)
+    db.execute("DELETE FROM sessions")  # nobody stays signed in from before (or from the backup's time)
+    for key, value in keep["settings"]:
+        if not settings.get(key):
+            settings.put(key, value)
+    for user_id, key, value in keep["own"]:
+        if db.one("SELECT 1 FROM users WHERE id = ?", (user_id,)):
+            db.execute("INSERT INTO user_settings (user_id, key, value) VALUES (?, ?, ?) "
+                       "ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value "
+                       "WHERE user_settings.value = ''", (user_id, key, value))
+    log.warning("Restored the database from %s; everyone signs in again", path.name)
 
 
 def save_upload(path: Path) -> Path:

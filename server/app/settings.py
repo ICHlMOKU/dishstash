@@ -42,6 +42,4 @@ def transcribe_enabled() -> bool:
 LOGIN_PLATFORMS = ("instagram", "tiktok", "facebook")
 
 
-def cookies_path(platform: str = "instagram"):
-    """The sign-in cookies (cookies.txt format) the server uses to download videos from that site."""
-    return db.DATA_DIR / f"{platform}_cookies.txt"
+# Sign-ins are per person now: see logins.py.
