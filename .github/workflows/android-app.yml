@@ -6,6 +6,7 @@ on:
     paths:
       - "app/**"
       - ".github/workflows/android-app.yml"
+      - ".github/scripts/**"
   workflow_dispatch:
 
 permissions:
