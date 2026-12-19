@@ -3,6 +3,12 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.13.3] - 2026-12-20
+
+### Fixed
+- Opening an invite or shared-recipe link no longer logs a crash: the app opened the link itself, and Android's
+  link handling also tried to open it as a page the app doesn't have.
+
 ## [1.13.2] - 2026-12-20
 
 ### Added
