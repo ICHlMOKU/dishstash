@@ -330,7 +330,7 @@ class _MyStorageScreenState extends State<MyStorageScreen> {
                 children: [
                   Text(
                     'Keep your recipes\' videos and photos in your own Google Drive, Dropbox or OneDrive. The recipes '
-                    'themselves stay on the server, and what is in your account doesn\'t count toward any limit here.',
+                    'themselves stay on the server, and what is in your account doesn\'t count toward the storage limit the admin set for you.',
                     style: theme.textTheme.bodyMedium,
                   ),
                   const SizedBox(height: 20),
