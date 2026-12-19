@@ -608,7 +608,8 @@ void main() {
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -440));
     await _settle(tester);
     for (var i = 0; i < 4; i++) {
-      await tester.tap(find.byTooltip('More'));
+      // the servings stepper's +, not the ⋮ menu (also called More)
+      await tester.tap(find.byIcon(Icons.add_rounded));
       await tester.pump();
     }
     expect(find.text('8 servings'), findsOneWidget);
