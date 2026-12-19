@@ -395,6 +395,8 @@ def test_phone_app_token_and_pages(app_module, clients):
     assert "Drinks" in join.text and f"dishstash://join/{invite['code']}?server=" in join.text
     assert phone.get("/join/not-a-code").status_code == 404
     assert phone.get("/").status_code == 200
+    privacy = phone.get("/privacy")
+    assert privacy.status_code == 200 and "Limited Use" in privacy.text, "the privacy page Google asks for"
     phone.post("/api/auth/logout", headers=headers)
     assert phone.get("/api/recipes", headers=headers).status_code == 401
 

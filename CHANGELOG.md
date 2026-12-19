@@ -3,6 +3,12 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.13.1] - 2026-12-20
+
+### Added
+- Every server has a home page and a privacy policy (its address, and its address with /privacy on the end): Google
+  only lets a sign-in app be published with both. The Google Drive setup steps say where to put them.
+
 ## [1.13.0] - 2026-12-20
 
 ### Added

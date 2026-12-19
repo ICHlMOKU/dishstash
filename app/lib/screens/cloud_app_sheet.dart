@@ -11,12 +11,23 @@ const cloudServices = {'gdrive': 'Google Drive', 'dropbox': 'Dropbox', 'onedrive
 
 /// The admin's one-time steps for each service, with [redirect] (this server's own address for coming back
 /// after signing in) to paste where it is asked for.
-List<String> setupSteps(String service, String redirect) => switch (service) {
+List<String> setupSteps(String service, String redirect) {
+  final address = redirect.replaceFirst('/api/storage/callback', '');
+  final host = Uri.tryParse(address)?.host ?? '';
+  final labels = host.split('.');
+  final domain = labels.length > 2 ? labels.sublist(labels.length - 2).join('.') : host;
+  return _steps(service, redirect, address, domain);
+}
+
+List<String> _steps(String service, String redirect, String address, String domain) => switch (service) {
       'gdrive' => [
           'Open console.cloud.google.com and make a project (any name, such as Dishstash).',
           'APIs & Services → Library: turn on the Google Drive API.',
-          'Google Auth Platform → Branding: the app name (Dishstash) and your email. Audience: External, then '
-              'Publish app, so it is In production. In Testing, Google signs Dishstash out every 7 days.',
+          'Google Auth Platform → Branding: the app name (Dishstash) and your email. Under App domain, the home '
+              'page\n$address\nand the privacy policy\n$address/privacy\nUnder Authorized domains add $domain. '
+              'Under Developer contact, your email. Save.',
+          'Audience: External, then Publish app, so it is In production. In Testing, Google signs Dishstash out '
+              'every 7 days.',
           'Data access → Add or remove scopes: add …/auth/drive.file (only the files Dishstash makes).',
           'Clients → Create client → Web application. Under Authorized redirect URIs add:\n$redirect',
           'Copy the Client ID and the Client secret into the boxes below.',

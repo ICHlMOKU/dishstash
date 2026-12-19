@@ -120,7 +120,55 @@ app.mount("/videos", ServerOrCloud(db.VIDEO_DIR, "videos"), name="videos")
 
 @app.get("/", response_class=HTMLResponse)
 def home():
+    """What Dishstash is, for anyone who opens the server's address in a browser (and the home page Google, Dropbox
+    and Microsoft ask for when the admin makes a sign-in app)."""
     return share.simple_page(
-        "Dishstash server",
-        "<h1>Dishstash is running</h1><p>Open the Dishstash app on your phone and enter this page's address to connect.</p>",
+        "Dishstash",
+        "<h1>Dishstash</h1>"
+        "<p>This is a Dishstash server: a self-hosted recipe app run by its admin for themselves, their family and "
+        "friends. Save recipes from Instagram, TikTok, YouTube, Facebook and any website, scan cookbook pages, plan "
+        "meals and share grocery lists. Each recipe's video and photo can be kept on this server, or in cloud storage "
+        "such as the person's own Google Drive, Dropbox or OneDrive.</p>"
+        "<p>To use it, install the Dishstash app on an Android phone and enter this page's address. Accounts are made "
+        "by the admin; there is no sign-up here.</p>"
+        '<p><a href="/privacy">Privacy policy</a> · '
+        '<a href="https://github.com/ICHlMOKU/dishstash">Dishstash on GitHub</a></p>',
+    )
+
+
+@app.get("/privacy", response_class=HTMLResponse)
+def privacy():
+    """The privacy policy of a Dishstash server, as Google, Dropbox and Microsoft ask for one."""
+    return share.simple_page(
+        "Dishstash privacy policy",
+        "<h1>Privacy policy</h1>"
+        "<p>This Dishstash server is run by its admin, for the people they add to it. Nobody else, including the "
+        "people who make Dishstash, runs it or receives anything from it.</p>"
+        "<h2>What the server keeps</h2>"
+        "<p>Each person's account (a name, a username and a scrambled password), their recipes, folders, grocery "
+        "lists, meal plans and settings, and the photos and videos of their recipes, on this server or in the cloud "
+        "storage chosen for them. A log of what was done and what went wrong, with passwords, keys and sign-ins "
+        "always hidden.</p>"
+        "<h2>What it sends elsewhere</h2>"
+        "<ul>"
+        "<li>The web pages and posts people save recipes from are fetched from those sites.</li>"
+        "<li>When an AI is switched on, a recipe's text (and, to read a video, its sound) goes to the AI service the "
+        "admin or the person chose, to be read.</li>"
+        "<li>When cloud storage is connected, recipe photos and videos (and, for the server's storage, its backups) "
+        "go to that storage.</li>"
+        "</ul>"
+        "<p>Nothing is sold, shared for advertising, or used for anything but running this recipe app.</p>"
+        "<h2>Google Drive, Dropbox and OneDrive</h2>"
+        "<p>When a person connects their own account, Dishstash only uses its own folder in it (Google Drive: only "
+        "the files Dishstash made), to keep, show and delete their recipes' photos and videos and, for the server's "
+        "storage, its backups. The server keeps a lasting sign-in for the account, never the password, and never puts "
+        "it in backups. Dishstash's use and transfer of information received from Google APIs adheres to the "
+        '<a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data '
+        "Policy</a>, including the Limited Use requirements.</p>"
+        "<h2>Removing it</h2>"
+        "<p>Disconnect a storage in the app (Settings → My storage, or Storage for the admin), or remove Dishstash's "
+        "access in the account's own settings. A person can export or delete their recipes at any time, and the admin "
+        "can delete their account, which deletes their recipes and the files only they used.</p>"
+        "<h2>Questions</h2>"
+        "<p>Ask the admin of this server, who decides what it keeps and for how long.</p>",
     )

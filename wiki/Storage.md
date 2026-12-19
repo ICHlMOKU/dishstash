@@ -33,7 +33,8 @@ In the app: Settings → Storage → **Sign-in apps** → the service. It shows 
 **Google Drive**
 1. Open console.cloud.google.com and make a project (any name, such as Dishstash).
 2. APIs & Services → Library: turn on the **Google Drive API**.
-3. Google Auth Platform → **Branding**: the app name and your email. **Audience**: External, then **Publish app**, so it is *In production*. In *Testing*, Google signs Dishstash out every 7 days.
+3. Google Auth Platform → **Branding**: the app name and your email. Under **App domain**: the home page is your server's address (such as `https://recipes.yourdomain.com`) and the privacy policy is that address with `/privacy` on the end; every Dishstash server has both pages. Under **Authorized domains** add your domain (`yourdomain.com`), and under **Developer contact** your email. Save. Google won't let you publish without the home page and privacy policy.
+   **Audience**: External, then **Publish app**, so it is *In production*. In *Testing*, Google signs Dishstash out every 7 days.
 4. **Data access** → Add or remove scopes: add `…/auth/drive.file` (only the files Dishstash makes; Google doesn't need to review it).
 5. **Clients** → Create client → Web application. Under **Authorized redirect URIs** add the address to come back to.
 6. Copy the **Client ID** and the **Client secret** into Dishstash.
