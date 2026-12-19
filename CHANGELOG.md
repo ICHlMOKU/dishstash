@@ -3,6 +3,25 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.13.0] - 2026-12-20
+
+### Added
+- **Google Drive, Dropbox and OneDrive** for videos and photos. The admin can keep everyone's in one of them
+  (Settings → Storage), as well as in Backblaze B2 or Cloudflare R2.
+- **My storage** (Settings → My storage): anyone can connect their own Google Drive, Dropbox or OneDrive for their
+  own recipes' videos and photos. It comes first for their recipes, doesn't count toward the storage limit the
+  admin set, shows how full the account is, and can move their files up or bring them back.
+- **Sign-in apps** (Settings → Storage): the one-time setup the server needs for each of the three, with the steps
+  and the server's own address to copy. People sign in on the service's own page in the browser; Dishstash only
+  uses its own folder in their account and keeps a lasting sign-in, never a password.
+- Server backups go to Google Drive, Dropbox or OneDrive too when that is the server's storage.
+
+### Changed
+- Backups never hold the Google Drive, Dropbox or OneDrive sign-ins, or the sign-in apps' secrets; a restore keeps
+  the ones the server has.
+- Deleting a person empties their own storage of Dishstash's files; anything someone else still uses comes back
+  to the server first.
+
 ## [1.12.0] - 2026-12-20
 
 ### Fixed

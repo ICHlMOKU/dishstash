@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
-from .. import ai, ai_providers, auth, db, images, logbook, logins, quota, settings, videos
+from .. import ai, ai_providers, auth, cloud, db, images, logbook, logins, quota, settings, videos
 
 router = APIRouter(prefix="/api")
 log = logging.getLogger("dishstash.settings")
@@ -148,6 +148,8 @@ def delete_user(user_id: int, user=Depends(auth.admin_user)):
     if user_id == user["id"]:
         raise HTTPException(400, "You can't delete your own account.")
     files = db.all_rows("SELECT image, video FROM recipes WHERE owner_id = ?", (user_id,))
+    # their own Google Drive, Dropbox or OneDrive: anything someone else still uses comes back here first
+    cloud.release_store(f"user:{user_id}")
     db.execute("DELETE FROM users WHERE id = ?", (user_id,))
     logins.forget_all(user_id)
     removed = 0

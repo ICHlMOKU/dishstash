@@ -6,14 +6,15 @@ import logging
 import os
 
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
+from starlette.datastructures import Headers
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from starlette.concurrency import run_in_threadpool
 
-from . import activity, auth, cloud, db, first_setup, limits, logbook, logins, media
+from . import activity, auth, cloud, db, drives, first_setup, limits, logbook, logins, media
 from . import backup
 from .routes import admin, auth_routes, backups, folders, groceries, imports, invites, plan, recipes, share, storage
 
@@ -88,10 +89,19 @@ class ServerOrCloud(StaticFiles):
         except StarletteHTTPException as exc:
             if exc.status_code != 404:
                 raise
-            url = cloud.link(self.kind, path)
-            if url is None:
-                raise
-            response = RedirectResponse(url, status_code=302)
+            try:
+                found = await run_in_threadpool(cloud.serve, self.kind, path)
+                if found is None:
+                    raise exc
+                if found[0] == "link":
+                    response = RedirectResponse(found[1], status_code=302)
+                else:  # Google Drive: passed through, the part the player asked for
+                    status, headers, body = await run_in_threadpool(
+                        drives.open_stream, found[1], f"{self.kind}/{path}", found[2], Headers(scope=scope).get("range"))
+                    response = StreamingResponse(body, status_code=status, headers=headers)
+            except cloud.CloudError as problem:
+                _app_log.warning("Couldn't send %s from cloud storage: %s", path, problem)
+                raise StarletteHTTPException(502) from problem
         response.headers.update(media.SAFE_HEADERS)
         response.headers["Cache-Control"] = "private, max-age=604800"
         if response.status_code in (200, 206):

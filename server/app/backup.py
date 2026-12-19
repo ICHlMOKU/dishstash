@@ -319,8 +319,11 @@ def _stamp() -> str:
 # Never in a backup: anything that would let someone holding the file sign in or spend money as you.
 # (Password hashes stay: without them nobody could sign in after a restore, and they can't be turned back
 # into passwords.) Social sign-ins are files outside the database, so they aren't in backups either.
-SECRET_SETTINGS = ("ai_ollama_key", "ai_gemini_key", "ai_openai_key", "ai_claude_key", "cloud_secret", "media_secret")
+SECRET_SETTINGS = ("ai_ollama_key", "ai_gemini_key", "ai_openai_key", "ai_claude_key", "cloud_secret", "cloud_token",
+                   "media_secret", "oauth_gdrive_secret", "oauth_dropbox_secret", "oauth_onedrive_secret")
 SECRET_PATTERN = "ai_%_key"
+# a person's own AI keys and the sign-in to their own Google Drive, Dropbox or OneDrive
+OWN_SECRETS = "(key LIKE 'ai_%_key' OR key = 'cloud:token')"
 
 
 def _scrub(connection: sqlite3.Connection) -> None:
@@ -329,7 +332,7 @@ def _scrub(connection: sqlite3.Connection) -> None:
                        (*SECRET_SETTINGS, SECRET_PATTERN))
     tables = {r[0] for r in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     if "user_settings" in tables:
-        connection.execute("DELETE FROM user_settings WHERE key LIKE ?", (SECRET_PATTERN,))
+        connection.execute(f"DELETE FROM user_settings WHERE {OWN_SECRETS}")
     connection.commit()
     connection.execute("VACUUM")  # rewrites the file, so nothing deleted is left in it
 
@@ -337,7 +340,7 @@ def _scrub(connection: sqlite3.Connection) -> None:
 def _current_secrets() -> dict:
     rows = db.all_rows(f"SELECT key, value FROM settings WHERE key IN ({','.join('?' * len(SECRET_SETTINGS))}) OR key LIKE ?",
                        (*SECRET_SETTINGS, SECRET_PATTERN))
-    own = db.all_rows("SELECT user_id, key, value FROM user_settings WHERE key LIKE ?", (SECRET_PATTERN,))
+    own = db.all_rows(f"SELECT user_id, key, value FROM user_settings WHERE {OWN_SECRETS}")
     return {"settings": [(r["key"], r["value"]) for r in rows], "own": [(r["user_id"], r["key"], r["value"]) for r in own]}
 
 

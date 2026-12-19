@@ -1,16 +1,22 @@
-"""Cloud storage for recipe photos and videos: any service that speaks Amazon S3's language, such as Backblaze B2
-or Cloudflare R2. The admin connects it in Settings → Storage; the database always stays on the server.
+"""Cloud storage for recipe photos and videos: any service that speaks Amazon S3's language (Backblaze B2,
+Cloudflare R2), or Google Drive, Dropbox and OneDrive signed in with an account (see drives.py). The admin connects
+one for the whole server in Settings → Storage, and each person can connect their own Google Drive, Dropbox or
+OneDrive for their own recipes in Settings → My storage. The database always stays on the server.
 
-How a file lives:
-- It is saved on the server first, as always. When cloud storage is on, it is then copied to the cloud in the
-  background and the server's copy is removed. A file in the cloud is listed in the cloud_files table.
+Where a file goes (its "store"): "server" (the admin's cloud storage) or "user:<id>" (that person's own).
+- It is saved on the server first, as always. Then, when the recipe's owner has their own storage switched on,
+  it is copied there; otherwise, when the server's cloud storage is on, there. The server's copy is then removed.
+  A file in the cloud is listed in the cloud_files table with its store.
 - The app asks the server for /images/<name> or /videos/<name> as before. A file still on the server is sent
-  from there; a file in the cloud is answered with a short-lived signed link to it (a redirect), so videos
-  stream straight from the cloud and the phone never sees the keys.
-- Nothing goes up past the limit the admin set (10 GB, the free amount of both services, unless changed):
-  a file that would go over it stays on the server. At 80% the app warns the admin.
+  from there; a file in the cloud is answered with a short-lived link to it (a redirect), so videos stream
+  straight from the cloud and the phone never sees the keys. Google Drive has no such links: its files pass
+  through the server.
+- Nothing goes up past the limit the admin set for the server's cloud storage (10 GB, the free amount of
+  Backblaze and Cloudflare, unless changed): a file that would go over it stays on the server. At 80% the app
+  warns the admin. A person's own storage has no limit here: their account's own space is the limit, and their
+  files there don't count toward the storage limit the admin set for them.
 
-Requests are signed with AWS Signature Version 4, written out here (no SDK): the same signing Backblaze and
+S3 requests are signed with AWS Signature Version 4, written out here (no SDK): the same signing Backblaze and
 Cloudflare document for their S3 endpoints.
 """
 
@@ -30,7 +36,7 @@ from urllib.parse import quote, urlparse
 
 import httpx
 
-from . import db, settings
+from . import db, drives, settings
 
 log = logging.getLogger("dishstash.storage")
 
@@ -43,11 +49,15 @@ PROVIDERS = {
     "b2": "Backblaze B2",
     "r2": "Cloudflare R2",
     "s3": "Other S3 storage",
+    "gdrive": "Google Drive",
+    "dropbox": "Dropbox",
+    "onedrive": "OneDrive",
 }
+S3_PROVIDERS = ("b2", "r2", "s3")
+DRIVES = tuple(drives.SERVICES)
 
-
-class CloudError(Exception):
-    """Something the admin can act on, in plain words."""
+# Something the person can act on, in plain words (the same error drives.py raises).
+CloudError = drives.DriveError
 
 
 # --- settings ---------------------------------------------------------------------------------------------------
@@ -55,19 +65,36 @@ class CloudError(Exception):
 @dataclass
 class Config:
     provider: str
-    endpoint: str
-    bucket: str
-    key_id: str
-    secret: str
-    region: str
+    endpoint: str = ""
+    bucket: str = ""
+    key_id: str = ""
+    secret: str = ""
+    region: str = ""
+    token: str = ""  # Google Drive, Dropbox, OneDrive: the account's refresh token
+    account: str = ""  # whose account, to show
+    folder: str = ""  # Google Drive: the Dishstash folder's ID
+    store: str = "server"
+
+    @property
+    def drive(self) -> bool:
+        return self.provider in DRIVES
 
     @property
     def complete(self) -> bool:
+        if self.drive:
+            return bool(self.token) and (self.provider != "gdrive" or bool(self.folder))
         return bool(self.endpoint and self.bucket and self.key_id and self.secret)
 
     @property
     def host(self) -> str:
         return urlparse(self.endpoint).netloc
+
+    @property
+    def label(self) -> str:
+        name = PROVIDERS.get(self.provider, "Cloud storage")
+        if self.drive:
+            return f"{name} ({self.account})" if self.account else name
+        return f"{name}, bucket {self.bucket}"
 
 
 def region_for(endpoint: str, typed: str = "") -> str:
@@ -88,30 +115,81 @@ def clean_endpoint(endpoint: str) -> str:
     return endpoint
 
 
-def config() -> Config:
-    endpoint = settings.get("cloud_endpoint").strip()
+def owner_of(store: str) -> int | None:
+    """The person whose own storage this is, or None for the server's."""
+    return int(store.split(":", 1)[1]) if store.startswith("user:") else None
+
+
+def _get(store: str, key: str) -> str:
+    owner = owner_of(store)
+    if owner is None:
+        return settings.get(f"cloud_{key}")
+    row = db.one("SELECT value FROM user_settings WHERE user_id = ? AND key = ?", (owner, f"cloud:{key}"))
+    return row["value"] if row else ""
+
+
+def _put(store: str, key: str, value: str) -> None:
+    owner = owner_of(store)
+    if owner is None:
+        settings.put(f"cloud_{key}", value)
+        return
+    db.execute("INSERT INTO user_settings (user_id, key, value) VALUES (?, ?, ?) "
+               "ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value", (owner, f"cloud:{key}", value))
+
+
+STORE_KEYS = ("provider", "endpoint", "bucket", "key_id", "secret", "region", "token", "account", "folder")
+
+
+def config(store: str = "server") -> Config:
+    endpoint = _get(store, "endpoint").strip()
+    default = "b2" if store == "server" else ""
     return Config(
-        provider=settings.get("cloud_provider") or "b2",
+        provider=_get(store, "provider") or default,
         endpoint=endpoint,
-        bucket=settings.get("cloud_bucket").strip(),
-        key_id=settings.get("cloud_key_id").strip(),
-        secret=settings.get("cloud_secret").strip(),
-        region=region_for(endpoint, settings.get("cloud_region")),
+        bucket=_get(store, "bucket").strip(),
+        key_id=_get(store, "key_id").strip(),
+        secret=_get(store, "secret").strip(),
+        region=region_for(endpoint, _get(store, "region")) if endpoint else "",
+        token=_get(store, "token").strip(),
+        account=_get(store, "account").strip(),
+        folder=_get(store, "folder").strip(),
+        store=store,
     )
 
 
 def save_config(cfg: Config) -> None:
-    settings.put("cloud_provider", cfg.provider)
-    settings.put("cloud_endpoint", cfg.endpoint)
-    settings.put("cloud_bucket", cfg.bucket)
-    settings.put("cloud_key_id", cfg.key_id)
-    settings.put("cloud_secret", cfg.secret)
-    settings.put("cloud_region", cfg.region)
+    for key in STORE_KEYS:
+        _put(cfg.store, key, str(getattr(cfg, key) or ""))
 
 
-def is_on() -> bool:
-    """New photos and videos go to the cloud."""
-    return settings.get("cloud_on") == "true" and config().complete
+def clear_config(store: str) -> None:
+    """Forget a storage's connection. The server's keeps which kind it was, to show it again in the form."""
+    for key in STORE_KEYS[1:] if store == "server" else STORE_KEYS:
+        _put(store, key, "")
+    _put(store, "on", "false")
+    drives.forget(store)
+
+
+def set_on(store: str, on: bool) -> None:
+    _put(store, "on", "true" if on else "false")
+
+
+def keep_token(store: str, old: str, new: str) -> None:
+    """A service gave a new refresh token for the account: keep it (unless the account was changed meanwhile)."""
+    if _get(store, "token") == old:
+        _put(store, "token", new)
+
+
+def is_on(store: str = "server") -> bool:
+    """New photos and videos go to this storage."""
+    return _get(store, "on") == "true" and config(store).complete
+
+
+def store_for(owner_id: int | None) -> str | None:
+    """Where a new photo or video of this person's recipe goes: their own storage, the server's, or None (stays)."""
+    if owner_id is not None and is_on(f"user:{owner_id}"):
+        return f"user:{owner_id}"
+    return "server" if is_on("server") else None
 
 
 def limit_bytes() -> int:
@@ -122,10 +200,12 @@ def limit_bytes() -> int:
     return int(gb * 1024 ** 3)
 
 
-def used_bytes() -> int:
-    """Photos and videos in the cloud, plus the server backups kept there."""
-    row = db.one("SELECT COALESCE(SUM(size), 0) AS total FROM cloud_files")
+def used_bytes(store: str = "server") -> int:
+    """Photos and videos in this storage, plus (for the server's) the backups kept there."""
+    row = db.one("SELECT COALESCE(SUM(size), 0) AS total FROM cloud_files WHERE store = ?", (store,))
     files = int(row["total"]) if row else 0
+    if store != "server":
+        return files
     try:
         backups = int(settings.get("cloud_backup_bytes") or 0)
     except ValueError:
@@ -133,14 +213,23 @@ def used_bytes() -> int:
     return files + backups
 
 
-def file_count() -> int:
-    row = db.one("SELECT COUNT(*) AS n FROM cloud_files")
+def file_count(store: str = "server") -> int:
+    row = db.one("SELECT COUNT(*) AS n FROM cloud_files WHERE store = ?", (store,))
     return int(row["n"]) if row else 0
 
 
 def size_of(kind: str, name: str) -> int | None:
     row = db.one("SELECT size FROM cloud_files WHERE kind = ? AND name = ?", (kind, name))
     return int(row["size"]) if row else None
+
+
+def store_of(kind: str, name: str) -> str | None:
+    row = db.one("SELECT store FROM cloud_files WHERE kind = ? AND name = ?", (kind, name))
+    return row["store"] if row else None
+
+
+def _row(kind: str, name: str):
+    return db.one("SELECT store, ref, size FROM cloud_files WHERE kind = ? AND name = ?", (kind, name))
 
 
 def note() -> str:
@@ -273,7 +362,56 @@ CONTENT_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png
                  ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime", ".mkv": "video/x-matroska"}
 
 
-def upload(cfg: Config, key: str, path: Path) -> None:
+def upload(cfg: Config, key: str, path: Path) -> str:
+    """Send a file up. Returns the service's own name for it when it has one (Google Drive), else ""."""
+    content_type = CONTENT_TYPES.get(path.suffix.lower(), "application/octet-stream")
+    if cfg.drive:
+        return drives.upload(cfg, key, path, content_type)
+    _s3_upload(cfg, key, path)
+    return ""
+
+
+def download(cfg: Config, key: str, path: Path, ref: str = "") -> None:
+    if cfg.drive:
+        drives.download(cfg, key, path, ref)
+    else:
+        _s3_download(cfg, key, path)
+
+
+def remove_object(cfg: Config, key: str, ref: str = "") -> None:
+    if cfg.drive:
+        drives.remove(cfg, key, ref)
+    else:
+        _s3_remove(cfg, key)
+
+
+def test(cfg: Config) -> None:
+    """Write, read and delete a tiny file, so a key that can only read (or only write) shows up now."""
+    if not cfg.complete:
+        raise CloudError("Fill in the address, the bucket, the key ID and the secret key.")
+    if not cfg.drive:
+        _s3_test(cfg)
+        return
+    import tempfile
+
+    body = b"Dishstash checked this storage and will delete this file."
+    key = f"dishstash-test-{int(time.time())}.txt"
+    with tempfile.TemporaryDirectory() as folder:
+        sent, back = Path(folder) / "sent.txt", Path(folder) / "back.txt"
+        sent.write_bytes(body)
+        ref = drives.upload(cfg, key, sent, "text/plain")
+        drives.download(cfg, key, back, ref)
+        if back.read_bytes() != body:
+            raise CloudError("The test file went up but came back different.")
+        drives.remove(cfg, key, ref)
+
+
+def list_keys(cfg: Config, prefix: str) -> list[tuple[str, int]]:
+    """The files under a prefix (name and size), for backups kept in the cloud."""
+    return drives.list_keys(cfg, prefix) if cfg.drive else _s3_list_keys(cfg, prefix)
+
+
+def _s3_upload(cfg: Config, key: str, path: Path) -> None:
     size = path.stat().st_size
     headers = {"content-type": CONTENT_TYPES.get(path.suffix.lower(), "application/octet-stream"),
                "content-length": str(size)}
@@ -284,23 +422,20 @@ def upload(cfg: Config, key: str, path: Path) -> None:
         raise _explain(cfg, response)
 
 
-def download(cfg: Config, key: str, path: Path) -> None:
+def _s3_download(cfg: Config, key: str, path: Path) -> None:
     response = _send(cfg, "GET", key, timeout=600.0)
     if response.status_code >= 300:
         raise _explain(cfg, response)
     path.write_bytes(response.content)
 
 
-def remove_object(cfg: Config, key: str) -> None:
+def _s3_remove(cfg: Config, key: str) -> None:
     response = _send(cfg, "DELETE", key)
     if response.status_code >= 300 and response.status_code != 404:
         raise _explain(cfg, response)
 
 
-def test(cfg: Config) -> None:
-    """Write, read and delete a tiny file, so a key that can only read (or only write) shows up now."""
-    if not cfg.complete:
-        raise CloudError("Fill in the address, the bucket, the key ID and the secret key.")
+def _s3_test(cfg: Config) -> None:
     key = f"dishstash-test/{int(time.time())}.txt"
     body = b"Dishstash checked this bucket and will delete this file."
     response = _send(cfg, "PUT", key, content=body, payload_hash=hashlib.sha256(body).hexdigest(),
@@ -310,11 +445,10 @@ def test(cfg: Config) -> None:
     response = _send(cfg, "GET", key)
     if response.status_code >= 300 or response.content != body:
         raise CloudError("The test file went up but couldn't be read back. Check that the key may read the bucket.")
-    remove_object(cfg, key)
+    _s3_remove(cfg, key)
 
 
-def list_keys(cfg: Config, prefix: str) -> list[tuple[str, int]]:
-    """The objects under a prefix (name and size), for backups kept in the bucket."""
+def _s3_list_keys(cfg: Config, prefix: str) -> list[tuple[str, int]]:
     found: list[tuple[str, int]] = []
     token = ""
     while True:
@@ -346,28 +480,43 @@ def list_keys(cfg: Config, prefix: str) -> list[tuple[str, int]]:
 
 def fetch_to(kind: str, name: str, path: Path) -> bool:
     """Copy a file that lives in the cloud to a path here (for an export). False when it isn't in the cloud."""
-    if size_of(kind, name) is None:
+    row = _row(kind, name)
+    if row is None:
         return False
-    download(config(), f"{kind}/{name}", path)
+    download(config(row["store"]), f"{kind}/{name}", path, row["ref"])
     return True
 
 
-def link(kind: str, name: str) -> str | None:
-    """A signed link to a file in the cloud, or None when it isn't there."""
-    if kind not in KINDS or size_of(kind, name) is None:
+def serve(kind: str, name: str) -> tuple | None:
+    """How to send a file that lives in the cloud: ("link", url) for a short-lived link to redirect to, or
+    ("through", config, ref) for one passed through the server (Google Drive). None when it isn't in the cloud."""
+    if kind not in KINDS:
         return None
-    cfg = config()
+    row = _row(kind, name)
+    if row is None:
+        return None
+    cfg = config(row["store"])
     if not cfg.complete:
         return None
-    return presign(cfg.host, _path(cfg, f"{kind}/{name}"), cfg.region, cfg.key_id, cfg.secret,
-                   datetime.now(timezone.utc), LINK_SECONDS, urlparse(cfg.endpoint).scheme or "https")
+    key = f"{kind}/{name}"
+    if not cfg.drive:
+        return ("link", presign(cfg.host, _path(cfg, key), cfg.region, cfg.key_id, cfg.secret,
+                                datetime.now(timezone.utc), LINK_SECONDS, urlparse(cfg.endpoint).scheme or "https"))
+    url = drives.link(cfg, key)
+    return ("link", url) if url else ("through", cfg, row["ref"])
+
+
+def link(kind: str, name: str) -> str | None:
+    """A signed link to a file in the cloud, or None when it isn't there (or has no links: Google Drive)."""
+    found = serve(kind, name)
+    return found[1] if found and found[0] == "link" else None
 
 
 # --- moving files -------------------------------------------------------------------------------------------------
 
 _mover = ThreadPoolExecutor(max_workers=1, thread_name_prefix="cloud")
 _lock = threading.Lock()
-_progress = {"state": "idle", "done": 0, "total": 0, "message": ""}
+_progress: dict[str, dict] = {}
 
 
 def _local(kind: str, name: str) -> Path:
@@ -383,122 +532,167 @@ def _safe(name: str | None) -> bool:
     return bool(name) and "/" not in name and ".." not in name and not name.startswith(".")
 
 
-def queue(kind: str, name: str | None) -> None:
-    """After a recipe is saved: send its photo or video to the cloud when cloud storage is on."""
-    if _safe(name) and kind in KINDS and is_on():
-        _mover.submit(_offload_quietly, kind, name)
+def queue(kind: str, name: str | None, owner_id: int | None = None) -> None:
+    """After a recipe is saved: send its photo or video to its owner's storage, or the server's, when one is on."""
+    if not (_safe(name) and kind in KINDS):
+        return
+    store = store_for(owner_id)
+    if store:
+        _mover.submit(_offload_quietly, kind, name, store)
 
 
-def _offload_quietly(kind: str, name: str) -> None:
+def _offload_quietly(kind: str, name: str, store: str) -> None:
     try:
-        offload(kind, name)
+        offload(kind, name, store)
     except CloudError as exc:
-        log.warning("Couldn't move %s to the cloud: %s It stays on the server.", name, exc)
+        log.warning("Couldn't move %s to %s: %s It stays on the server.", name, _where(store), exc)
     except Exception:  # never let one file stop the queue
         log.exception("Couldn't move %s to the cloud", name)
     finally:
         db.reset_connection()
 
 
-def offload(kind: str, name: str) -> bool:
+def _where(store: str) -> str:
+    owner = owner_of(store)
+    if owner is None:
+        return "the cloud"
+    row = db.one("SELECT display_name FROM users WHERE id = ?", (owner,))
+    return f"{row['display_name'] if row else 'someone'}'s {PROVIDERS.get(config(store).provider, 'storage')}"
+
+
+def offload(kind: str, name: str, store: str = "server") -> bool:
     """Copy one file up and remove the server's copy. False when it stayed on the server."""
     path = _local(kind, name)
     if not path.is_file() or size_of(kind, name) is not None or not _in_use(kind, name):
         return False
-    cfg = config()
+    cfg = config(store)
+    if not cfg.complete:
+        return False
     size = path.stat().st_size
-    with _lock:
-        used, limit = used_bytes(), limit_bytes()
-        if used + size > limit:
-            if settings.get("cloud_full") != "true":
-                settings.put("cloud_full", "true")
-                log.warning("Cloud storage is full (%s of %s): new videos and photos stay on the server", _gb(used), _gb(limit))
-            return False
-    upload(cfg, f"{kind}/{name}", path)
-    db.execute("INSERT OR REPLACE INTO cloud_files (kind, name, size, uploaded_at) VALUES (?, ?, ?, ?)",
-               (kind, name, size, db.now()))
+    if store == "server":
+        with _lock:
+            used, limit = used_bytes(), limit_bytes()
+            if used + size > limit:
+                if settings.get("cloud_full") != "true":
+                    settings.put("cloud_full", "true")
+                    log.warning("Cloud storage is full (%s of %s): new videos and photos stay on the server", _gb(used), _gb(limit))
+                return False
+    ref = upload(cfg, f"{kind}/{name}", path)
+    db.execute("INSERT OR REPLACE INTO cloud_files (kind, name, size, uploaded_at, store, ref) VALUES (?, ?, ?, ?, ?, ?)",
+               (kind, name, size, db.now(), store, ref))
     if not _in_use(kind, name):  # the recipe was deleted while this went up
         remove(kind, name)
         return False
     path.unlink(missing_ok=True)
-    log.info("Moved %s (%s) to the cloud", name, _gb(size))
-    after = used_bytes()
-    if limit_bytes() and (after - size) < limit_bytes() * WARN_AT <= after:
-        log.warning("Cloud storage is %s%% full (%s of %s)", round(after / limit_bytes() * 100), _gb(after), _gb(limit_bytes()))
+    log.info("Moved %s (%s) to %s", name, _gb(size), _where(store))
+    if store == "server":
+        after = used_bytes()
+        if limit_bytes() and (after - size) < limit_bytes() * WARN_AT <= after:
+            log.warning("Cloud storage is %s%% full (%s of %s)", round(after / limit_bytes() * 100), _gb(after), _gb(limit_bytes()))
     return True
 
 
 def remove(kind: str, name: str | None) -> None:
     """A recipe's photo or video was deleted: delete it from the cloud too."""
-    if not _safe(name) or size_of(kind, name) is None:
+    if not _safe(name):
+        return
+    row = _row(kind, name)
+    if row is None:
         return
     try:
-        remove_object(config(), f"{kind}/{name}")
+        remove_object(config(row["store"]), f"{kind}/{name}", row["ref"])
     except CloudError as exc:
-        log.warning("Couldn't delete %s from the cloud: %s", name, exc)
+        log.warning("Couldn't delete %s from %s: %s", name, _where(row["store"]), exc)
         return
     db.execute("DELETE FROM cloud_files WHERE kind = ? AND name = ?", (kind, name))
-    log.info("Deleted %s from the cloud", name)
-    if used_bytes() < limit_bytes():
+    log.info("Deleted %s from %s", name, _where(row["store"]))
+    if row["store"] == "server" and used_bytes() < limit_bytes():
         settings.put("cloud_full", "false")
 
 
 def bring_back(kind: str, name: str) -> None:
     path = _local(kind, name)
-    cfg = config()
+    row = _row(kind, name)
+    if row is None:
+        return
+    cfg = config(row["store"])
     if not path.is_file():
         tmp = path.with_name(path.name + ".part")
-        download(cfg, f"{kind}/{name}", tmp)
+        download(cfg, f"{kind}/{name}", tmp, row["ref"])
         tmp.replace(path)
-    remove_object(cfg, f"{kind}/{name}")
+    remove_object(cfg, f"{kind}/{name}", row["ref"])
     db.execute("DELETE FROM cloud_files WHERE kind = ? AND name = ?", (kind, name))
-    log.info("Brought %s back to the server", name)
+    log.info("Brought %s back to the server from %s", name, _where(row["store"]))
 
 
-def progress() -> dict:
-    return dict(_progress)
+def release_store(store: str) -> None:
+    """Before a person's account is deleted: their own storage's files used by someone else's recipes come back to
+    the server; the rest are deleted from it."""
+    owner = owner_of(store)
+    for row in db.all_rows("SELECT kind, name FROM cloud_files WHERE store = ?", (store,)):
+        column = "image" if row["kind"] == "images" else "video"
+        try:
+            if db.one(f"SELECT 1 FROM recipes WHERE {column} = ? AND owner_id != ?", (row["name"], owner)):
+                bring_back(row["kind"], row["name"])
+            else:
+                remove(row["kind"], row["name"])
+        except CloudError as exc:
+            log.warning("Couldn't take %s out of %s: %s", row["name"], _where(store), exc)
+    db.execute("DELETE FROM cloud_files WHERE store = ?", (store,))
+    drives.forget(store)
 
 
-def move_all(to: str) -> dict:
-    """'cloud': send every photo and video on the server up. 'server': bring every one back down."""
-    if _progress["state"] == "working":
-        return progress()
+def progress(store: str = "server") -> dict:
+    return dict(_progress.get(store) or {"state": "idle", "done": 0, "total": 0, "message": ""})
+
+
+def move_all(to: str, store: str = "server") -> dict:
+    """'cloud': send every photo and video on the server that belongs in this storage up. 'server': bring every one
+    in it back down."""
+    if progress(store)["state"] == "working":
+        return progress(store)
+    owner = owner_of(store)
     if to == "cloud":
         items = []
         for kind, column in (("images", "image"), ("videos", "video")):
-            for row in db.all_rows(f"SELECT DISTINCT {column} AS name FROM recipes WHERE {column} IS NOT NULL AND {column} != ''"):
-                if _safe(row["name"]) and _local(kind, row["name"]).is_file() and size_of(kind, row["name"]) is None:
+            rows = db.all_rows(f"SELECT DISTINCT {column} AS name, owner_id FROM recipes WHERE {column} IS NOT NULL AND {column} != ''")
+            for row in rows:
+                # the server's storage takes everyone's except those whose owner keeps their own
+                belongs = row["owner_id"] == owner if owner is not None else store_for(row["owner_id"]) in ("server", None)
+                if belongs and _safe(row["name"]) and _local(kind, row["name"]).is_file() and size_of(kind, row["name"]) is None:
                     items.append((kind, row["name"]))
+        items = list(dict.fromkeys(items))
     else:
-        items = [(row["kind"], row["name"]) for row in db.all_rows("SELECT kind, name FROM cloud_files")]
-    _progress.update(state="working", done=0, total=len(items), message="")
-    log.info("Moving %s files %s", len(items), "to the cloud" if to == "cloud" else "back to the server")
-    _mover.submit(_move, to, items)
-    return progress()
+        items = [(row["kind"], row["name"]) for row in db.all_rows("SELECT kind, name FROM cloud_files WHERE store = ?", (store,))]
+    _progress[store] = {"state": "working", "done": 0, "total": len(items), "message": ""}
+    log.info("Moving %s files %s", len(items), f"to {_where(store)}" if to == "cloud" else f"back to the server from {_where(store)}")
+    _mover.submit(_move, to, items, store)
+    return progress(store)
 
 
-def _move(to: str, items: list[tuple[str, str]]) -> None:
+def _move(to: str, items: list[tuple[str, str]], store: str) -> None:
+    state = _progress[store]
     kept = 0
     try:
         for kind, name in items:
             try:
                 if to == "cloud":
-                    if not offload(kind, name) and _local(kind, name).is_file():
+                    if not offload(kind, name, store) and _local(kind, name).is_file():
                         kept += 1
                 else:
                     bring_back(kind, name)
             except CloudError as exc:
                 kept += 1
                 log.warning("Couldn't move %s: %s", name, exc)
-            _progress["done"] += 1
-        where = "to the cloud" if to == "cloud" else "back to the server"
-        message = f"Moved {_progress['done'] - kept} of {len(items)} files {where}."
+            state["done"] += 1
+        where = f"to {_where(store)}" if to == "cloud" else "back to the server"
+        message = f"Moved {state['done'] - kept} of {len(items)} files {where}."
         if kept:
             message += f" {kept} stayed where they were (see the server log)."
         log.info(message)
-        _progress.update(state="done", message=message)
+        state.update(state="done", message=message)
     except Exception as exc:
         log.exception("Moving files %s stopped", to)
-        _progress.update(state="failed", message=f"Moving stopped: {exc}")
+        state.update(state="failed", message=f"Moving stopped: {exc}")
     finally:
         db.reset_connection()

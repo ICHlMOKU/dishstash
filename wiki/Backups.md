@@ -13,10 +13,10 @@ The download and upload links work once, within 15 minutes; tap the button again
 Settings → **Backups**.
 
 - **Every night** after 3 am (server time) the server copies its database: every account, recipe, folder, list, plan and setting. The last 7 are kept, plus one taken before every restore.
-- **No secrets in backups:** no one's sign-in, no AI keys, no cloud storage secret, and no Instagram, TikTok or Facebook sign-ins. Someone who gets hold of a backup file can't sign in as anyone or use your keys. Passwords are only there as scrambled versions that can't be turned back.
-- **With cloud storage connected** ([Storage](Storage)), each copy goes to the bucket too (in `backups/`, counted toward your limit), so a dead disk loses nothing.
+- **No secrets in backups:** no one's sign-in, no AI keys, no cloud storage secret or Google Drive, Dropbox and OneDrive sign-ins (nor the sign-in apps' secrets), and no Instagram, TikTok or Facebook sign-ins. Someone who gets hold of a backup file can't sign in as anyone or use your keys. Passwords are only there as scrambled versions that can't be turned back.
+- **With cloud storage connected for the server** ([Storage](Storage)), each copy goes there too (in `backups/`, counted toward your limit), so a dead disk loses nothing.
 - **Back up now** makes a copy straight away.
-- Tap a backup to **Restore** it (the server goes back to how it was then; what changed since is lost, and the state before is backed up first, so you can undo it) or to **Download** it to the phone. After a restore **everyone signs in again**, and the server keeps the AI keys and storage secret it has now.
+- Tap a backup to **Restore** it (the server goes back to how it was then; what changed since is lost, and the state before is backed up first, so you can undo it) or to **Download** it to the phone. After a restore **everyone signs in again**, and the server keeps the AI keys, storage secret and storage sign-ins it has now.
 - **Restore from a file**: pick a backup you downloaded (`dishstash-….db`). Everything on the server is replaced by it.
 
 Photos and videos are files, not part of these backups: keep them in cloud storage, or keep the server's data folder (and `/videos`) on a disk that is backed up. Backups are also in the server's data folder, under `backups/`.
@@ -24,8 +24,8 @@ Photos and videos are files, not part of these backups: keep them in cloud stora
 ## If the server's disk dies
 
 1. Install the server again ([Install the server](Install-the-server)) and make an account.
-2. Connect the same cloud storage in Settings → Storage.
+2. Connect the same cloud storage in Settings → Storage (for Google Drive, Dropbox or OneDrive: set up the sign-in apps again first).
 3. Settings → Backups lists the copies in the bucket. Restore the newest one; sign in again with your old account.
-4. Add the AI keys again in Smart import (backups never hold them), and sign in to Instagram, TikTok and Facebook again.
+4. Add the AI keys again in Smart import (backups never hold them), and sign in to Instagram, TikTok and Facebook again. Everyone who kept videos and photos in their own Google Drive, Dropbox or OneDrive connects it again in My storage.
 
 Without cloud storage, restore from a backup you downloaded (**Restore from a file**), and import people's exports if they made any.

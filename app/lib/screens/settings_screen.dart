@@ -9,6 +9,7 @@ import '../widgets/common.dart';
 import 'about_screen.dart';
 import 'backups_screen.dart';
 import 'logs_screen.dart';
+import 'my_storage_screen.dart';
 import 'sessions_screen.dart';
 import 'people_screen.dart';
 import 'smart_import_screen.dart';
@@ -204,6 +205,13 @@ class SettingsScreen extends StatelessWidget {
             title: const Text('Import recipes'),
             subtitle: const Text('Load an export back; nothing doubles up'),
             onTap: () => _import(context),
+          ),
+          ListTile(
+            key: const ValueKey('my-storage'),
+            leading: const Icon(Icons.cloud_queue_rounded),
+            title: const Text('My storage'),
+            subtitle: const Text('Keep your videos and photos in your own Google Drive, Dropbox or OneDrive'),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const MyStorageScreen())),
           ),
           const _Heading('Server'),
           ListTile(

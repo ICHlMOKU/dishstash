@@ -36,15 +36,18 @@ def ai_used_today(user_id: int) -> int:
 
 
 def storage_used(user_id: int) -> int:
-    """Bytes taken by this person's recipe photos and videos, on the server or in cloud storage."""
+    """Bytes taken by this person's recipe photos and videos, on the server or in the server's cloud storage.
+    What they keep in their own Google Drive, Dropbox or OneDrive doesn't count: that space is theirs."""
     total = 0
+    own = f"user:{user_id}"
     for row in db.all_rows("SELECT image, video FROM recipes WHERE owner_id = ?", (user_id,)):
         for kind, folder, name in (("images", db.IMAGE_DIR, row["image"]), ("videos", db.VIDEO_DIR, row["video"])):
             if name:
                 try:
                     total += (folder / name).stat().st_size
                 except OSError:
-                    total += cloud.size_of(kind, name) or 0  # moved to the cloud
+                    if cloud.store_of(kind, name) != own:
+                        total += cloud.size_of(kind, name) or 0  # moved to the cloud
     return total
 
 

@@ -140,6 +140,8 @@ CREATE TABLE IF NOT EXISTS cloud_files (
     name TEXT NOT NULL,
     size INTEGER NOT NULL,
     uploaded_at TEXT NOT NULL,
+    store TEXT NOT NULL DEFAULT 'server',
+    ref TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (kind, name)
 );
 CREATE TABLE IF NOT EXISTS user_settings (
@@ -238,6 +240,12 @@ def init() -> None:
     if c.execute("SELECT 1 FROM settings WHERE key = 'ai_shared' AND value = 'false'").fetchone():
         c.execute("UPDATE users SET ai_allowed = 0 WHERE is_admin = 0")
     c.execute("DELETE FROM settings WHERE key = 'ai_shared'")
+    # which storage a cloud file is in (the server's, or a person's own), and the service's name for it
+    cloud_columns = [row[1] for row in c.execute("PRAGMA table_info(cloud_files)")]
+    if "store" not in cloud_columns:
+        c.execute("ALTER TABLE cloud_files ADD COLUMN store TEXT NOT NULL DEFAULT 'server'")
+    if "ref" not in cloud_columns:
+        c.execute("ALTER TABLE cloud_files ADD COLUMN ref TEXT NOT NULL DEFAULT ''")
     c.execute(
         "UPDATE jobs SET status='failed', message='The server restarted while this was importing. Try again.', updated_at=? "
         "WHERE status IN ('queued','working')",

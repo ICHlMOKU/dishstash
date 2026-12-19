@@ -1446,3 +1446,320 @@ def test_sign_in_protections_and_signed_in_phones(clients, monkeypatch):
     # sessions end: unused for 60 days, or 180 days old however much used
     db.execute("UPDATE sessions SET created_at = '2026-01-01T00:00:00Z' WHERE token = ?", (auth.stored(old),))
     assert TestClient(owner.app).get("/api/auth/status", headers={"Authorization": f"Bearer {old}"}).json()["user"] is None
+
+
+class FakeDrives:
+    """Stands in for httpx.Client talking to Google Drive, Dropbox, OneDrive and their sign-in servers. Each
+    account's files are kept by service and email; the email travels in the code, then in the tokens."""
+
+    TOKEN_URLS = {"https://oauth2.googleapis.com/token": "gdrive", "https://api.dropboxapi.com/oauth2/token": "dropbox",
+                  "https://login.microsoftonline.com/common/oauth2/v2.0/token": "onedrive"}
+    APPROOT = "https://graph.microsoft.com/v1.0/me/drive/special/approot:/"
+
+    def __init__(self):
+        self.files = {}  # (service, email) -> {key: bytes}; Google keeps {id: (name, bytes)} under ("gdrive-ids", email)
+        self.sent = []
+        self.refreshed = 0
+        self._ids = 0
+        self._uploads = {}
+
+    def __call__(self, timeout=None, follow_redirects=False):
+        return self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def close(self):
+        pass
+
+    @staticmethod
+    def _email(token):
+        return token.split("-", 2)[2].split("#")[0]
+
+    def _answer(self, status, body=None, raw=None, headers=None):
+        answer = Answer(status, body if body is not None else {})
+        answer.content = raw if raw is not None else json.dumps(body if body is not None else {}).encode()
+        answer.text = answer.content.decode("utf-8", "replace") if raw is None else ""
+        answer.headers = headers or {}
+        answer.iter_bytes = lambda size=None: iter([answer.content])
+        answer.close = lambda: None
+        return answer
+
+    def build_request(self, method, url, params=None, headers=None):
+        return {"method": method, "url": url, "params": params, "headers": headers}
+
+    def send(self, request, stream=False):
+        return self.request(request["method"], request["url"], params=request["params"], headers=request["headers"])
+
+    def request(self, method, url, content=None, headers=None, params=None, data=None, **_):
+        from urllib.parse import parse_qs, urlparse
+
+        headers = {k.lower(): v for k, v in (headers or {}).items()}
+        body = content.read() if hasattr(content, "read") else (content or b"")
+        parsed = urlparse(url)
+        query = {k: v[0] for k, v in parse_qs(parsed.query).items()}
+        query.update(params or {})
+        bare = f"{parsed.scheme}://{parsed.netloc}{parsed.path}"
+        self.sent.append((method, bare))
+        if bare in self.TOKEN_URLS:
+            service = self.TOKEN_URLS[bare]
+            assert data["client_secret"] and data["client_id"]
+            if data["grant_type"] == "authorization_code":
+                assert data["code_verifier"] and data["redirect_uri"] == "https://recipes.example.com/api/storage/callback"
+                email = data["code"].split(":", 1)[1]
+                return self._answer(200, {"access_token": f"at-{service}-{email}", "refresh_token": f"rt-{service}-{email}#1", "expires_in": 3600})
+            self.refreshed += 1
+            email = self._email(data["refresh_token"])
+            answer = {"access_token": f"at-{service}-{email}", "expires_in": 3600}
+            if service == "onedrive":  # Microsoft hands out a new refresh token each time
+                answer["refresh_token"] = f"rt-onedrive-{email}#{int(data['refresh_token'].split('#')[1]) + 1}"
+            return self._answer(200, answer)
+        auth = headers.get("authorization", "")
+        email = self._email(auth.split(" ", 1)[1]) if auth else ""
+        if "googleapis.com" in bare:
+            return self._google(method, bare, query, headers, body, email)
+        if "dropbox" in bare:
+            return self._dropbox(bare, headers, body, email)
+        return self._onedrive(method, url, bare, query, body, email)
+
+    def _google(self, method, bare, query, headers, body, email):
+        import re
+
+        ids = self.files.setdefault(("gdrive-ids", email), {})
+        if bare.endswith("/drive/v3/about"):
+            return self._answer(200, {"user": {"emailAddress": email}, "storageQuota": {"usage": "500", "limit": str(15 * 1024 ** 3)}})
+        if bare == "https://www.googleapis.com/drive/v3/files" and method == "GET":
+            q = query["q"]
+            if "vnd.google-apps.folder" in q:
+                return self._answer(200, {"files": [{"id": i} for i, (n, b) in ids.items() if b is None and n == "Dishstash"]})
+            wanted = re.search(r"name = '(.*?)' and", q)
+            found = [{"id": i, "name": n, "size": str(len(b))} for i, (n, b) in ids.items()
+                     if b is not None and (wanted is None or n == wanted.group(1))]
+            return self._answer(200, {"files": found})
+        if bare == "https://www.googleapis.com/drive/v3/files" and method == "POST":
+            self._ids += 1
+            ids[f"g{self._ids}"] = (json.loads(body)["name"], None)
+            return self._answer(200, {"id": f"g{self._ids}"})
+        if bare.endswith("/upload/drive/v3/files") and method == "POST":
+            self._ids += 1
+            self._uploads[str(self._ids)] = json.loads(body)["name"]
+            return self._answer(200, {}, headers={"location": f"https://www.googleapis.com/upload/drive/v3/files?upload_id={self._ids}"})
+        if bare.endswith("/upload/drive/v3/files") and method == "PUT":
+            upload = query["upload_id"]
+            ids[f"g{upload}"] = (self._uploads.pop(upload), body)
+            return self._answer(200, {"id": f"g{upload}"})
+        file_id = bare.rsplit("/", 1)[1]
+        if file_id not in ids:
+            return self._answer(404, {"error": {"code": 404}})
+        if method == "DELETE":
+            ids.pop(file_id)
+            return self._answer(204, {})
+        data = ids[file_id][1]
+        wanted = headers.get("range")
+        if wanted:
+            start, end = (int(x) for x in wanted.split("=")[1].split("-"))
+            part = data[start:end + 1]
+            return self._answer(206, raw=part, headers={"content-length": str(len(part)), "content-range": f"bytes {start}-{end}/{len(data)}"})
+        return self._answer(200, raw=data, headers={"content-length": str(len(data))})
+
+    def _dropbox(self, bare, headers, body, email):
+        files = self.files.setdefault(("dropbox", email), {})
+        arg = json.loads(headers["dropbox-api-arg"]) if "dropbox-api-arg" in headers else (json.loads(body) if body and body != b"null" else {})
+        path = arg.get("path", "").lstrip("/")
+        name = bare.split("/2/", 1)[1]
+        missing = self._answer(409, {"error_summary": "path/not_found/"})
+        if name == "files/upload":
+            files[path] = body
+            return self._answer(200, {"name": path})
+        if name == "files/download":
+            return self._answer(200, raw=files[path]) if path in files else missing
+        if name == "files/delete_v2":
+            return self._answer(200, {}) if files.pop(path, None) is not None else missing
+        if name == "files/get_temporary_link":
+            return self._answer(200, {"link": f"https://dl.dropbox.test/{path}"}) if path in files else missing
+        if name == "users/get_current_account":
+            return self._answer(200, {"email": email})
+        if name == "users/get_space_usage":
+            return self._answer(200, {"used": 1000, "allocation": {"allocated": 2 * 1024 ** 3}})
+        if name == "files/list_folder":
+            entries = [{".tag": "file", "name": k.split("/", 1)[1], "size": len(v)} for k, v in files.items() if k.startswith(path + "/")]
+            return self._answer(200, {"entries": entries, "has_more": False})
+        raise AssertionError(f"Dropbox call not faked: {name}")
+
+    def _onedrive(self, method, url, bare, query, body, email):
+        from urllib.parse import unquote
+
+        files = self.files.setdefault(("onedrive", email), {})
+        if bare == "https://graph.microsoft.com/v1.0/me":
+            return self._answer(200, {"mail": email})
+        if bare == "https://graph.microsoft.com/v1.0/me/drive":
+            return self._answer(200, {"quota": {"used": 2000, "total": 5 * 1024 ** 3}})
+        assert url.startswith(self.APPROOT), url
+        rest = unquote(url[len(self.APPROOT):].split("?")[0])
+        key, _, action = rest.partition(":")
+        if action == "/content" and method == "PUT":
+            files[key] = body
+            return self._answer(201, {"id": key})
+        if action == "/content":
+            return self._answer(200, raw=files[key]) if key in files else self._answer(404, {})
+        if action == "/children":
+            return self._answer(200, {"value": [{"name": k.split("/", 1)[1], "size": len(v), "file": {}} for k, v in files.items() if k.startswith(key + "/")]})
+        if method == "DELETE":
+            return self._answer(204, {}) if files.pop(key, None) is not None else self._answer(404, {})
+        return self._answer(200, {"@microsoft.graph.downloadUrl": f"https://onedrive.test/{key}"}) if key in files else self._answer(404, {})
+
+
+def _sign_in_with(client, service, to, email):
+    """Start connecting a service, then come back from its sign-in page as the given account."""
+    from urllib.parse import parse_qs, urlparse
+
+    answer = client.post("/api/storage/connect", json={"provider": service, "to": to})
+    assert answer.status_code == 200, answer.text
+    query = parse_qs(urlparse(answer.json()["url"]).query)
+    page = TestClient(client.app).get("/api/storage/callback", params={"state": query["state"][0], "code": f"good:{email}"})
+    return query, page
+
+
+def test_google_drive_dropbox_and_onedrive_for_the_server_and_for_each_person(clients, monkeypatch):
+    """The admin sets up a sign-in app per service; anyone then connects their own Dropbox (their files go there,
+    play from short-lived links and don't count toward their limit); the server's storage can be Google Drive
+    (files passed through, Range included, backups too); the admin's own OneDrive comes before the server's;
+    tokens are never shown or backed up; files come back before disconnecting; deleting a person clears theirs."""
+    import sqlite3
+
+    from app import backup, cloud, db, drives, quota, settings
+    from app.routes import auth_routes
+
+    owner, guest = clients
+    auth_routes._failures.clear()
+    _sign_in_again(owner, guest)
+    fake = FakeDrives()
+    monkeypatch.setattr(drives.httpx, "Client", fake)
+    sam = owner.get("/api/auth/status").json()["user"]["id"]
+    alex = guest.get("/api/auth/status").json()["user"]["id"]
+    address = "https://recipes.example.com"
+    try:
+        # the sign-in apps: the admin's alone, only with the server's https address, their secrets never shown
+        app = {"client_id": "dbx-key", "client_secret": "dbx-secret-1234", "address": address}
+        assert guest.put("/api/storage/apps/dropbox", json=app).status_code == 403
+        local = owner.put("/api/storage/apps/dropbox", json={**app, "address": "http://192.168.1.20:8484"})
+        assert local.status_code == 400 and "https" in local.json()["detail"]
+        state = owner.put("/api/storage/apps/dropbox", json=app).json()
+        assert state["apps"]["dropbox"]["ready"] is True and state["apps"]["gdrive"]["ready"] is False
+        assert state["redirect"] == f"{address}/api/storage/callback" and "dbx-secret-1234" not in json.dumps(state)
+        mine = guest.get("/api/me/storage").json()
+        assert mine["connected"] is False and [a["id"] for a in mine["available"]] == ["dropbox"]
+        assert guest.post("/api/storage/connect", json={"provider": "gdrive"}).status_code == 400  # not set up yet
+
+        # a person connects their own Dropbox: their sign-in page, then back to the server
+        query, page = _sign_in_with(guest, "dropbox", "me", "alex@example.com")
+        assert query["client_id"] == ["dbx-key"] and query["token_access_type"] == ["offline"]
+        assert query["code_challenge_method"] == ["S256"] and query["redirect_uri"] == [f"{address}/api/storage/callback"]
+        assert page.status_code == 200 and "Dropbox is connected" in page.text
+        replay = TestClient(owner.app).get("/api/storage/callback", params={"state": query["state"][0], "code": "good:x@example.com"})
+        assert replay.status_code == 400, "a sign-in answer works once"
+        mine = guest.get("/api/me/storage").json()
+        assert mine["connected"] and mine["on"] and mine["account"] == "alex@example.com" and mine["name"] == "Dropbox"
+        assert mine["usage"] == {"used": 1000, "total": 2 * 1024 ** 3}
+        assert "rt-" not in json.dumps(mine) and "at-" not in json.dumps(mine)
+        assert fake.files[("dropbox", "alex@example.com")] == {}, "the test file went up, came back and was deleted"
+
+        # their new photo goes to their Dropbox, plays from a short-lived link, and isn't counted against their limit
+        recipe = guest.post("/api/recipes", json={"title": "Dropbox cake", "ingredients": ["1 egg"]}).json()
+        image = guest.post(f"/api/recipes/{recipe['id']}/image", files={"file": ("c.jpg", small_jpeg(), "image/jpeg")}).json()["image"]
+        name = image.rsplit("/", 1)[1].split("?")[0]
+        assert _wait(lambda: cloud.store_of("images", name) == f"user:{alex}" and not (db.IMAGE_DIR / name).exists())
+        assert f"images/{name}" in fake.files[("dropbox", "alex@example.com")]
+        served = guest.get(image, follow_redirects=False)
+        assert served.status_code == 302 and served.headers["location"] == f"https://dl.dropbox.test/images/{name}"
+        assert quota.storage_used(alex) == 0
+        assert guest.get("/api/me/storage").json()["files"] == 1
+
+        # Google Drive as the server's storage (admin only); then everyone else's new photos go there
+        owner.put("/api/storage/apps/gdrive", json={"client_id": "g-id", "client_secret": "g-secret-5678", "address": address})
+        assert guest.post("/api/storage/connect", json={"provider": "gdrive", "to": "server"}).status_code == 403
+        query, page = _sign_in_with(owner, "gdrive", "server", "sam@example.com")
+        assert "drive.file" in query["scope"][0] and query["access_type"] == ["offline"] and query["prompt"] == ["consent"]
+        assert page.status_code == 200 and "Google Drive is connected" in page.text
+        state = owner.get("/api/storage").json()
+        assert state["connected"] and state["label"] == "Google Drive (sam@example.com)" and state["on"] is False
+        assert owner.put("/api/storage", json={"on": True}).json()["on"] is True
+        cake = owner.post("/api/recipes", json={"title": "Drive cake", "ingredients": ["2 eggs"]}).json()
+        photo = small_jpeg((30, 90, 200))
+        drive_image = owner.post(f"/api/recipes/{cake['id']}/image", files={"file": ("d.jpg", photo, "image/jpeg")}).json()["image"]
+        drive_name = drive_image.rsplit("/", 1)[1].split("?")[0]
+        assert _wait(lambda: cloud.store_of("images", drive_name) == "server" and not (db.IMAGE_DIR / drive_name).exists())
+        in_drive = fake.files[("gdrive-ids", "sam@example.com")]
+        folder = next(i for i, (n, b) in in_drive.items() if b is None)
+        assert in_drive[folder][0] == "Dishstash" and any(n == f"images/{drive_name}" for n, b in in_drive.values())
+        stored = next(b for n, b in in_drive.values() if n == f"images/{drive_name}")
+        whole = owner.get(drive_image)
+        assert whole.status_code == 200 and whole.content == stored, "Google Drive files pass through the server"
+        assert whole.headers["content-type"] == "image/jpeg"
+        part = owner.get(drive_image, headers={"Range": "bytes=0-9"})
+        assert part.status_code == 206 and part.content == stored[:10] and part.headers["content-range"].startswith("bytes 0-9/")
+        assert owner.get("/api/storage").json()["cloud_files"] == 1
+
+        # backups go to the server's Google Drive too, and hold no tokens or sign-in app secrets
+        copy = backup.make_backup("manual")
+        assert any(n == f"backups/{copy.name}" for n, b in in_drive.values())
+        assert next(b for b in backup.list_backups() if b["name"] == copy.name)["in_cloud"] is True
+        held = sqlite3.connect(copy)
+        kept = {r[0] for r in held.execute("SELECT key FROM settings WHERE value != ''")}
+        own = {r[0] for r in held.execute("SELECT key FROM user_settings")}
+        held.close()
+        assert "cloud_token" not in kept and "oauth_gdrive_secret" not in kept and "oauth_dropbox_secret" not in kept
+        assert "oauth_gdrive_id" in kept and "cloud:token" not in own and "cloud:provider" in own
+
+        # the admin's own OneDrive comes before the server's storage for their own recipes
+        owner.put("/api/storage/apps/onedrive", json={"client_id": "ms-id", "client_secret": "ms-secret-9012", "address": address})
+        query, page = _sign_in_with(owner, "onedrive", "me", "sam@outlook.com")
+        assert "Files.ReadWrite.AppFolder" in query["scope"][0] and page.status_code == 200
+        assert cloud.config(f"user:{sam}").token.endswith("#2"), "Microsoft's new refresh token is kept"
+        pie = owner.post("/api/recipes", json={"title": "OneDrive pie", "ingredients": ["1 apple"]}).json()
+        pie_image = owner.post(f"/api/recipes/{pie['id']}/image", files={"file": ("p.jpg", small_jpeg((9, 9, 9)), "image/jpeg")}).json()["image"]
+        pie_name = pie_image.rsplit("/", 1)[1].split("?")[0]
+        assert _wait(lambda: cloud.store_of("images", pie_name) == f"user:{sam}")
+        served = owner.get(pie_image, follow_redirects=False)
+        assert served.status_code == 302 and served.headers["location"] == f"https://onedrive.test/images/{pie_name}"
+
+        # files come back before a storage can be disconnected
+        assert guest.delete("/api/me/storage").status_code == 400
+        guest.post("/api/me/storage/move", json={"to": "server"})
+        assert _wait(lambda: cloud.progress(f"user:{alex}")["state"] == "done" and cloud.file_count(f"user:{alex}") == 0)
+        assert (db.IMAGE_DIR / name).exists() and fake.files[("dropbox", "alex@example.com")] == {}
+        assert guest.get(image).status_code == 200
+        mine = guest.delete("/api/me/storage").json()
+        assert mine["connected"] is False and mine["account"] == "" and cloud.config(f"user:{alex}").token == ""
+        assert owner.delete("/api/storage/apps/onedrive").status_code == 400, "still connected for Sam"
+
+        # deleting a person: what only they used is deleted from their own storage
+        assert owner.post("/api/users", json={"username": "kim", "password": "secret999", "display_name": "Kim"}).status_code == 200
+        _chose_own_password("kim")
+        kim = TestClient(owner.app)
+        kim.post("/api/auth/login", json={"username": "kim", "password": "secret999"})
+        kim_id = kim.get("/api/auth/status").json()["user"]["id"]
+        _sign_in_with(kim, "dropbox", "me", "kim@example.com")
+        soup = kim.post("/api/recipes", json={"title": "Kim's soup", "ingredients": ["1 leek"]}).json()
+        kim.post(f"/api/recipes/{soup['id']}/image", files={"file": ("s.jpg", small_jpeg((1, 2, 3)), "image/jpeg")})
+        assert _wait(lambda: len(fake.files[("dropbox", "kim@example.com")]) == 1)
+        assert owner.delete(f"/api/users/{kim_id}").status_code == 200
+        assert fake.files[("dropbox", "kim@example.com")] == {}
+        assert cloud.file_count(f"user:{kim_id}") == 0
+    finally:
+        for store in ("server", f"user:{sam}", f"user:{alex}"):
+            for row in db.all_rows("SELECT kind, name FROM cloud_files WHERE store = ?", (store,)):
+                try:
+                    cloud.bring_back(row["kind"], row["name"])
+                except Exception:
+                    pass
+            cloud.clear_config(store)
+        db.execute("DELETE FROM cloud_files")
+        for service in drives.SERVICES:
+            settings.put(f"oauth_{service}_id", "")
+            settings.put(f"oauth_{service}_secret", "")
+        for key in ("oauth_redirect", "cloud_on", "cloud_provider"):
+            settings.put(key, "")

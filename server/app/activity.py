@@ -87,6 +87,12 @@ _ACTIONS: list[tuple[str, str, str | None]] = [
     ("PUT", r"/api/storage", None),
     ("POST", r"/api/storage/move", None),
     ("DELETE", r"/api/storage", None),
+    ("PUT", r"/api/storage/apps/(\w+)", None),
+    ("DELETE", r"/api/storage/apps/(\w+)", None),
+    ("POST", r"/api/storage/connect", None),
+    ("PUT", r"/api/me/storage", None),
+    ("POST", r"/api/me/storage/move", None),
+    ("DELETE", r"/api/me/storage", None),
 ]
 _COMPILED = [(method, re.compile(pattern + r"/?$"), words) for method, pattern, words in _ACTIONS]
 

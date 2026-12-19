@@ -2,14 +2,17 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../native.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../util/limits.dart';
 import '../widgets/common.dart';
+import 'cloud_app_sheet.dart';
 
 /// Admin: where recipe photos and videos are kept. On this server (as always), or in cloud storage —
-/// Backblaze B2, Cloudflare R2 or another S3 service — up to a limit, so the cloud never charges more than
-/// the admin chose. The recipes themselves always stay on the server.
+/// Backblaze B2, Cloudflare R2, another S3 service, Google Drive, Dropbox or OneDrive — up to a limit, so the
+/// cloud never charges more than the admin chose. The recipes themselves always stay on the server. Below, the
+/// sign-in apps this server needs before anyone (the admin included) can connect Google Drive, Dropbox or OneDrive.
 class StorageScreen extends StatefulWidget {
   const StorageScreen({super.key});
 
@@ -31,6 +34,15 @@ const _howTo = {
   's3': 'Any storage that works like Amazon S3: its address, a bucket, and a key that may read and write it.',
 };
 
+const _choices = {
+  'b2': 'Backblaze',
+  'r2': 'Cloudflare R2',
+  's3': 'Other S3',
+  'gdrive': 'Google Drive',
+  'dropbox': 'Dropbox',
+  'onedrive': 'OneDrive',
+};
+
 class _StorageScreenState extends State<StorageScreen> {
   Map<String, dynamic>? _state;
   bool _editing = false;
@@ -38,6 +50,8 @@ class _StorageScreenState extends State<StorageScreen> {
   String _provider = 'b2';
   String? _problem;
   Timer? _poll;
+  String? _waitingFor; // a service being signed in to in the browser
+  late final AppLifecycleListener _lifecycle;
   final _endpoint = TextEditingController();
   final _bucket = TextEditingController();
   final _keyId = TextEditingController();
@@ -47,11 +61,14 @@ class _StorageScreenState extends State<StorageScreen> {
   @override
   void initState() {
     super.initState();
+    // back from signing in in the browser: see whether it worked
+    _lifecycle = AppLifecycleListener(onResume: _load);
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
   }
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     _poll?.cancel();
     for (final c in [_endpoint, _bucket, _keyId, _secret, _region]) {
       c.dispose();
@@ -70,9 +87,11 @@ class _StorageScreenState extends State<StorageScreen> {
 
   void _show(Map data) {
     final state = Map<String, dynamic>.from(data);
+    final arrived = _waitingFor != null && state['connected'] == true && state['provider'] == _waitingFor;
     setState(() {
       _state = state;
-      _provider = (state['provider'] ?? 'b2').toString();
+      if (arrived) _waitingFor = null;
+      _provider = (_waitingFor ?? state['provider'] ?? 'b2').toString();
       _endpoint.text = (state['endpoint'] ?? '').toString();
       _bucket.text = (state['bucket'] ?? '').toString();
       _keyId.text = (state['key_id'] ?? '').toString();
@@ -80,9 +99,10 @@ class _StorageScreenState extends State<StorageScreen> {
       _secret.clear();
       _editing = state['connected'] != true;
     });
+    if (arrived) showMessage(context, '${state['label']} is connected. A test file went up, was read back and deleted.');
     final moving = state['moving'] is Map && (state['moving'] as Map)['state'] == 'working';
     _poll?.cancel();
-    if (moving) _poll = Timer(const Duration(seconds: 2), _load);
+    if (moving || _waitingFor != null) _poll = Timer(Duration(seconds: moving ? 2 : 3), _load);
     // the warning in Settings follows what this page shows
     unawaited(AppScope.read(context).refreshStatus().catchError((Object _) {}));
   }
@@ -130,6 +150,40 @@ class _StorageScreenState extends State<StorageScreen> {
     }
   }
 
+  /// Google Drive, Dropbox or OneDrive for the whole server: their sign-in page opens in the browser.
+  Future<void> _signIn(String service) async {
+    final api = AppScope.read(context).api;
+    setState(() {
+      _busy = true;
+      _problem = null;
+    });
+    try {
+      final answer = await api.post('/api/storage/connect', {'provider': service, 'to': 'server'}) as Map;
+      final opened = await Native.openUrl(answer['url'].toString());
+      if (!mounted) return;
+      if (!opened) {
+        setState(() => _problem = "Couldn't open the browser.");
+        return;
+      }
+      setState(() => _waitingFor = service);
+      _poll?.cancel();
+      _poll = Timer(const Duration(seconds: 3), _load);
+    } catch (e) {
+      if (mounted) setState(() => _problem = e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _setUpApp(String service) async {
+    final apps = _state?['apps'] is Map ? Map<String, dynamic>.from(_state!['apps'] as Map) : const <String, dynamic>{};
+    final saved = await showCloudAppSheet(context, service, apps[service] is Map ? apps[service] as Map : const {});
+    if (saved != null && mounted) {
+      _show(saved);
+      showMessage(context, '${cloudServices[service]} is set up. It can be connected now.');
+    }
+  }
+
   Future<void> _setOn(bool on) => _call(() => AppScope.read(context).api.put('/api/storage', {'on': on}));
 
   Future<void> _setLimit() async {
@@ -168,7 +222,7 @@ class _StorageScreenState extends State<StorageScreen> {
     final sure = await confirm(
       context,
       title: 'Disconnect cloud storage?',
-      message: 'New videos and photos stay on this server. The keys are forgotten.',
+      message: 'New videos and photos stay on this server. The keys or the sign-in are forgotten.',
       action: 'Disconnect',
       danger: true,
     );
@@ -221,22 +275,73 @@ class _StorageScreenState extends State<StorageScreen> {
   }
 
   List<Widget> _connectionForm(ThemeData theme, Map<String, dynamic> state) {
-    final hint = (state['secret_hint'] ?? '').toString();
     return [
       Text('Connect cloud storage', style: theme.textTheme.titleLarge),
       const SizedBox(height: 10),
-      SegmentedButton<String>(
+      Wrap(
         key: const ValueKey('cloud-provider'),
-        showSelectedIcon: false,
-        segments: const [
-          ButtonSegment(value: 'b2', label: Text('Backblaze')),
-          ButtonSegment(value: 'r2', label: Text('Cloudflare R2')),
-          ButtonSegment(value: 's3', label: Text('Other')),
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final entry in _choices.entries)
+            ChoiceChip(
+              key: ValueKey('cloud-choice-${entry.key}'),
+              label: Text(entry.value),
+              selected: _provider == entry.key,
+              onSelected: (_) => setState(() {
+                _provider = entry.key;
+                _problem = null;
+              }),
+            ),
         ],
-        selected: {_provider},
-        onSelectionChanged: (value) => setState(() => _provider = value.first),
       ),
-      const SizedBox(height: 10),
+      const SizedBox(height: 12),
+      if (cloudServices.containsKey(_provider)) ..._signInForm(theme, state) else ..._keyForm(theme, state),
+      if (state['connected'] == true)
+        TextButton(onPressed: () => setState(() => _editing = false), child: const Text('Cancel')),
+    ];
+  }
+
+  List<Widget> _signInForm(ThemeData theme, Map<String, dynamic> state) {
+    final name = cloudServices[_provider]!;
+    final apps = state['apps'] is Map ? Map<String, dynamic>.from(state['apps'] as Map) : const <String, dynamic>{};
+    final ready = apps[_provider] is Map && (apps[_provider] as Map)['ready'] == true;
+    return [
+      Text(
+        ready
+            ? 'Sign in with the account whose $name should keep everyone\'s videos and photos. Dishstash only uses its '
+                'own folder in it. Anyone can also connect their own in Settings → My storage.'
+            : '$name needs this server\'s own sign-in app first: set it up under Sign-in apps, below.',
+        key: const ValueKey('cloud-sign-in-text'),
+        style: theme.textTheme.bodyMedium,
+      ),
+      if (_problem != null) ...[
+        const SizedBox(height: 10),
+        Text(_problem!, key: const ValueKey('cloud-problem'), style: TextStyle(color: theme.colorScheme.error)),
+      ],
+      const SizedBox(height: 16),
+      if (_waitingFor == _provider)
+        Row(
+          children: [
+            const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+            const SizedBox(width: 12),
+            Expanded(child: Text('Finish signing in to $name in the browser, then come back.', style: theme.textTheme.bodyMedium)),
+          ],
+        )
+      else
+        FilledButton.icon(
+          key: const ValueKey('cloud-sign-in'),
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+          onPressed: _busy || !ready ? null : () => _signIn(_provider),
+          icon: const Icon(Icons.login_rounded),
+          label: Text('Connect $name'),
+        ),
+    ];
+  }
+
+  List<Widget> _keyForm(ThemeData theme, Map<String, dynamic> state) {
+    final hint = (state['secret_hint'] ?? '').toString();
+    return [
       Text(_howTo[_provider] ?? '', style: theme.textTheme.bodySmall),
       const SizedBox(height: 14),
       TextField(
@@ -287,8 +392,34 @@ class _StorageScreenState extends State<StorageScreen> {
         onPressed: _busy ? null : _connect,
         child: Text(_busy ? 'Testing…' : 'Test and connect'),
       ),
-      if (state['connected'] == true)
-        TextButton(onPressed: () => setState(() => _editing = false), child: const Text('Cancel')),
+    ];
+  }
+
+  /// Google Drive, Dropbox and OneDrive: this server's own sign-in app for each, set up once by the admin.
+  List<Widget> _signInApps(ThemeData theme, Map<String, dynamic> state) {
+    final apps = state['apps'] is Map ? Map<String, dynamic>.from(state['apps'] as Map) : const <String, dynamic>{};
+    return [
+      const SizedBox(height: 28),
+      Text('Sign-in apps', style: theme.textTheme.titleLarge),
+      const SizedBox(height: 6),
+      Text(
+        'Before anyone can connect Google Drive, Dropbox or OneDrive, for the server or for themselves, this server '
+        'needs its own sign-in app for it: a one-time setup in each service\'s developer site.',
+        style: theme.textTheme.bodySmall,
+      ),
+      for (final entry in cloudServices.entries)
+        ListTile(
+          key: ValueKey('cloud-app-${entry.key}'),
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(
+            apps[entry.key] is Map && (apps[entry.key] as Map)['ready'] == true ? Icons.check_circle_rounded : Icons.radio_button_unchecked,
+            color: apps[entry.key] is Map && (apps[entry.key] as Map)['ready'] == true ? Palette.saffron : null,
+          ),
+          title: Text(entry.value),
+          subtitle: Text(apps[entry.key] is Map && (apps[entry.key] as Map)['ready'] == true ? 'Set up' : 'Not set up'),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: _busy ? null : () => _setUpApp(entry.key),
+        ),
     ];
   }
 
@@ -320,8 +451,12 @@ class _StorageScreenState extends State<StorageScreen> {
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     leading: const Icon(Icons.cloud_done_outlined),
-                    title: Text('${(state['providers'] as Map?)?[state['provider']] ?? 'Cloud storage'}  ·  ${state['bucket']}'),
-                    subtitle: Text('${state['endpoint']}  ·  key ${state['key_id']}'),
+                    title: Text(cloudServices.containsKey(state['provider'])
+                        ? '${state['label']}'
+                        : '${(state['providers'] as Map?)?[state['provider']] ?? 'Cloud storage'}  ·  ${state['bucket']}'),
+                    subtitle: Text(cloudServices.containsKey(state['provider'])
+                        ? 'Only Dishstash\'s own folder in it is used.'
+                        : '${state['endpoint']}  ·  key ${state['key_id']}'),
                     trailing: TextButton(onPressed: () => setState(() => _editing = true), child: const Text('Change')),
                   ),
                   SwitchListTile(
@@ -338,7 +473,9 @@ class _StorageScreenState extends State<StorageScreen> {
                     contentPadding: EdgeInsets.zero,
                     leading: const Icon(Icons.speed_outlined),
                     title: Text('Limit: ${_plain((state['limit_gb'] as num?)?.toDouble() ?? 10)} GB'),
-                    subtitle: const Text('Backblaze and Cloudflare each give 10 GB free. You get a warning at 80%.'),
+                    subtitle: Text(cloudServices.containsKey(state['provider'])
+                        ? 'Nothing goes up past this, and the account\'s own space counts too. You get a warning at 80%.'
+                        : 'Backblaze and Cloudflare each give 10 GB free. You get a warning at 80%.'),
                     onTap: _busy ? null : _setLimit,
                   ),
                   const SizedBox(height: 8),
@@ -366,6 +503,7 @@ class _StorageScreenState extends State<StorageScreen> {
                     child: const Text('Disconnect'),
                   ),
                 ],
+                ..._signInApps(theme, state),
               ],
             ),
     );

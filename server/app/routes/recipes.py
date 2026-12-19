@@ -89,7 +89,7 @@ async def upload_image(recipe_id: int, file: UploadFile = File(...), user=Depend
     db.execute("UPDATE recipes SET image = ?, updated_at = ? WHERE id = ?", (name, db.now(), recipe_id))
     if old and not db.one("SELECT 1 FROM recipes WHERE image = ?", (old,)):
         images.delete(old)
-    cloud.queue("images", name)
+    cloud.queue("images", name, row["owner_id"])
     return {"image": store.image_url(name)}
 
 

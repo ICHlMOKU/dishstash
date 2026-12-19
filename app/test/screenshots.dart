@@ -12,6 +12,7 @@ import 'package:dishstash/screens/connect_screen.dart';
 import 'package:dishstash/screens/cook_screen.dart';
 import 'package:dishstash/screens/home_shell.dart';
 import 'package:dishstash/screens/logs_screen.dart';
+import 'package:dishstash/screens/my_storage_screen.dart';
 import 'package:dishstash/screens/new_password_screen.dart';
 import 'package:dishstash/screens/people_screen.dart';
 import 'package:dishstash/screens/recipe_screen.dart';
@@ -246,8 +247,20 @@ final _storage = <String, dynamic>{
   'endpoint': '', 'bucket': '', 'key_id': '', 'secret_hint': '', 'region': '', 'connected': false, 'on': false,
   'limit_gb': 10, 'cloud_bytes': 0, 'cloud_files': 0, 'server_bytes': 3435973837, 'note': '',
   'moving': {'state': 'idle', 'done': 0, 'total': 0, 'message': ''},
+  'label': '', 'account': '', 'redirect': '', 'apps': _noApps(),
 };
 final _storageSent = <Map<String, dynamic>>[];
+
+Map<String, dynamic> _noApps() => {
+      for (final (id, name) in [('gdrive', 'Google Drive'), ('dropbox', 'Dropbox'), ('onedrive', 'OneDrive')])
+        id: {'name': name, 'ready': false, 'client_id': '', 'secret_hint': ''},
+    };
+
+/// A person's own storage on the fake server, the sign-in apps the admin saved and the sign-ins started.
+final _myStorage = <String, dynamic>{};
+final _appsSaved = <String, Map<String, dynamic>>{};
+final _signIns = <Map<String, dynamic>>[];
+final _opened = <String>[];
 
 /// Server backups on the fake server.
 final _backups = <Map<String, dynamic>>[
@@ -308,6 +321,31 @@ http.Client _fakeServer() {
         'region': 'us-west-004', 'connected': true,
       });
       body = _storage;
+    } else if (request.method == 'PUT' && path.startsWith('/api/storage/apps/')) {
+      final service = path.split('/').last;
+      final sent = Map<String, dynamic>.from(jsonDecode(request.body) as Map);
+      _appsSaved[service] = sent;
+      (_storage['apps'] as Map)[service] = {
+        'name': {'gdrive': 'Google Drive', 'dropbox': 'Dropbox', 'onedrive': 'OneDrive'}[service],
+        'ready': true, 'client_id': sent['client_id'], 'secret_hint': '…cret',
+      };
+      _storage['redirect'] = '${sent['address']}/api/storage/callback';
+      body = _storage;
+    } else if (request.method == 'POST' && path == '/api/storage/connect') {
+      final sent = Map<String, dynamic>.from(jsonDecode(request.body) as Map);
+      _signIns.add(sent);
+      // as if the person finished signing in in the browser straight away
+      if (sent['to'] == 'server') {
+        _storage.addAll({'connected': true, 'provider': sent['provider'], 'account': 'sam@example.com', 'label': 'Dropbox (sam@example.com)'});
+      } else {
+        _myStorage.addAll({
+          'connected': true, 'provider': sent['provider'], 'name': 'Dropbox', 'account': 'alex@example.com', 'on': true,
+          'files': 3, 'bytes': 52428800, 'usage': {'used': 1288490189, 'total': 2147483648},
+        });
+      }
+      body = {'url': 'https://www.dropbox.com/oauth2/authorize?client_id=dbx-key&state=abc'};
+    } else if (path == '/api/me/storage') {
+      body = _myStorage;
     } else if (request.method == 'PUT' && path == '/api/storage') {
       final sent = Map<String, dynamic>.from(jsonDecode(request.body) as Map);
       if (sent['on'] == true) {
@@ -780,6 +818,78 @@ void main() {
     expect(find.text('Cloud storage is 82% full (8.2 GB of 10.0 GB).'), findsOneWidget);
     await _shoot(tester, '14b_storage_connected');
     await _finish(tester, state);
+  });
+
+  testWidgets('storage: Google Drive, Dropbox and OneDrive, for the server and for each person', (tester) async {
+    await _prepare(tester);
+    const native = MethodChannel('dishstash/native');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(native, (call) async {
+      if (call.method == 'openUrl') {
+        _opened.add((call.arguments as Map)['url'] as String);
+        return true;
+      }
+      return null;
+    });
+    _storage.addAll({'connected': false, 'on': false, 'provider': 'b2', 'cloud_files': 0, 'cloud_bytes': 0, 'note': '',
+      'label': '', 'account': '', 'apps': _noApps()});
+    final state = _state();
+    await tester.pumpWidget(_app(state, const StorageScreen()));
+    await _settle(tester);
+
+    // the admin sets up Dropbox's sign-in app once, with the steps and the address to come back to
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('cloud-app-dropbox')), 200, scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.byKey(const ValueKey('cloud-app-dropbox')));
+    await _settle(tester);
+    expect(find.textContaining('https://recipes.example.com/api/storage/callback'), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('cloud-app-id')), 'dbx-key');
+    await tester.enterText(find.byKey(const ValueKey('cloud-app-secret')), 'dbx-secret');
+    await _shoot(tester, '14c_storage_sign_in_app');
+    await tester.ensureVisible(find.byKey(const ValueKey('cloud-app-save')));
+    await tester.tap(find.byKey(const ValueKey('cloud-app-save')));
+    await _settle(tester);
+    expect(_appsSaved['dropbox'], {'client_id': 'dbx-key', 'client_secret': 'dbx-secret', 'address': _server});
+    expect(find.descendant(of: find.byKey(const ValueKey('cloud-app-dropbox')), matching: find.text('Set up')), findsOneWidget);
+
+    // Google Drive isn't set up yet: it says so; Dropbox connects by signing in in the browser
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, 3000));
+    await _settle(tester);
+    await tester.tap(find.byKey(const ValueKey('cloud-choice-gdrive')));
+    await _settle(tester);
+    expect(find.textContaining("Google Drive needs this server's own sign-in app first"), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('cloud-choice-dropbox')));
+    await _settle(tester);
+    await tester.tap(find.byKey(const ValueKey('cloud-sign-in')));
+    await _settle(tester);
+    expect(_signIns.last, {'provider': 'dropbox', 'to': 'server'});
+    expect(_opened.last, startsWith('https://www.dropbox.com/oauth2/authorize'));
+    expect(find.textContaining('Finish signing in to Dropbox'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3)); // the screen checks again while waiting
+    await _settle(tester);
+    expect(find.text('Dropbox (sam@example.com)'), findsOneWidget);
+    await _finish(tester, state);
+
+    // each person connects their own, from Settings → My storage
+    await _prepare(tester);
+    _myStorage
+      ..clear()
+      ..addAll({'connected': false, 'provider': '', 'name': '', 'account': '', 'on': false, 'files': 0, 'bytes': 0,
+        'usage': null, 'available': [{'id': 'dropbox', 'name': 'Dropbox'}, {'id': 'gdrive', 'name': 'Google Drive'}],
+        'server_cloud': 'Dropbox (sam@example.com)', 'moving': {'state': 'idle', 'done': 0, 'total': 0, 'message': ''}});
+    final member = _state()..user = User(id: 2, username: 'alex', displayName: 'Alex', isAdmin: false);
+    await tester.pumpWidget(_app(member, const MyStorageScreen()));
+    await _shoot(tester, '14d_my_storage');
+    expect(find.text("Now: in the server's cloud storage (Dropbox (sam@example.com))."), findsOneWidget);
+    expect(find.text('Connect Google Drive'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('connect-dropbox')));
+    await _settle(tester);
+    expect(_signIns.last, {'provider': 'dropbox', 'to': 'me'});
+    await tester.pump(const Duration(seconds: 3));
+    await _settle(tester);
+    expect(find.byKey(const ValueKey('my-storage-name')), findsOneWidget);
+    expect(find.text('Your videos and photos there: 50 MB  ·  3 files'), findsOneWidget);
+    await _shoot(tester, '14e_my_storage_connected');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(native, null);
+    await _finish(tester, member);
   });
 
   testWidgets('a password the admin made: choose your own before anything else', (tester) async {

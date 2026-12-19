@@ -156,8 +156,8 @@ def insert_recipe(user_id: int, data: dict, image: str | None = None) -> int:
         ":prep_minutes, :cook_minutes, :total_minutes, :ingredients, :steps, :nutrition, :notes, :stamp, :stamp)",
         {**values, "owner": user_id, "image": image, "video": data.get("video") or None, "stamp": stamp},
     )
-    cloud.queue("images", image)
-    cloud.queue("videos", data.get("video"))
+    cloud.queue("images", image, user_id)
+    cloud.queue("videos", data.get("video"), user_id)
     return int(cursor.lastrowid)
 
 

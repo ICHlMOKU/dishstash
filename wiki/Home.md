@@ -9,7 +9,7 @@ How to set up Dishstash and use every part of it. Dishstash is two pieces: a sma
 5. [Cook](Cook): the recipe page, servings, units (metric or US), ingredient pictures, cooking mode.
 6. [Groceries, meal plan and folders](Groceries-meal-plan-and-folders): lists, picking ingredients, the week's plan, folders, sharing with family.
 7. [People](People): adding accounts, passwords, invite links, limits, everyone's own AI keys.
-8. [Storage](Storage): keeping videos and photos in Backblaze B2, Cloudflare R2 or other cloud storage, with a limit.
+8. [Storage](Storage): keeping videos and photos in Backblaze B2, Cloudflare R2, Google Drive, Dropbox or OneDrive, for the server or in each person's own account.
 9. [Backups](Backups): exporting and importing your recipes, the server's nightly backups, restoring, a dead disk.
 10. [Logs and troubleshooting](Logs-and-troubleshooting): where to look when something goes wrong, and what the messages mean.
 
