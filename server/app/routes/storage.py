@@ -297,6 +297,8 @@ def _mine(user: dict, with_usage: bool = True) -> dict:
         "available": [{"id": s, "name": info.name} for s, info in drives.SERVICES.items() if drives.ready(s)],
         "server_cloud": server.label if cloud.is_on("server") else "",
         "moving": cloud.progress(store),
+        "limit_gb": float(cloud.limit_text(store) or 0) or None,
+        "note": cloud.own_note(store),
     }
 
 
@@ -306,17 +308,24 @@ async def my_storage(user=Depends(auth.current_user)):
 
 
 class MyChoices(BaseModel):
-    on: bool
+    on: bool | None = None
+    limit_gb: float | None = None  # 0: no limit of their own (their account's space is the limit)
 
 
 @router.put("/me/storage")
 async def change_my_storage(body: MyChoices, user=Depends(auth.current_user)):
     store = f"user:{user['id']}"
-    if body.on and not cloud.config(store).complete:
-        raise HTTPException(400, "Connect Google Drive, Dropbox or OneDrive first.")
-    cloud.set_on(store, body.on)
-    log.info("%s keeps new videos and photos %s", user["display_name"],
-             f"in their {cloud.PROVIDERS.get(cloud.config(store).provider, 'storage')}" if body.on else "on the server")
+    if body.limit_gb is not None:
+        if body.limit_gb < 0 or body.limit_gb > 100000:
+            raise HTTPException(400, "Type the limit in GB, for example 5, or 0 for no limit.")
+        cloud.set_limit(store, body.limit_gb)
+        log.info("%s's own storage limit: %s", user["display_name"], f"{body.limit_gb:g} GB" if body.limit_gb else "none")
+    if body.on is not None:
+        if body.on and not cloud.config(store).complete:
+            raise HTTPException(400, "Connect Google Drive, Dropbox or OneDrive first.")
+        cloud.set_on(store, body.on)
+        log.info("%s keeps new videos and photos %s", user["display_name"],
+                 f"in their {cloud.PROVIDERS.get(cloud.config(store).provider, 'storage')}" if body.on else "on the server")
     return await run_in_threadpool(_mine, user, False)
 
 

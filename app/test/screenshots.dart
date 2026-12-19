@@ -340,10 +340,15 @@ http.Client _fakeServer() {
       } else {
         _myStorage.addAll({
           'connected': true, 'provider': sent['provider'], 'name': 'Dropbox', 'account': 'alex@example.com', 'on': true,
-          'files': 3, 'bytes': 52428800, 'usage': {'used': 1288490189, 'total': 2147483648},
+          'files': 3, 'bytes': 52428800, 'usage': {'used': 1288490189, 'total': 2147483648}, 'limit_gb': null, 'note': '',
         });
       }
       body = {'url': 'https://www.dropbox.com/oauth2/authorize?client_id=dbx-key&state=abc'};
+    } else if (request.method == 'PUT' && path == '/api/me/storage') {
+      final sent = Map<String, dynamic>.from(jsonDecode(request.body) as Map);
+      if (sent.containsKey('limit_gb')) _myStorage['limit_gb'] = (sent['limit_gb'] as num) == 0 ? null : sent['limit_gb'];
+      if (sent.containsKey('on')) _myStorage['on'] = sent['on'];
+      body = _myStorage;
     } else if (path == '/api/me/storage') {
       body = _myStorage;
     } else if (request.method == 'PUT' && path == '/api/storage') {
@@ -892,6 +897,13 @@ void main() {
     await _settle(tester);
     expect(find.byKey(const ValueKey('my-storage-name')), findsOneWidget);
     expect(find.text('Your videos and photos there: 50 MB  ·  3 files'), findsOneWidget);
+    expect(find.text('Limit: none'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('my-storage-limit')));
+    await _settle(tester);
+    await tester.enterText(find.byType(TextField).last, '5');
+    await tester.tap(find.text('Save'));
+    await _settle(tester);
+    expect(find.text('Limit: 5 GB'), findsOneWidget, reason: 'a limit of their own');
     await _shoot(tester, '14e_my_storage_connected');
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(native, null);
     await _finish(tester, member);

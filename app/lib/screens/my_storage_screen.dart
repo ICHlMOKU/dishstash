@@ -111,6 +111,27 @@ class _MyStorageScreenState extends State<MyStorageScreen> {
     await _call(() => AppScope.read(context).api.post('/api/me/storage/move', {'to': to}));
   }
 
+  /// A limit of their own for their own storage: Google Drive's free space is shared with Gmail and Photos.
+  Future<void> _setLimit() async {
+    final current = (_state?['limit_gb'] as num?)?.toDouble();
+    final typed = await askText(
+      context,
+      title: 'Your limit',
+      action: 'Save',
+      initial: current == null ? '' : _plain(current),
+      hint: 'GB, for example 5. Type 0 for no limit',
+      keyboard: const TextInputType.numberWithOptions(decimal: true),
+    );
+    if (typed == null || !mounted) return;
+    final text = typed.trim().replaceAll(',', '.');
+    final gb = text.isEmpty ? 0.0 : double.tryParse(text);
+    if (gb == null || gb < 0) {
+      showMessage(context, 'Type the limit in GB, for example 5, or 0 for no limit.');
+      return;
+    }
+    await _call(() => AppScope.read(context).api.put('/api/me/storage', {'limit_gb': gb}));
+  }
+
   Future<void> _disconnect() async {
     final name = (_state?['name'] ?? 'it').toString();
     final sure = await confirm(
@@ -131,6 +152,8 @@ class _MyStorageScreenState extends State<MyStorageScreen> {
     final moving = state['moving'] is Map ? Map<String, dynamic>.from(state['moving'] as Map) : const <String, dynamic>{};
     final working = moving['state'] == 'working';
     final files = (state['files'] as num?)?.toInt() ?? 0;
+    final limit = (state['limit_gb'] as num?)?.toDouble();
+    final note = (state['note'] ?? '').toString();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -191,6 +214,21 @@ class _MyStorageScreenState extends State<MyStorageScreen> {
           title: Text('Keep my new videos and photos in ${state['name']}'),
           subtitle: const Text('They are saved on the server first, then moved up in the background.'),
         ),
+        ListTile(
+          key: const ValueKey('my-storage-limit'),
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.speed_outlined),
+          title: Text(limit == null ? 'Limit: none' : 'Limit: ${_plain(limit)} GB'),
+          subtitle: Text(limit == null
+              ? 'Only your account\'s own space. Set one to keep room for the rest of your account.'
+              : 'Nothing goes up past this; new videos and photos then stay on the server.'),
+          trailing: const Icon(Icons.edit_outlined),
+          onTap: _busy ? null : _setLimit,
+        ),
+        if (note.isNotEmpty) ...[
+          Text(note, key: const ValueKey('my-storage-note'), style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.error)),
+          const SizedBox(height: 8),
+        ],
         const SizedBox(height: 8),
         if (working)
           Text('Moving files: ${moving['done']} of ${moving['total']}…', style: theme.textTheme.bodyMedium)
@@ -303,3 +341,6 @@ class _MyStorageScreenState extends State<MyStorageScreen> {
     );
   }
 }
+
+/// 5.0 → "5", 2.5 → "2.5".
+String _plain(double value) => value == value.roundToDouble() ? value.round().toString() : value.toString();

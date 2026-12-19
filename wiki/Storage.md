@@ -75,4 +75,8 @@ Dishstash keeps only a lasting sign-in for each account (never your password), o
 - When the next file wouldn't fit, it stays on the server instead, and the warning says the cloud is full.
 - Free space with **Remove video** on recipes you don't need the video for, raise the limit, or bring files back.
 
-The storage service keeps working past its free amount and charges the card on the account. Backblaze can also stop at a spending cap you set (Caps & Alerts), and Cloudflare can email you when spending passes an amount (budget alerts). A person's own Google Drive, Dropbox or OneDrive has no limit in Dishstash: their account's own space is the limit, and My storage shows how much of it is used.
+The storage service keeps working past its free amount and charges the card on the account. Backblaze can also stop at a spending cap you set (Caps & Alerts), and Cloudflare can email you when spending passes an amount (budget alerts). Google Drive's free 15 GB is shared with Gmail and Google Photos, so set the limit below what the account has free.
+
+### A limit for your own storage
+
+Anyone can set a limit for their own Google Drive, Dropbox or OneDrive: Settings → **My storage** → **Limit**. Type the most, in GB, Dishstash may put there (type `0` for no limit). With no limit, the account's own space is the limit. Past it, new videos and photos of your recipes stay on the server, and My storage says the limit is reached.

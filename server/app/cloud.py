@@ -174,6 +174,17 @@ def set_on(store: str, on: bool) -> None:
     _put(store, "on", "true" if on else "false")
 
 
+def limit_text(store: str) -> str:
+    """A person's own limit as they typed it, in GB ("" for none)."""
+    return _get(store, "limit_gb")
+
+
+def set_limit(store: str, gb: float) -> None:
+    """A person's own limit for their own storage, in GB (0: none)."""
+    _put(store, "limit_gb", f"{gb:g}" if gb > 0 else "")
+    _put(store, "full", "false")
+
+
 def keep_token(store: str, old: str, new: str) -> None:
     """A service gave a new refresh token for the account: keep it (unless the account was changed meanwhile)."""
     if _get(store, "token") == old:
@@ -193,11 +204,37 @@ def store_for(owner_id: int | None) -> str | None:
 
 
 def limit_bytes() -> int:
+    """The most Dishstash puts in the server's cloud storage (the admin's limit)."""
     try:
         gb = float(settings.get("cloud_limit_gb") or DEFAULT_LIMIT_GB)
     except ValueError:
         gb = DEFAULT_LIMIT_GB
     return int(gb * 1024 ** 3)
+
+
+def limit_of(store: str) -> int | None:
+    """The most Dishstash puts in this storage: the admin's limit for the server's, the person's own for theirs
+    (None: they set none, and their account's own space is the limit)."""
+    if store == "server":
+        return limit_bytes()
+    try:
+        gb = float(_get(store, "limit_gb") or 0)
+    except ValueError:
+        gb = 0
+    return int(gb * 1024 ** 3) if gb > 0 else None
+
+
+def own_note(store: str) -> str:
+    """A warning for a person about their own storage's limit, or nothing."""
+    limit = limit_of(store)
+    if limit is None:
+        return ""
+    used = used_bytes(store)
+    if _get(store, "full") == "true" or used >= limit:
+        return f"Your limit is reached ({_gb(used)} of {_gb(limit)}). New videos and photos stay on the server."
+    if used >= limit * WARN_AT:
+        return f"{round(used / limit * 100)}% of your limit is used ({_gb(used)} of {_gb(limit)})."
+    return ""
 
 
 def used_bytes(store: str = "server") -> int:
@@ -569,13 +606,15 @@ def offload(kind: str, name: str, store: str = "server") -> bool:
     if not cfg.complete:
         return False
     size = path.stat().st_size
-    if store == "server":
+    limit = limit_of(store)
+    if limit is not None:
         with _lock:
-            used, limit = used_bytes(), limit_bytes()
+            used = used_bytes(store)
             if used + size > limit:
-                if settings.get("cloud_full") != "true":
-                    settings.put("cloud_full", "true")
-                    log.warning("Cloud storage is full (%s of %s): new videos and photos stay on the server", _gb(used), _gb(limit))
+                if _get(store, "full") != "true":
+                    _put(store, "full", "true")
+                    log.warning("%s is full (%s of %s): new videos and photos stay on the server",
+                                "Cloud storage" if store == "server" else _where(store), _gb(used), _gb(limit))
                 return False
     ref = upload(cfg, f"{kind}/{name}", path)
     db.execute("INSERT OR REPLACE INTO cloud_files (kind, name, size, uploaded_at, store, ref) VALUES (?, ?, ?, ?, ?, ?)",
@@ -606,8 +645,9 @@ def remove(kind: str, name: str | None) -> None:
         return
     db.execute("DELETE FROM cloud_files WHERE kind = ? AND name = ?", (kind, name))
     log.info("Deleted %s from %s", name, _where(row["store"]))
-    if row["store"] == "server" and used_bytes() < limit_bytes():
-        settings.put("cloud_full", "false")
+    limit = limit_of(row["store"])
+    if limit is None or used_bytes(row["store"]) < limit:
+        _put(row["store"], "full", "false")
 
 
 def bring_back(kind: str, name: str) -> None:

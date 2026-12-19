@@ -1680,6 +1680,17 @@ def test_google_drive_dropbox_and_onedrive_for_the_server_and_for_each_person(cl
         assert quota.storage_used(alex) == 0
         assert guest.get("/api/me/storage").json()["files"] == 1
 
+        # a limit of their own: past it, new photos stay on the server, and they're told
+        assert guest.put("/api/me/storage", json={"limit_gb": 0.0000001}).json()["limit_gb"] == pytest.approx(0.0000001)
+        tart = guest.post("/api/recipes", json={"title": "Server tart", "ingredients": ["1 pear"]}).json()
+        second = guest.post(f"/api/recipes/{tart['id']}/image", files={"file": ("c2.jpg", small_jpeg((200, 1, 1)), "image/jpeg")}).json()["image"]
+        second_name = second.rsplit("/", 1)[1].split("?")[0]
+        assert _wait(lambda: cloud._get(f"user:{alex}", "full") == "true")
+        assert cloud.store_of("images", second_name) is None and (db.IMAGE_DIR / second_name).exists()
+        assert "limit is reached" in guest.get("/api/me/storage").json()["note"]
+        assert guest.put("/api/me/storage", json={"limit_gb": 0}).json()["limit_gb"] is None
+        assert guest.get("/api/me/storage").json()["note"] == ""
+
         # Google Drive as the server's storage (admin only); then everyone else's new photos go there
         owner.put("/api/storage/apps/gdrive", json={"client_id": "g-id", "client_secret": "g-secret-5678", "address": address})
         assert guest.post("/api/storage/connect", json={"provider": "gdrive", "to": "server"}).status_code == 403

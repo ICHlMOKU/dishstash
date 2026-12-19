@@ -3,6 +3,13 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.13.2] - 2026-12-20
+
+### Added
+- **A limit for your own storage** (Settings → My storage → Limit): the most Dishstash may put in your own Google
+  Drive, Dropbox or OneDrive, so it leaves room for the rest of your account. Past it, new videos and photos stay on
+  the server, and My storage says so. Type 0 for no limit.
+
 ## [1.13.1] - 2026-12-20
 
 ### Added
