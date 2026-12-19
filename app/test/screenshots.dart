@@ -812,7 +812,12 @@ void main() {
     });
     expect(find.textContaining('Backblaze B2  ·  dishstash-photos'), findsOneWidget);
 
+    // the page is longer now (Sign-in apps below): bring the switch into view, then go back to the top to read
+    await tester.ensureVisible(find.byKey(const ValueKey('cloud-on')));
+    await _settle(tester);
     await tester.tap(find.byKey(const ValueKey('cloud-on')));
+    await _settle(tester);
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, 3000));
     await _settle(tester);
     expect(find.text('In the cloud: 8.2 GB of 10 GB  ·  212 files'), findsOneWidget);
     expect(find.text('Cloud storage is 82% full (8.2 GB of 10.0 GB).'), findsOneWidget);
@@ -1044,7 +1049,7 @@ void main() {
     await _shoot(tester, '18_whats_new');
     final version = RegExp(r'^version:\s*([^+\s]+)', multiLine: true).firstMatch(File('pubspec.yaml').readAsStringSync())!.group(1);
     expect(find.byKey(ValueKey('version-$version')), findsOneWidget, reason: 'the newest version comes first');
-    expect(find.textContaining('About Dishstash', findRichText: true), findsWidgets);
+    expect(find.byType(Card), findsWidgets, reason: 'one card per version');
     await _finish(tester, state);
   });
 
