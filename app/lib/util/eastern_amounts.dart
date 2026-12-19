@@ -40,6 +40,15 @@ const _num = r'[0-9۰-۹٠-٩]+(?:[.,٫/][0-9۰-۹٠-٩]+)?';
 const _rangeSep = r'\s*(?:-|–|تا|الی|إلى)\s*';
 final _unitPattern = (_units.keys.toList()..sort((a, b) => b.length.compareTo(a.length))).map(RegExp.escape).join('|');
 
+/// The Persian and Arabic words for weights and volumes (not cloves or pieces), longest first, as a pattern.
+final String easternMeasurePattern = (_units.entries
+        .where((e) => const {'tbsp', 'tsp', 'cup', 'kg', 'g', 'ml', 'l'}.contains(e.value))
+        .map((e) => e.key)
+        .toList()
+      ..sort((a, b) => b.length.compareTo(a.length)))
+    .map(RegExp.escape)
+    .join('|');
+
 // "۸۰۰ گرم گوشت گوساله", "۲۰ تا ۳۰ گرم شکر", "۳۵۰گرم چرخ کرده", "۲ تکه سینه مرغ"
 final _amountFirst = RegExp(
   '^(\\s*)($_num)(?:($_rangeSep)($_num))?(\\s*)($_unitPattern)?((?=[\\s،,.:;)+]|\$).*)\$',

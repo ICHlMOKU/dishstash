@@ -63,6 +63,8 @@ const _unitWords = <String, String>{
   'cm': 'cm',
 };
 
+/// Unit words written out in full, singular and plural, so a scaled amount reads right: "1 pound" × 2 is
+/// "2 pounds", "2 cups" × ½ is "1 cup". Short forms ("lb", "tbsp", "g") stay as they are.
 const _plural = {
   'cup': 'cups',
   'clove': 'cloves',
@@ -80,7 +82,27 @@ const _plural = {
   'pint': 'pints',
   'quart': 'quarts',
   'gallon': 'gallons',
+  'pound': 'pounds',
+  'ounce': 'ounces',
+  'tablespoon': 'tablespoons',
+  'teaspoon': 'teaspoons',
+  'gram': 'grams',
+  'kilogram': 'kilograms',
+  'kilo': 'kilos',
+  'litre': 'litres',
+  'liter': 'liters',
+  'millilitre': 'millilitres',
+  'milliliter': 'milliliters',
 };
+final _singular = {for (final entry in _plural.entries) entry.value: entry.key};
+
+/// Weights and volumes, the units an amount inside a step can have: not pieces, cloves or cans, whose numbers
+/// in a sentence ("cut into 4 pieces") aren't amounts to change.
+const _measures = {'tsp', 'tbsp', 'cup', 'g', 'kg', 'mg', 'ml', 'l', 'oz', 'lb', 'pint', 'quart', 'gallon', 'stick'};
+
+/// Every word for a weight or volume ("pounds", "tbsp", "grams", "tazas"), longest first.
+final List<String> measureWords = _unitWords.entries.where((e) => _measures.contains(e.value)).map((e) => e.key).toList()
+  ..sort((a, b) => b.length.compareTo(a.length));
 
 const _number = r'(?:\d+\s+\d+/\d+|\d+/\d+|\d+(?:[.,]\d+)?\s*[½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞]|\d+(?:[.,]\d+)?|[½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞])';
 final _qty = RegExp('^\\s*($_number)(?:\\s*(?:-|–|—|to|or)\\s*($_number))?', caseSensitive: false);
@@ -220,18 +242,19 @@ String scaleIngredient(String text, double factor) {
   final unitText = found?.$2 ?? '';
   var amount = formatAmount(low * factor, unit);
   if (high != null) amount = '$amount–${formatAmount(high * factor, unit)}';
-  if (unit != null && _plural.containsKey(unit) && unitText.isNotEmpty) {
+  if (unit != null && unitText.isNotEmpty) {
     final newQty = (high ?? low) * factor;
     final lower = unitText.toLowerCase();
-    if (newQty > 1 && lower == unit) {
-      rest = rest.replaceFirst(unitText, _plural[unit]!);
-    } else if (newQty <= 1 && lower == _plural[unit]) {
-      rest = rest.replaceFirst(unitText, unit);
-    }
+    final word = newQty > 1 ? _plural[lower] : _singular[lower];
+    if (word != null) rest = rest.replaceFirst(unitText, _sameCase(word, unitText));
   }
   final leading = text.substring(0, text.length - text.trimLeft().length);
   return '$leading$amount$rest';
 }
+
+/// [word] with a capital first letter when [like] has one: "Cups" stays "Cup", not "cup".
+String _sameCase(String word, String like) =>
+    like[0] != like[0].toLowerCase() ? word[0].toUpperCase() + word.substring(1) : word;
 
 /// Splits an ingredient line into its amount and what it is, for the amount column:
 /// "800g chicken breast, cubed" → ("800g", "chicken breast, cubed"), "2 cups of flour" → ("2 cups", "flour").

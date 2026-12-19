@@ -6,6 +6,7 @@ import '../api/api.dart';
 import '../api/models.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
+import '../util/units.dart';
 import 'common.dart';
 
 const _carbsColor = Color(0xFFE39B12);
@@ -51,7 +52,10 @@ class NutritionCard extends StatelessWidget {
                     const SizedBox(height: 2),
                     Text('${estimate.kcal.round()} kcal', style: theme.textTheme.headlineMedium),
                     Text(
-                      estimate.servings > 1 ? 'Per serving · serves ${estimate.servings}' : 'For the whole recipe',
+                      estimate.servings > 1
+                          ? 'Per serving · serves ${estimate.servings}\n${_thousands(estimate.wholeKcal)} kcal for all ${estimate.servings}'
+                          : 'For the whole recipe',
+                      key: const ValueKey('nutrition-servings'),
                       style: theme.textTheme.bodySmall,
                     ),
                     const SizedBox(height: 12),
@@ -99,6 +103,9 @@ class NutritionCard extends StatelessWidget {
 }
 
 String _grams(double value) => value >= 10 ? '${value.round()} g' : '${value.toStringAsFixed(1)} g';
+
+/// 3296.4 → "3,296".
+String _thousands(double value) => value.round().toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+$)'), (_) => ',');
 
 class _Ring extends StatelessWidget {
   const _Ring({required this.percent, required this.color, required this.size, required this.label});
@@ -159,26 +166,50 @@ class _Macro extends StatelessWidget {
 /// Shows a recipe's nutrition in a sheet. When there is none yet it is worked out first: the AI names and weighs
 /// each ingredient (a few seconds on a cloud AI, a minute or two on a small Ollama), and the numbers come from
 /// the USDA table. [onMade] runs when new numbers are saved, so the recipe page can show them too.
+/// [factor] and [servings] are what the recipe page is cooking (2 servings of a recipe for 4 is 0.5 and 2), so
+/// the numbers and each ingredient follow them; [units] shows the ingredients the way the page does.
 Future<void> showNutrition(
   BuildContext context, {
   required int recipeId,
   NutritionEstimate? existing,
   required bool canWorkOut,
   required VoidCallback onMade,
+  double factor = 1,
+  int? servings,
+  Units units = Units.asWritten,
 }) {
   return openSheet<void>(
     context,
-    (sheet) => _NutritionSheet(recipeId: recipeId, existing: existing, canWorkOut: canWorkOut, onMade: onMade),
+    (sheet) => _NutritionSheet(
+      recipeId: recipeId,
+      existing: existing,
+      canWorkOut: canWorkOut,
+      onMade: onMade,
+      factor: factor,
+      servings: servings,
+      units: units,
+    ),
   );
 }
 
 class _NutritionSheet extends StatefulWidget {
-  const _NutritionSheet({required this.recipeId, required this.existing, required this.canWorkOut, required this.onMade});
+  const _NutritionSheet({
+    required this.recipeId,
+    required this.existing,
+    required this.canWorkOut,
+    required this.onMade,
+    required this.factor,
+    required this.servings,
+    required this.units,
+  });
 
   final int recipeId;
   final NutritionEstimate? existing;
   final bool canWorkOut;
   final VoidCallback onMade;
+  final double factor;
+  final int? servings;
+  final Units units;
 
   @override
   State<_NutritionSheet> createState() => _NutritionSheetState();
@@ -287,7 +318,7 @@ class _NutritionSheetState extends State<_NutritionSheet> {
                 ),
               )
             else if (estimate != null) ...[
-              NutritionCard(estimate: estimate),
+              NutritionCard(estimate: estimate.forCooking(factor: widget.factor, servings: widget.servings)),
               const SizedBox(height: 8),
               Theme(
                 data: theme.copyWith(dividerColor: Colors.transparent),
@@ -305,16 +336,22 @@ class _NutritionSheetState extends State<_NutritionSheet> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(item.text, style: theme.textTheme.bodyMedium),
                                   Text(
-                                    item.food.isEmpty ? 'Not matched' : '${item.food} · ${item.grams.round()} g',
+                                    showIngredient(item.text, factor: widget.factor, units: widget.units, grams: item.grams),
+                                    style: theme.textTheme.bodyMedium,
+                                  ),
+                                  Text(
+                                    item.food.isEmpty ? 'Not matched' : '${item.food} · ${(item.grams * widget.factor).round()} g',
                                     style: theme.textTheme.bodySmall,
                                   ),
                                 ],
                               ),
                             ),
                             const SizedBox(width: 12),
-                            Text(item.food.isEmpty ? '–' : '${item.kcal.round()} kcal', style: theme.textTheme.titleSmall),
+                            Text(
+                              item.food.isEmpty ? '–' : '${(item.kcal * widget.factor).round()} kcal',
+                              style: theme.textTheme.titleSmall,
+                            ),
                           ],
                         ),
                       ),

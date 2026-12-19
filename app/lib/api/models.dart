@@ -581,6 +581,34 @@ class NutritionEstimate {
   final List<NutritionItem> items;
   final String source;
 
+  /// The numbers for what is being cooked: [factor] times the recipe, shared between [servings], or the whole
+  /// recipe when [servings] is null. Per serving stays the same when servings and ingredients grow together; the
+  /// whole recipe ([wholeKcal]) grows with them.
+  NutritionEstimate forCooking({required double factor, int? servings}) {
+    final share = servings == null || servings < 1 ? 1 : servings;
+    final by = factor * (this.servings < 1 ? 1 : this.servings) / share;
+    if ((by - 1).abs() < 0.0001 && share == this.servings) return this;
+    final kcalNow = kcal * by;
+    return NutritionEstimate(
+      kcal: kcalNow,
+      protein: protein * by,
+      fat: fat * by,
+      carbs: carbs * by,
+      fiber: fiber * by,
+      sugar: sugar * by,
+      sodium: sodium * by,
+      servings: share,
+      dailyPercent: (kcalNow * 100 / 2000).round(),
+      matched: matched,
+      total: total,
+      items: items,
+      source: source,
+    );
+  }
+
+  /// Calories in the whole recipe: every serving together.
+  double get wholeKcal => kcal * (servings < 1 ? 1 : servings);
+
   /// Share of the calories from carbs, protein and fat (4, 4 and 9 kcal per gram), as whole percents.
   (int, int, int) get calorieShares {
     final carbKcal = carbs * 4;

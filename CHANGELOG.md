@@ -3,6 +3,20 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.12.0] - 2026-12-20
+
+### Fixed
+- **Amounts in the steps follow your units and servings.** "Brown 5 pounds of ground beef" reads "2.25 kg" in
+  Metric, and doubling the servings doubles it in the steps too, on the recipe page and in cooking mode. Persian
+  and Arabic steps too, in their own digits and words. Only weights and volumes change: "cut into 4 pieces" and
+  "cook for 10 minutes" stay as written.
+- **Nutrition follows the servings you picked.** The card says how many servings you're cooking and the calories
+  for all of them; per serving stays the same, because the ingredients grow with the servings. A recipe without
+  servings shows the whole recipe times the amount you picked, and "Ingredient by ingredient" shows the scaled
+  amounts in your units.
+- A scaled amount reads right in the singular and plural: "1 pound" doubled is "2 pounds", half of "2 cups" is
+  "1 cup".
+
 ## [1.11.1] - 2026-12-19
 
 ### Changed

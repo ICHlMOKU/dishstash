@@ -9,6 +9,7 @@ import '../theme.dart';
 import '../util/format.dart';
 import '../util/ingredient_icons.dart';
 import '../util/ingredients.dart';
+import '../util/step_amounts.dart';
 import '../util/units.dart';
 import '../widgets/common.dart';
 import '../widgets/nutrition_card.dart';
@@ -158,6 +159,8 @@ class _RecipeScreenState extends State<RecipeScreen> {
     final state = AppScope.of(context);
     final actions = RecipeActions(context: context, recipe: recipe, onChanged: _replace, onReload: _load);
     final estimate = recipe.nutritionEstimate;
+    // the nutrition for what is being cooked: the servings picked, or the whole recipe times the multiplier
+    final cooking = estimate?.forCooking(factor: _factor, servings: recipe.servings != null ? _servings : null);
     final hasNotes = recipe.notes.isNotEmpty || recipe.nutrition.isNotEmpty || estimate != null || recipe.folders.isNotEmpty || !recipe.canEdit;
     final sections = ['Ingredients', 'Steps', if (hasNotes) 'Notes'];
     final section = _section < sections.length ? _section : 0;
@@ -227,13 +230,16 @@ class _RecipeScreenState extends State<RecipeScreen> {
                       if (estimate != null || state.aiEnabled)
                         _ActionPill(
                           icon: Icons.pie_chart_outline_rounded,
-                          label: estimate == null ? 'Nutrition' : '${estimate.kcal.round()} kcal',
+                          label: cooking == null ? 'Nutrition' : '${cooking.kcal.round()} kcal',
                           onTap: () => showNutrition(
                             context,
                             recipeId: recipe.id,
                             existing: estimate,
                             canWorkOut: state.aiEnabled,
                             onMade: _load,
+                            factor: _factor,
+                            servings: recipe.servings != null ? _servings : null,
+                            units: state.units,
                           ),
                         ),
                     ],
@@ -405,7 +411,11 @@ class _RecipeScreenState extends State<RecipeScreen> {
               Expanded(
                 child: Padding(
                   padding: const EdgeInsets.only(top: 4),
-                  child: Text(showTemperatures(step.text, units), textDirection: directionOf(step.text), style: theme.textTheme.bodyLarge),
+                  child: Text(
+                    showStep(step.text, factor: _factor, units: units),
+                    textDirection: directionOf(step.text),
+                    style: theme.textTheme.bodyLarge,
+                  ),
                 ),
               ),
             ],
@@ -421,7 +431,7 @@ class _RecipeScreenState extends State<RecipeScreen> {
     final estimate = recipe.nutritionEstimate;
     return [
       if (estimate != null) ...[
-        NutritionCard(estimate: estimate),
+        NutritionCard(estimate: estimate.forCooking(factor: _factor, servings: recipe.servings != null ? _servings : null)),
         const SizedBox(height: 22),
       ],
       if (recipe.notes.isNotEmpty)

@@ -75,7 +75,7 @@ final _detail = {
     {'text': 'Mix the onion, yoghurt, saffron water and lemon juice in a large bowl.', 'group': null},
     {'text': 'Add the chicken, cover and marinate in the fridge overnight.', 'group': null},
     {'text': 'Thread onto skewers and grill for 10 to 12 minutes, turning often, until charred at the edges.', 'group': null},
-    {'text': 'Brush with melted butter, sprinkle with sumac and serve with rice and grilled tomatoes.', 'group': null},
+    {'text': 'Brush with 2 tbsp melted butter, sprinkle with sumac and serve with rice and grilled tomatoes.', 'group': null},
   ],
   'nutrition': <String, String>{},
   'nutrition_estimate': {
@@ -598,6 +598,38 @@ void main() {
     await _settle(tester);
     expect(find.text('800g'), findsOneWidget);
     await _finish(tester, usState);
+  });
+
+  testWidgets('the steps and the nutrition follow the servings and the units', (tester) async {
+    await _prepare(tester);
+    final state = _state();
+    await tester.pumpWidget(_app(state, const RecipeScreen(recipeId: 1)));
+    await _settle(tester);
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -440));
+    await _settle(tester);
+    for (var i = 0; i < 4; i++) {
+      await tester.tap(find.byTooltip('More'));
+      await tester.pump();
+    }
+    expect(find.text('8 servings'), findsOneWidget);
+    await tester.tap(find.text('Steps'));
+    await _settle(tester);
+    expect(find.textContaining('Brush with 4 tbsp melted butter'), findsOneWidget, reason: 'twice the servings, twice the butter');
+
+    await tester.tap(find.text('Ingredients'));
+    await _settle(tester);
+    await tester.tap(find.descendant(of: find.byKey(const ValueKey('units-switch')), matching: find.text('Metric')));
+    await _settle(tester);
+    await tester.tap(find.text('Steps'));
+    await _shoot(tester, '04g_recipe_steps_metric');
+    expect(find.textContaining('Brush with 57 g melted butter'), findsOneWidget, reason: '4 tbsp of butter in grams');
+
+    await tester.tap(find.text('Notes'));
+    await _settle(tester);
+    expect(find.text('412 kcal'), findsWidgets, reason: 'per serving stays the same: the ingredients doubled too');
+    expect(find.textContaining('serves 8'), findsOneWidget);
+    expect(find.textContaining('3,296 kcal for all 8'), findsOneWidget);
+    await _finish(tester, state);
   });
 
   testWidgets('recipe page and cooking mode', (tester) async {

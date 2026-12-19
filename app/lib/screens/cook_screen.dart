@@ -4,6 +4,7 @@ import '../api/models.dart';
 import '../native.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
+import '../util/step_amounts.dart';
 import '../util/units.dart';
 import '../widgets/common.dart';
 
@@ -171,7 +172,7 @@ class _CookScreenState extends State<CookScreen> {
                       children: [
                         Text('$index', style: const TextStyle(fontFamily: titleFont, fontWeight: FontWeight.w800, fontSize: 64, height: 1, color: Palette.saffron)),
                         const SizedBox(height: 20),
-                        Text(showTemperatures(steps[index - 1].text, units), style: theme.textTheme.bodyLarge?.copyWith(fontSize: 26, height: 1.45)),
+                        Text(showStep(steps[index - 1].text, factor: widget.factor, units: units), style: theme.textTheme.bodyLarge?.copyWith(fontSize: 26, height: 1.45)),
                       ],
                     ),
                   );
