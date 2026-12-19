@@ -180,7 +180,7 @@ flowchart LR
 
 The phone only talks to your server. The server fetches the post, its photo and video (with yt-dlp for social sites), asks your AIs to read it, weighs the ingredients against the built-in nutrition table, and keeps everything in SQLite and on your disk or in your cloud bucket. AI keys and sign-ins stay on the server; the app shows only the last four characters of a key.
 
-**In this repository:** `server/` is the server (Python, FastAPI, SQLite) with its tests in `server/tests`; `app/` is the Flutter app for Android; `Dockerfile` and `docker/` build the server's container; `docker-compose.yml` and `unraid/dishstash.xml` run it; `CHANGELOG.md` says what changed in each version, and the app shows it under About → What's new; `.github/workflows/` builds the server image and the Android app on every change.
+**In this repository:** `server/` is the server (Python, FastAPI, SQLite) with its tests in `server/tests`; `app/` is the Flutter app for Android; `Dockerfile` and `docker/` build the server's container; `docker-compose.yml` and `unraid/dishstash.xml` run it; `CHANGELOG.md` says what changed in each version, and the app shows it under About → What's new; `wiki/` is the guide, published to the [wiki](https://github.com/ICHlMOKU/dishstash/wiki) on every change; `.github/workflows/` builds the server image and the Android app on every change.
 
 ## 🧑‍🍳 Made by
 
