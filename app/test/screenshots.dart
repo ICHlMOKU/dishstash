@@ -627,13 +627,18 @@ void main() {
     expect(_asked.where((r) => r.startsWith('GET /api/lists/')), isNotEmpty, reason: 'the list refreshes while shown');
 
     _asked.clear();
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    // the steps Android goes through when another app comes in front
+    for (final step in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]) {
+      tester.binding.handleAppLifecycleStateChanged(step);
+    }
     await tester.pump(const Duration(seconds: 30));
     expect(_asked.where((r) => r.startsWith('GET /api/lists/')), isEmpty,
         reason: "the phone cuts a background app's internet: nothing is asked then");
     expect(AppLog.lines.any((l) => l.message == 'Dishstash went to the background'), isTrue);
 
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    for (final step in [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+      tester.binding.handleAppLifecycleStateChanged(step);
+    }
     await tester.pump(const Duration(seconds: 1));
     await _settle(tester);
     expect(_asked.where((r) => r.startsWith('GET /api/lists/')), isNotEmpty, reason: 'back in the app: looked at once');
