@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../api/api.dart';
 import '../api/models.dart';
 import '../util/app_log.dart';
+import '../util/foreground.dart';
 import '../util/secure_store.dart';
 import '../util/units.dart';
 
@@ -363,7 +364,9 @@ class AppState extends ChangeNotifier {
   void _pollIfBusy() {
     if (_poller != null && _poller!.isActive) return;
     if (!jobs.any((j) => j.busy)) return;
-    _poller = Timer.periodic(const Duration(seconds: 2), (_) => _poll());
+    _poller = Timer.periodic(const Duration(seconds: 2), (_) {
+      if (appInForeground) _poll();
+    });
   }
 
   Future<void> _poll() async {

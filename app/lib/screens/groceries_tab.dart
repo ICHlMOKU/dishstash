@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../api/models.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
+import '../util/foreground.dart';
 import '../widgets/common.dart';
 import '../widgets/people_sheet.dart';
 import 'grocery_item_editor.dart';
@@ -37,7 +38,9 @@ class _GroceriesTabState extends State<GroceriesTab> with WidgetsBindingObserver
     WidgetsBinding.instance.addObserver(this);
     widget.requestedList.addListener(_onRequested);
     WidgetsBinding.instance.addPostFrameCallback((_) => _start());
-    _sync = Timer.periodic(const Duration(seconds: 8), (_) => _refresh(quiet: true));
+    _sync = Timer.periodic(const Duration(seconds: 8), (_) {
+      if (appInForeground) _refresh(quiet: true);
+    });
   }
 
   @override

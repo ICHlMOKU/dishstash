@@ -21,6 +21,7 @@ import 'package:dishstash/screens/smart_import_screen.dart';
 import 'package:dishstash/screens/storage_screen.dart';
 import 'package:dishstash/state/app_state.dart';
 import 'package:dishstash/theme.dart';
+import 'package:dishstash/util/app_log.dart';
 import 'package:dishstash/util/format.dart';
 import 'package:dishstash/util/network_check.dart';
 import 'package:dishstash/util/units.dart';
@@ -293,9 +294,13 @@ Map<String, dynamic> _memberView() => {
       ],
     };
 
+/// Every request the fake server answered, as 'GET /api/lists/1'.
+final _asked = <String>[];
+
 http.Client _fakeServer() {
   return MockClient((request) async {
     final path = request.url.path;
+    _asked.add('${request.method} $path');
     if (request.url.host == 'nothing.example.com') {
       // what the phone says when a name can't be found
       throw http.ClientException("Failed host lookup: 'nothing.example.com'", request.url);
@@ -607,6 +612,32 @@ void main() {
     await _shoot(tester, '07_meal_plan');
     await tester.tap(_tab('Groceries'));
     await _shoot(tester, '08_groceries');
+    await _finish(tester, state);
+  });
+
+  testWidgets('behind another app: the grocery list stops asking the server, and looks again on coming back',
+      (tester) async {
+    await _prepare(tester);
+    final state = _state();
+    await tester.pumpWidget(_app(state, const HomeShell()));
+    await _settle(tester);
+    await tester.tap(_tab('Groceries'));
+    await _settle(tester);
+    await tester.pump(const Duration(seconds: 9));
+    expect(_asked.where((r) => r.startsWith('GET /api/lists/')), isNotEmpty, reason: 'the list refreshes while shown');
+
+    _asked.clear();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump(const Duration(seconds: 30));
+    expect(_asked.where((r) => r.startsWith('GET /api/lists/')), isEmpty,
+        reason: "the phone cuts a background app's internet: nothing is asked then");
+    expect(AppLog.lines.any((l) => l.message == 'Dishstash went to the background'), isTrue);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump(const Duration(seconds: 1));
+    await _settle(tester);
+    expect(_asked.where((r) => r.startsWith('GET /api/lists/')), isNotEmpty, reason: 'back in the app: looked at once');
+    expect(AppLog.lines.any((l) => l.message == 'Back in Dishstash'), isTrue);
     await _finish(tester, state);
   });
 

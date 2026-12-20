@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../native.dart';
 import '../state/app_state.dart';
 import '../util/app_log.dart';
+import '../util/foreground.dart';
 import '../widgets/common.dart';
 
 /// Settings → Logs: what the server and this phone did, and what went wrong, newest first.
@@ -37,7 +38,9 @@ class _LogsScreenState extends State<LogsScreen> {
         return;
       }
       _loadServer();
-      _refresh = Timer.periodic(const Duration(seconds: 4), (_) => _loadServer(quiet: true));
+      _refresh = Timer.periodic(const Duration(seconds: 4), (_) {
+        if (appInForeground) _loadServer(quiet: true);
+      });
     });
   }
 

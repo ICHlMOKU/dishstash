@@ -3,6 +3,17 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.13.4] - 2026-12-20
+
+### Fixed
+- The phone log no longer fills with "can't reach the server" and "the phone had no working internet" while
+  Dishstash is behind another app (the browser during a sign-in, or the app you share the log to). The phone cuts
+  a background app's internet, and the grocery list, imports, nutrition, the server log and sign-in waits kept
+  asking the server anyway. They now wait until you're back, and look again straight away.
+
+### Added
+- The phone log says when Dishstash went to the background and when you came back.
+
 ## [1.13.3] - 2026-12-20
 
 ### Fixed

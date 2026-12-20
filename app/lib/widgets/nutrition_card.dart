@@ -6,6 +6,7 @@ import '../api/api.dart';
 import '../api/models.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
+import '../util/foreground.dart';
 import '../util/units.dart';
 import 'common.dart';
 
@@ -255,7 +256,9 @@ class _NutritionSheetState extends State<_NutritionSheet> {
       return;
     }
     _poll?.cancel();
-    _poll = Timer.periodic(const Duration(seconds: 2), (_) => _check(api));
+    _poll = Timer.periodic(const Duration(seconds: 2), (_) {
+      if (appInForeground) _check(api);
+    });
   }
 
   Future<void> _check(Api api) async {

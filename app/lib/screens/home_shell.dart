@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../state/app_state.dart';
 import '../theme.dart';
+import '../util/app_log.dart';
 import '../util/format.dart';
 import '../widgets/common.dart';
 import 'add_sheet.dart';
@@ -28,6 +29,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   final _groceryRequest = ValueNotifier<int?>(null);
   String? _copiedLink;
   bool _handling = false;
+  bool _away = false; // behind another app
 
   @override
   void initState() {
@@ -45,7 +47,14 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    // in the log, so a "can't reach the server" can be told apart from the phone cutting a background app's internet
+    if (state == AppLifecycleState.paused && !_away) {
+      _away = true;
+      AppLog.info('Dishstash went to the background');
+    }
     if (state == AppLifecycleState.resumed) {
+      if (_away) AppLog.info('Back in Dishstash');
+      _away = false;
       _checkClipboard();
       final app = AppScope.read(context);
       unawaited(app.loadJobs());

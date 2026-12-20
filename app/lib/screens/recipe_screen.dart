@@ -6,6 +6,7 @@ import '../api/models.dart';
 import '../native.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
+import '../util/foreground.dart';
 import '../util/format.dart';
 import '../util/ingredient_icons.dart';
 import '../util/ingredients.dart';
@@ -65,7 +66,9 @@ class _RecipeScreenState extends State<RecipeScreen> {
       return;
     }
     _weighPoll?.cancel();
-    _weighPoll = Timer.periodic(const Duration(seconds: 2), (_) => _checkWeights());
+    _weighPoll = Timer.periodic(const Duration(seconds: 2), (_) {
+      if (appInForeground) _checkWeights();
+    });
   }
 
   Future<void> _checkWeights() async {

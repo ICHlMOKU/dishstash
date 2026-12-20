@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../native.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
+import '../util/foreground.dart';
 import '../util/limits.dart';
 import '../widgets/common.dart';
 import 'cloud_app_sheet.dart';
@@ -76,6 +77,11 @@ class _StorageScreenState extends State<StorageScreen> {
     super.dispose();
   }
 
+  /// The repeating check skips while another app (the browser) is in front; coming back loads at once.
+  void _loadIfShown() {
+    if (appInForeground) _load();
+  }
+
   Future<void> _load() async {
     try {
       final data = await AppScope.read(context).api.get('/api/storage') as Map;
@@ -102,7 +108,7 @@ class _StorageScreenState extends State<StorageScreen> {
     if (arrived) showMessage(context, '${state['label']} is connected. A test file went up, was read back and deleted.');
     final moving = state['moving'] is Map && (state['moving'] as Map)['state'] == 'working';
     _poll?.cancel();
-    if (moving || _waitingFor != null) _poll = Timer(Duration(seconds: moving ? 2 : 3), _load);
+    if (moving || _waitingFor != null) _poll = Timer(Duration(seconds: moving ? 2 : 3), _loadIfShown);
     // the warning in Settings follows what this page shows
     unawaited(AppScope.read(context).refreshStatus().catchError((Object _) {}));
   }
@@ -167,7 +173,7 @@ class _StorageScreenState extends State<StorageScreen> {
       }
       setState(() => _waitingFor = service);
       _poll?.cancel();
-      _poll = Timer(const Duration(seconds: 3), _load);
+      _poll = Timer(const Duration(seconds: 3), _loadIfShown);
     } catch (e) {
       if (mounted) setState(() => _problem = e.toString());
     } finally {
