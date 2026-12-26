@@ -207,7 +207,7 @@ class _RecipesTabState extends State<RecipesTab> {
         ? null
         : all.where((recipe) => recipe.image?.isNotEmpty ?? false).firstOrNull;
     final inset = MediaQuery.paddingOf(context).top;
-    final topHeight = (MediaQuery.sizeOf(context).height * 0.52).clamp(300.0, 520.0);
+    final topHeight = (MediaQuery.sizeOf(context).height * 0.47).clamp(300.0, 500.0);
     final settings = _SettingsButton(name: state.user?.displayName ?? '');
     final scroll = CustomScrollView(
       slivers: [
@@ -542,8 +542,8 @@ class _LatestPhoto extends StatelessWidget {
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
-                    stops: [0, 0.24, 0.45, 1],
-                    colors: [Color(0x800B1512), Color(0x000B1512), Color(0x000B1512), Color(0xF20B1512)],
+                    stops: [0, 0.22, 0.36, 0.68, 1],
+                    colors: [Color(0x800B1512), Color(0x000B1512), Color(0x000B1512), Color(0xC70B1512), Color(0xFA0B1512)],
                   ),
                 ),
               ),

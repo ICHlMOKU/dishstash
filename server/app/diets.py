@@ -1,4 +1,4 @@
-"""Which diets a recipe fits: carnivore, keto, low carb, high protein, vegetarian, vegan, gluten free, dairy free.
+"""Which diets a recipe fits: carnivore, keto, low carb, paleo, pescatarian, vegan, gluten free, nut free and others.
 
 Unlike a category there can be several. What decides, in this order:
 1. What the person picked, which nothing changes afterwards.
@@ -18,13 +18,18 @@ import re
 from . import db, fridge
 
 NAMES = {
-    "carnivore": "Carnivore", "keto": "Keto", "low_carb": "Low carb", "high_protein": "High protein",
-    "mediterranean": "Mediterranean", "vegetarian": "Vegetarian", "vegan": "Vegan", "gluten_free": "Gluten free", "dairy_free": "Dairy free",
+    "carnivore": "Carnivore", "keto_carnivore": "Keto carnivore", "keto": "Keto", "low_carb": "Low carb", "low_calorie": "Low calorie",
+    "high_protein": "High protein", "paleo": "Paleo", "mediterranean": "Mediterranean", "pescatarian": "Pescatarian",
+    "vegetarian": "Vegetarian", "vegan": "Vegan", "gluten_free": "Gluten free", "dairy_free": "Dairy free", "egg_free": "Egg free",
+    "nut_free": "Nut free", "no_pork_alcohol": "No pork or alcohol",
 }
 
 KETO_CARBS = 10  # grams per serving, without the fiber
 LOW_CARBS = 25
 MUCH_PROTEIN = 30
+FEW_CALORIES = 400  # a serving of a meal
+# A slice of bread, a spoon of sauce or a biscuit has few calories because it's small, so for these the number says nothing.
+_NO_MEAL = {"bread", "sauce", "dessert", "drink", "pickle", "snack"}
 # With flour, sugar or rice in it, few grams can just mean a small piece (one garlic bread ball has 10 g), so there the
 # carbs may also only be this share of the calories.
 KETO_SHARE = 0.10
@@ -37,15 +42,22 @@ _INSTEAD = re.compile(r"almond (?:flour|meal)|coconut flour|psyllium|cauliflower
                       r"(?:آرد|پودر) (?:بادام|نارگیل)|پسیلیوم|گل کلم|کدو|\bketo\b|کتو|low[- ]carb|gluten[- ]?free")
 
 GUIDE = f"""carnivore: only animal foods (meat, fish, eggs, butter, cheese) and salt or dry spices; no plants at all
+keto_carnivore: animal foods, with only a little onion, garlic, herbs, lemon, oil or spice for taste; no other plants
 keto: about {KETO_CARBS} g of carbs or less per serving; no flour, sugar, rice, pasta, potato, bread or beans
 low_carb: about {LOW_CARBS} g of carbs or less per serving
+low_calorie: {FEW_CALORIES} kcal or less per serving of a whole meal
 high_protein: {MUCH_PROTEIN} g of protein or more per serving
+paleo: meat, fish, eggs, vegetables, fruit, nuts; no grains, beans, dairy, potatoes, sugar or seed oils
 mediterranean: vegetables with olive oil, fish, beans or nuts; chicken, eggs, yoghurt, cheese, bread and rice are fine; no \
 red or processed meat, butter, cream or added sugar
+pescatarian: no meat or poultry, nor stock made from them; fish, eggs and dairy are fine
 vegetarian: no meat, poultry, fish, or stock made from them
 vegan: vegetarian, and no dairy, eggs or honey
 gluten_free: no wheat, barley or rye, nor soy sauce, breadcrumbs or other foods made with them
-dairy_free: no milk, butter, cheese, yoghurt or cream"""
+dairy_free: no milk, butter, cheese, yoghurt or cream
+egg_free: no eggs, nor foods made with them such as mayonnaise
+nut_free: no nuts or peanuts, nor foods made with them such as pesto or marzipan
+no_pork_alcohol: no pork, bacon, ham or lard, and no wine, beer, spirits or mirin"""
 
 FIELD = {"type": "array", "items": {"type": "string", "enum": list(NAMES)}}
 RULE = ("- diets: every diet ALL the ingredients fit, or an empty list. Leave a diet out when you aren't sure. From:\n"
@@ -150,6 +162,87 @@ def _mediterranean(lines: list[str]) -> tuple[bool, bool]:
     return possible and bool(_TYPICAL.search(text) or beans) and bool(_VEGETABLES.search(text)), possible
 
 
+
+def _text(lines: list[str]) -> str:
+    return " | ".join(" ".join(fridge._plain(re.sub(r"[()\[\]]", " ", line.replace("\u200c", " "))).split()) for line in lines)
+
+
+# "without nuts", "egg free": what comes after or before isn't in it
+_WITHOUT = re.compile(r"\b(?:no|without) (?:any )?\w+|\b(?:nut|peanut|egg|alcohol) (?:and \w+ )?free\b|\beggless\b|بدون (?:تخم مرغ|\w+)")
+
+_NUTS = _any("nut,mixed nut,almond,walnut,pistachio,cashew,peanut,hazelnut,pine nut,pecan,macadamia,brazil nut,chestnut,nutella,pesto,praline,"
+             "marzipan,nougat,frangipane,amaretti,macaron,dukkah,satay,gianduja,granola,muesli,baklava,fesenjan,fesenjoon,pad thai,"
+             "vegan cheese,vegan cream,vegan cream cheese,vegan butter,vegan yoghurt,vegan milk,"
+             "بادام,گردو,پسته,فندق,بادام زمینی,بادوم,آجیل,نوتلا,پستو,فسنجان,فسنجون,باقلوا,سوهان,گز,قطاب")
+_NOT_NUTS = _any("water chestnut")
+# foods that usually have egg in them without saying so, and dishes that are made of it
+_EGGS = _any("egg,mayonnaise,mayo,aioli,cake,cookie,ladyfinger,nugget,meatball,brioche,meringue,custard,ice cream,hollandaise,bearnaise,"
+             "tartare sauce,ranch dressing,caesar dressing,crab stick,omelette,omelet,frittata,quiche,carbonara,shakshuka,pavlova,"
+             "french toast,kuku,تخم مرغ,مایونز,کیک,بستنی,ناگت,کوکو,املت,نیمرو,خاگینه,شکشوکه,میرزا قاسمی,نرگسی")
+_NOT_EGGS = _any("flax egg,chia egg,egg replacer,vegan mayonnaise,vegan mayo,rice cake,fish cake")
+
+_PORK_ALCOHOL = _any("pork,bacon,ham,prosciutto,pancetta,guanciale,chorizo,salami,pepperoni,mortadella,nduja,speck,lard,sausage,bratwurst,"
+                     "frankfurter,hot dog,gelatin,gelatine,marshmallow,"
+                     "wine,beer,stout,lager,ale,hard cider,vodka,rum,brandy,cognac,whisky,whiskey,bourbon,gin,tequila,sake,mirin,shaoxing,"
+                     "marsala,sherry,port wine,vermouth,liqueur,kahlua,bailey,amaretto,cointreau,triple sec,grand marnier,limoncello,"
+                     "kirsch,champagne,prosecco,خوک,بیکن,شراب,آبجو,ودکا,ویسکی")
+_NOT_PORK_ALCOHOL = _any("turkey bacon,beef bacon,lamb bacon,chicken sausage,beef sausage,lamb sausage,turkey sausage,turkey ham,chicken ham,"
+                         "beef salami,turkey salami,beef pepperoni,turkey pepperoni,beef gelatin,beef gelatine,fish gelatin,halal gelatin,"
+                         "halal gelatine,halal sausage,halal bacon,vegan sausage,vegetarian sausage,vegan bacon,vegan marshmallow,"
+                         "halal marshmallow,wine vinegar,rice wine vinegar,champagne vinegar,sherry vinegar,ginger beer,root beer,ginger ale,"
+                         "non alcoholic beer,non alcoholic wine,سرکه شراب,سرکه شراب قرمز,بیکن گوساله,بیکن بوقلمون,بیکن گوشت")
+
+# besides dairy and gluten: other grains, beans, white potatoes, sugar and seed oils
+_NOT_PALEO = _any("sugar,rice,potato,corn,cornstarch,cornflour,starch,bean,lentil,chickpea,split pea,pea,quinoa,golden syrup,corn syrup,syrup,jam,"
+                  "polenta,cornmeal,ketchup,barbecue sauce,bbq sauce,sweet chilli sauce,sweet chili sauce,soda,cola,chocolate,caramel,hummus,"
+                  "edamame,peanut,tofu,tempeh,soy,tamari,miso,margarine,canola oil,vegetable oil,sunflower oil,soybean oil,basmati,"
+                  "arborio,شکر,قند,پودر قند,برنج,سیب زمینی,ذرت,نشاسته,لوبیا,عدس,نخود,نخودچی,لپه,ماش,باقالی,باقلا,نخود فرنگی,کچاپ,شکلات,"
+                  "نبات,شربت,بادام زمینی,مربا,سویا")
+_PALEO = _any("sweet potato,green bean,vanilla bean,coffee bean,cocoa bean,cauliflower rice,maple syrup,date syrup,coconut sugar,sugar snap pea,"
+              "sugar free,سیب زمینی شیرین,لوبیا سبز")
+
+
+def _none_of(bad: re.Pattern, fine: re.Pattern, text: str) -> bool:
+    return not bad.search(fine.sub(" ", _WITHOUT.sub(" ", text)))
+
+
+# What may season a keto carnivore dish. "A little" is up to three onions, a cup of herbs or half a cup of oil.
+_SEASONING = _any("onion,red onion,brown onion,shallot,spring onion,scallion,chive,garlic,ginger,ginger root,chilli,chili,jalapeno,lemon,lime,"
+                  "lemon juice,lime juice,lemon zest,parsley,coriander,cilantro,basil,mint,dill,thyme,rosemary,tarragon,herb,fresh herb,"
+                  "oil,olive oil,vegetable oil,sesame oil,coconut oil,avocado oil,canola oil,vinegar,white vinegar,apple cider vinegar,mustard,"
+                  "dijon,dijon mustard,hot sauce,tomato paste,"
+                  "پیاز,پیازچه,موسیر,سیر,زنجبیل تازه,لیمو,لیمو ترش,لیموترش,آبلیمو,آب لیمو,جعفری,گشنیز,ریحان,نعنا,نعناع,شوید,مرزه,ترخون,"
+                  "روغن,روغن زیتون,روغن مایع,روغن کنجد,روغن نارگیل,سرکه,خردل,سس خردل,رب,رب گوجه,رب گوجه فرنگی,فلفل تند,فلفل سبز")
+_COUNTED = _any("onion,red onion,brown onion,پیاز")
+_NUMBER = re.compile(r"(\d+(?:[.,]\d+)?)?\s*([½¼¾⅓⅔])?(?:\s*/\s*(\d+))?")
+_PARTS = {"½": .5, "¼": .25, "¾": .75, "⅓": .33, "⅔": .67}
+
+
+def _is_little(line: str) -> bool:
+    low = line.lower().replace("\u200c", " ").translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")).strip()
+    found = _NUMBER.match(low)
+    whole, part, under = found.groups()
+    if not whole and not part:
+        return True
+    much = float((whole or "0").replace(",", ".")) / (float(under) or 1 if under else 1) + _PARTS.get(part, 0)
+    rest, plain = low[found.end():].strip(), fridge._plain(line)
+    if re.match(r"(?:kg|kilo|کیلو)", rest):
+        much, rest = much * 1000, "g"
+    if re.match(r"(?:g|gr|gram|grams|ml|گرم)\b", rest):
+        return much <= 250
+    if re.match(r"(?:cup|پیمانه|لیوان)", rest):
+        return much <= (.5 if _any("oil,روغن").search(plain) else 1)
+    return much <= 3 or not _COUNTED.search(plain)
+
+
+def _only_seasoned(lines: list[str], kinds: list[str | None]) -> bool:
+    """Every plant food in it is there for the taste, and there's only a little of it."""
+    for line, kind in zip(lines, kinds):
+        if "p" in (kind or "") and not (_is_little(line) and "p" not in (what_is(_SEASONING.sub(" ", _text([line]))) or "")):
+            return False
+    return True
+
+
 def _table() -> dict[str, str]:
     table = {}
     for flags, words in _FOODS.items():
@@ -163,6 +256,7 @@ _LONGEST = max(len(name.split()) for name in _TABLE)
 _NOT_REALLY = re.compile(r"\b(?:vegan|plant[- ]based|vegetarian|meat[- ]free|meatless|mock)\b|گیاهی|وگان")
 _GLUTEN_FREE = re.compile(r"\bgluten[- ]?free\b|بدون گلوتن")
 _DAIRY_FREE = re.compile(r"\b(?:dairy|lactose)[- ]?free\b")
+_EGG_FREE = re.compile(r"\b(?:flax|chia) eggs?\b|\begg[- ]?(?:replacer|free)\b|\beggless\b|بدون تخم ?مرغ")
 
 
 def what_is(line: str) -> str | None:
@@ -192,6 +286,8 @@ def what_is(line: str) -> str | None:
         found.discard("g")
     if _DAIRY_FREE.search(low):
         found = (found - {"d"}) | {"p"}
+    if _EGG_FREE.search(low):
+        found = (found - {"e"}) | {"p"}
     return "".join(sorted(found))
 
 
@@ -218,16 +314,24 @@ def work_out(ingredients: list[dict], estimate: dict | None, said: list[str] | N
     clear = all(kind is not None for kind in kinds)
     has = set("".join(kind or "" for kind in kinds))
     mediterranean, could_be = _mediterranean(lines)
+    everything = _text([title, *lines])
     allowed = {
         "carnivore": not has & set("pcgh") and bool(has & set("mfe")),
+        "keto_carnivore": not has & set("cgh") and bool(has & set("mfe")) and category not in _NO_MEAL and _only_seasoned(lines, kinds),
         "keto": "c" not in has,
         "low_carb": "c" not in has,
+        "low_calorie": False,
         "high_protein": False,
+        "paleo": not has & set("dg") and _none_of(_NOT_PALEO, _PALEO, _text(lines)),
         "mediterranean": mediterranean,
+        "pescatarian": "m" not in has,
         "vegetarian": not has & set("mf"),
         "vegan": not has & set("mfdeh"),
         "gluten_free": "g" not in has,
         "dairy_free": "d" not in has,
+        "egg_free": "e" not in has and _none_of(_EGGS, _NOT_EGGS, everything),
+        "nut_free": _none_of(_NUTS, _NOT_NUTS, everything),
+        "no_pork_alcohol": _none_of(_PORK_ALCOHOL, _NOT_PORK_ALCOHOL, everything),
     }
     if clear:
         fits = {name for name, ok in allowed.items() if ok}
@@ -249,16 +353,25 @@ def work_out(ingredients: list[dict], estimate: dict | None, said: list[str] | N
             starchy = "c" in has or not clear
             for name, ok in (("keto", carbs <= KETO_CARBS and (not starchy or share <= KETO_SHARE)),
                              ("low_carb", carbs <= LOW_CARBS and (not starchy or share <= LOW_SHARE)),
+                             ("low_calorie", 0 < calories <= FEW_CALORIES and category not in _NO_MEAL),
                              ("high_protein", protein >= MUCH_PROTEIN)):
                 fits.discard(name)
                 if ok:
                     fits.add(name)
     if category in _DOUGH and not has & set("cg") and not _INSTEAD.search(f"{title} {' '.join(lines)}".lower().replace("\u200c", " ")):
-        fits -= {"keto", "low_carb", "gluten_free", "carnivore"}
+        fits -= {"keto", "low_carb", "gluten_free", "carnivore", "keto_carnivore", "paleo", "low_calorie"}
+    if category in _DOUGH | {"dessert"} and not has & set("cg"):
+        fits -= {"egg_free", "nut_free"}  # nor about what else was in it
+    if "carnivore" in fits:
+        fits.add("keto_carnivore")
+    if each and "keto" not in fits:
+        fits.discard("keto_carnivore")  # the onions added up
     if "carnivore" in fits or "keto" in fits:
         fits.add("low_carb")
     if "vegan" in fits:
         fits |= {"vegetarian", "dairy_free"}
+    if "vegetarian" in fits:
+        fits.add("pescatarian")
     return valid(list(fits)), "rules" if clear else ("ai" if said is not None else "unclear")
 
 

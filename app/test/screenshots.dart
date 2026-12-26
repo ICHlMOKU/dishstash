@@ -42,15 +42,15 @@ final _shotKey = GlobalKey();
 final Map<String, Uint8List> _pictures = {};
 
 const _recipes = [
-  {'id': 9, 'diets': ['keto', 'low_carb', 'high_protein', 'gluten_free', 'dairy_free'], 'category': 'kebab', 'title': 'کوبیده مرغ دو رنگ', 'image': '/images/9.jpg', 'source_kind': 'instagram', 'total_minutes': 50, 'has_video': true},
-  {'id': 1, 'diets': ['keto', 'low_carb', 'high_protein', 'gluten_free'], 'category': 'kebab', 'title': 'Joojeh Kabab', 'image': '/images/1.jpg', 'source_kind': 'instagram', 'total_minutes': 45, 'has_video': true},
-  {'id': 2, 'diets': ['high_protein', 'gluten_free', 'dairy_free'], 'category': 'stew', 'title': 'Ghormeh Sabzi', 'image': '/images/2.jpg', 'source_kind': 'web', 'total_minutes': 200},
-  {'id': 3, 'diets': ['carnivore', 'keto', 'low_carb', 'gluten_free'], 'category': 'chicken', 'title': 'Crispy Garlic Butter Chicken Thighs', 'image': '/images/3.jpg', 'source_kind': 'tiktok', 'total_minutes': 35, 'has_video': true},
-  {'id': 4, 'diets': ['vegetarian'], 'category': 'pasta', 'title': 'Lemon Butter Spaghetti', 'image': '/images/4.jpg', 'source_kind': 'instagram', 'total_minutes': 20},
-  {'id': 5, 'diets': ['vegetarian', 'gluten_free'], 'category': 'rice', 'title': 'Saffron Rice with Tahdig', 'image': '/images/5.jpg', 'source_kind': 'youtube', 'total_minutes': 90},
-  {'id': 6, 'diets': ['keto', 'low_carb', 'vegetarian', 'vegan', 'gluten_free', 'dairy_free'], 'category': 'salad', 'title': 'Shirazi Salad', 'image': '/images/6.jpg', 'source_kind': 'manual', 'total_minutes': 10},
-  {'id': 7, 'diets': ['vegetarian'], 'category': 'dessert', 'title': 'Banana Bread', 'image': '/images/7.jpg', 'source_kind': 'web', 'total_minutes': 70},
-  {'id': 8, 'diets': ['vegetarian', 'low_carb'], 'category': 'egg', 'title': 'Kuku Sabzi', 'image': '/images/8.jpg', 'source_kind': 'photo', 'total_minutes': 40},
+  {'id': 9, 'diets': ['keto_carnivore', 'keto', 'low_carb', 'high_protein', 'paleo', 'gluten_free', 'dairy_free', 'egg_free', 'nut_free', 'no_pork_alcohol'], 'category': 'kebab', 'title': 'کوبیده مرغ دو رنگ', 'image': '/images/9.jpg', 'source_kind': 'instagram', 'total_minutes': 50, 'has_video': true},
+  {'id': 2, 'diets': ['high_protein', 'gluten_free', 'dairy_free', 'egg_free', 'nut_free', 'no_pork_alcohol'], 'category': 'stew', 'title': 'Ghormeh Sabzi', 'image': '/images/2.jpg', 'source_kind': 'web', 'total_minutes': 200},
+  {'id': 1, 'diets': ['keto_carnivore', 'keto', 'low_carb', 'high_protein', 'gluten_free', 'egg_free', 'nut_free', 'no_pork_alcohol'], 'category': 'kebab', 'title': 'Joojeh Kabab', 'image': '/images/1.jpg', 'source_kind': 'instagram', 'total_minutes': 45, 'has_video': true},
+  {'id': 3, 'diets': ['keto_carnivore', 'keto', 'low_carb', 'gluten_free', 'egg_free', 'nut_free', 'no_pork_alcohol'], 'category': 'chicken', 'title': 'Crispy Garlic Butter Chicken Thighs', 'image': '/images/3.jpg', 'source_kind': 'tiktok', 'total_minutes': 35, 'has_video': true},
+  {'id': 4, 'diets': ['pescatarian', 'vegetarian', 'egg_free', 'nut_free', 'no_pork_alcohol'], 'category': 'pasta', 'title': 'Lemon Butter Spaghetti', 'image': '/images/4.jpg', 'source_kind': 'instagram', 'total_minutes': 20},
+  {'id': 5, 'diets': ['pescatarian', 'vegetarian', 'gluten_free', 'egg_free', 'no_pork_alcohol'], 'category': 'rice', 'title': 'Saffron Rice with Tahdig', 'image': '/images/5.jpg', 'source_kind': 'youtube', 'total_minutes': 90},
+  {'id': 6, 'diets': ['keto', 'low_carb', 'low_calorie', 'paleo', 'pescatarian', 'vegetarian', 'vegan', 'gluten_free', 'dairy_free', 'egg_free', 'nut_free', 'no_pork_alcohol'], 'category': 'salad', 'title': 'Shirazi Salad', 'image': '/images/6.jpg', 'source_kind': 'manual', 'total_minutes': 10},
+  {'id': 7, 'diets': ['pescatarian', 'vegetarian', 'no_pork_alcohol'], 'category': 'dessert', 'title': 'Banana Bread', 'image': '/images/7.jpg', 'source_kind': 'web', 'total_minutes': 70},
+  {'id': 8, 'diets': ['low_carb', 'low_calorie', 'pescatarian', 'vegetarian', 'no_pork_alcohol'], 'category': 'egg', 'title': 'Kuku Sabzi', 'image': '/images/8.jpg', 'source_kind': 'photo', 'total_minutes': 40},
 ];
 
 final _detail = {
@@ -507,7 +507,7 @@ http.Client _fakeServer() {
   });
 }
 
-AppState _state() {
+AppState _state({bool saving = true}) {
   final state = AppState()
     ..server = _server
     ..token = 'test'
@@ -515,7 +515,7 @@ AppState _state() {
     ..aiEnabled = true
     ..ready = true
     ..httpClient = _fakeServer();
-  state.jobs = [ImportJob.fromJson(Map<String, dynamic>.from(_busyJob))];
+  if (saving) state.jobs = [ImportJob.fromJson(Map<String, dynamic>.from(_busyJob))];
   return state;
 }
 
@@ -616,7 +616,7 @@ Finder _tab(String label) => find.byKey(ValueKey('tab-$label'));
 void main() {
   testWidgets('home, folders, plan and groceries', (tester) async {
     await _prepare(tester);
-    final state = _state();
+    final state = _state(saving: false);
     await tester.pumpWidget(_app(state, const HomeShell()));
     await _shoot(tester, '01_recipes');
 
@@ -859,7 +859,7 @@ void main() {
     await _settle(tester);
 
     // a diet, and a kind of dish within it
-    await tester.scrollUntilVisible(find.byKey(const ValueKey('sorted-keto')), 200,
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('sorted-paleo')), 200,
         scrollable: find.descendant(of: find.byType(FoldersTab), matching: find.byType(Scrollable)).first);
     await _settle(tester);
     await _shoot(tester, '06d_folders_diets');
@@ -1430,7 +1430,7 @@ void main() {
 
   testWidgets('dark mode', (tester) async {
     await _prepare(tester);
-    final state = _state();
+    final state = _state(saving: false);
     await tester.pumpWidget(_app(state, const HomeShell(), mode: ThemeMode.dark));
     await _shoot(tester, '09_recipes_dark');
     await _finish(tester, state);

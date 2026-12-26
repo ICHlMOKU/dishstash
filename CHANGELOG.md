@@ -3,6 +3,19 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.21.0] - 2026-12-27
+
+### Added
+- **Seven more diets.** **Keto carnivore**: meat, fish or eggs with only a little onion, garlic, herbs, lemon or oil, so
+  koobideh and joojeh have a place. Also **low calorie** (400 kcal or less for a meal, once you've tapped Nutrition),
+  **paleo**, **pescatarian**, **egg free**, **nut free** and **no pork or alcohol**.
+- Your saved recipes are sorted into them when the server starts. The ones your AI helped with are shown to it once more.
+- The gluten, dairy, egg and nut free lists remind you to check the label.
+
+### Changed
+- The big photo on the first page leaves more room for the list, and its name is easier to read.
+- A folder shows one photo on its cover instead of four.
+
 ## [1.20.0] - 2026-12-27
 
 ### Changed

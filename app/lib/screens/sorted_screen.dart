@@ -122,6 +122,13 @@ class _SortedScreenState extends State<SortedScreen> {
                         ),
                       ),
                     ),
+                  if (shown.isNotEmpty && dietWarnings[widget.diet] != null)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 2, 20, 14),
+                        child: Text(dietWarnings[widget.diet]!, style: theme.textTheme.bodySmall),
+                      ),
+                    ),
                   if (shown.isEmpty)
                     SliverFillRemaining(
                       hasScrollBody: false,

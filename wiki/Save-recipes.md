@@ -49,19 +49,26 @@ The **Folders** tab lists these under **By diet**. A recipe has one category but
 | Diet | What fits |
 | --- | --- |
 | **Carnivore** | only meat, fish, eggs, butter and cheese, with salt and dry spices; no plants |
+| **Keto carnivore** | meat, fish or eggs, with only a little onion (up to three), garlic, herbs, lemon, vinegar or oil for the taste. Koobideh and joojeh fit; add tomatoes or potatoes and it no longer does |
 | **Keto** | 10 g of carbs or less per serving, without the fiber; with flour, sugar or rice in it, the carbs may also be only a tenth of the calories, so one small piece of bread doesn't count |
 | **Low carb** | 25 g or less per serving |
+| **Low calorie** | a meal of 400 kcal or less per serving. Breads, sauces, sweets, drinks and snacks are left out, as a small piece always has few |
 | **High protein** | 30 g of protein or more per serving |
+| **Paleo** | meat, fish, eggs, vegetables, fruit and nuts; no grains, beans, dairy, white potatoes, sugar or seed oils |
 | **Mediterranean** | vegetables with olive oil, fish, beans or nuts; chicken, eggs, yoghurt, cheese, bread and rice are fine; no red or processed meat, butter, cream or added sugar |
+| **Pescatarian** | no meat or poultry; fish, eggs and dairy are fine, so every vegetarian recipe is in it too |
 | **Vegetarian** | no meat, fish or stock made from them |
 | **Vegan** | no animal foods at all |
 | **Gluten free** | no wheat, barley, rye or oats, nor foods made with them, such as soy sauce |
 | **Dairy free** | no milk, butter, cheese, yoghurt or cream |
+| **Egg free** | no eggs, nor foods that usually have them, such as mayonnaise and cake |
+| **Nut free** | no nuts or peanuts, nor foods made with them, such as pesto and marzipan |
+| **No pork or alcohol** | no pork, ham, bacon, lard, gelatine or unnamed sausage, and no wine, beer, spirits or mirin. Not a halal check: a recipe can't say how the meat was prepared |
 
 Tap one to open it, then a kind of dish at its top to narrow it down: **Keto**, then **Sauces & dips**, shows your keto sauces.
 
 - **How it decides:** Dishstash knows several hundred foods in English and Persian and checks every ingredient. If a recipe has one it doesn't know, or is in another language, the [AI](Smart-import) is asked.
-- **Nutrition makes it better.** Without it, any sugar, rice or flour rules out keto, whatever the amount. Tap **Nutrition** on a recipe once and the real numbers per serving decide: a teaspoon of sugar in a big stew is still keto. **High protein** only shows after that.
+- **Nutrition makes it better.** Without it, any sugar, rice or flour rules out keto, whatever the amount. Tap **Nutrition** on a recipe once and the real numbers per serving decide: a teaspoon of sugar in a big stew is still keto. **High protein** and **Low calorie** only show after that.
 - **Wrong?** Open the recipe, tap its diets, change them and **Save**. What you pick stays. **Let Dishstash pick** undoes it.
 
 > These are for finding recipes, not a safety check. With an allergy or coeliac disease, always read the labels yourself.

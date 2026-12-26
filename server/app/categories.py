@@ -13,7 +13,7 @@ import re
 import threading
 import unicodedata
 
-from . import ai_providers, db, diets, quota
+from . import ai_providers, db, diets, quota, settings
 
 log = logging.getLogger("dishstash.categories")
 
@@ -243,6 +243,11 @@ def sort_saved() -> None:
         now = db.one("SELECT diets FROM recipes WHERE id = ?", (row["id"],))
         if now and now["diets"] != row["diets"]:
             changed.append(f"\"{row['title'][:60]}\": {diets.words(now['diets']) or 'none'} (was {diets.words(row['diets']) or 'none'})")
+    # what the AI said before there were more diets says nothing about the new ones, so it's asked once more
+    known = ",".join(diets.NAMES)
+    if settings.get("diets_known") != known:
+        db.execute("UPDATE recipes SET diets_from = 'unclear' WHERE diets_from = 'ai'")
+        settings.put("diets_known", known)
     if changed:
         log.info("Worked out the diets of %s saved recipes again\n%s", len(changed), "\n".join(changed[:40]))
     for owner in db.all_rows(f"SELECT DISTINCT owner_id FROM recipes WHERE {_UNCLEAR}"):

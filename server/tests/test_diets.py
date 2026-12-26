@@ -12,6 +12,14 @@ def fits(lines, estimate=None, said=None, title="", category=""):
     return diets.work_out([{"text": line} for line in lines], estimate, said, title, category)
 
 
+# these came first; the tests that are about them leave the later ones out
+FIRST = {"carnivore", "keto", "low_carb", "high_protein", "mediterranean", "vegetarian", "vegan", "gluten_free", "dairy_free"}
+
+
+def first(found):
+    return [name for name in (found[0] if isinstance(found, tuple) else found) if name in FIRST]
+
+
 def numbers(carbs, fiber, protein, matched=3, total=3, kcal=500):
     return {"per_serving": {"carbs": carbs, "fiber": fiber, "protein": protein, "kcal": kcal}, "matched": matched, "total": total}
 
@@ -20,10 +28,10 @@ def test_garlic_bread_is_not_keto():
     # seen 27 Dec 2026: "نون‌سیر گومبولی" was among the keto recipes
     dough = ["۳ پیمانه آرد", "۱ پیمانه شیر ولرم", "۱ قاشق غذاخوری خمیرمایه", "۵۰ گرم کره", "۳ حبه سیر"]
     small_ball = numbers(10.2, 0.5, 2, kcal=75)
-    assert fits(dough, small_ball, title="نون‌سیر گومبولی", category="bread")[0] == ["vegetarian"]
+    assert first(fits(dough, small_ball, title="نون‌سیر گومبولی", category="bread")) == ["vegetarian"]
     topping = ["۵۰ گرم کره", "۳ حبه سیر", "جعفری خرد شده", "پنیر پیتزا"]  # the flour didn't come along
-    assert fits(topping, title="نون‌سیر گومبولی", category="bread")[0] == ["vegetarian"]
-    assert fits(topping, small_ball, title="نون‌سیر گومبولی", category="bread")[0] == ["vegetarian"]
+    assert first(fits(topping, title="نون‌سیر گومبولی", category="bread")) == ["vegetarian"]
+    assert first(fits(topping, small_ball, title="نون‌سیر گومبولی", category="bread")) == ["vegetarian"]
     assert "keto" in fits(topping, title="Garlic butter", category="sauce")[0]  # as a sauce it is
     # bread that really is keto still counts
     assert "keto" in fits(["2 cups almond flour", "3 eggs", "50g butter"], title="Almond bread", category="bread")[0]
@@ -44,7 +52,7 @@ def test_garlic_bread_is_not_keto():
     ([], ""),
 ])
 def test_the_ingredients_say_which_diets_it_fits(lines, wanted):
-    assert fits(lines) == (wanted.split(), "rules")
+    assert (first(fits(lines)), fits(lines)[1]) == (wanted.split(), "rules")
 
 
 @pytest.mark.parametrize("lines, wanted", [
@@ -74,8 +82,8 @@ def test_an_unknown_ingredient_is_left_to_the_ai_but_never_against_a_known_one()
 def test_the_nutrition_numbers_win_over_a_spoon_of_sugar():
     stew = ["1kg beef", "2 onions", "1 tsp sugar"]
     assert "keto" not in fits(stew)[0]
-    assert fits(stew, numbers(9, 1.5, 48))[0] == ["keto", "low_carb", "high_protein", "gluten_free", "dairy_free"]
-    assert fits(["2kg onions", "100g butter"], numbers(38, 6, 5))[0] == ["vegetarian", "gluten_free"]  # onions add up
+    assert first(fits(stew, numbers(9, 1.5, 48))) == ["keto", "low_carb", "high_protein", "gluten_free", "dairy_free"]
+    assert first(fits(["2kg onions", "100g butter"], numbers(38, 6, 5))) == ["vegetarian", "gluten_free"]  # onions add up
     # an estimate that couldn't match the flour says nothing about carbs
     assert "keto" not in fits(["500g flour", "2 eggs"], numbers(2, 0, 12, matched=1, total=2))[0]
 
@@ -84,13 +92,13 @@ def test_diets_follow_the_recipe_and_a_persons_choice_stays(clients):  # noqa: F
     owner, guest = clients
     recipe = owner.post("/api/recipes", json={"title": "Pan steak", "ingredients": ["1 steak", "20g butter"], "diets": ["vegan"],
                                               "diets_from": "you"}).json()
-    assert recipe["diets"] == ["carnivore", "keto", "low_carb", "gluten_free"] and recipe["diets_from"] == "rules"
+    assert first(recipe["diets"]) == ["carnivore", "keto", "low_carb", "gluten_free"] and recipe["diets_from"] == "rules"
     path = f"/api/recipes/{recipe['id']}"
     tags = lambda: {r["id"]: r["tag"] for r in owner.get("/api/offline").json()["recipes"]}  # noqa: E731
     before = tags()[recipe["id"]]
     assert next(r for r in owner.get("/api/recipes").json() if r["id"] == recipe["id"])["diets"] == recipe["diets"]
     owner.put(path, json={**recipe, "ingredients": ["1 steak", "20g butter", "2 potatoes"]})
-    assert owner.get(path).json()["diets"] == ["gluten_free"]
+    assert first(owner.get(path).json()["diets"]) == ["gluten_free"]
     assert tags()[recipe["id"]] != before
 
     assert owner.put(f"{path}/diets", json={"diets": ["keto", "high_protein"]}).json() == {"diets": ["keto", "high_protein"], "diets_from": "you"}
@@ -98,7 +106,8 @@ def test_diets_follow_the_recipe_and_a_persons_choice_stays(clients):  # noqa: F
     assert owner.get(path).json()["diets"] == ["keto", "high_protein"]
     copy = owner.post(f"{path}/copy").json()["id"]
     assert owner.get(f"/api/recipes/{copy}").json()["diets_from"] == "you"
-    assert owner.put(f"{path}/diets", json={"diets": None}).json() == {"diets": ["vegetarian", "vegan", "gluten_free", "dairy_free"], "diets_from": "rules"}
+    back = owner.put(f"{path}/diets", json={"diets": None}).json()
+    assert (first(back["diets"]), back["diets_from"]) == (["vegetarian", "vegan", "gluten_free", "dairy_free"], "rules")
     assert owner.put(f"{path}/diets", json={"diets": ["moon"]}).status_code == 400
     assert guest.put(f"{path}/diets", json={"diets": []}).status_code in (403, 404)
 
@@ -123,9 +132,9 @@ def test_saved_recipes_get_their_diets_and_the_ai_only_the_unclear_ones(clients,
     finally:
         settings.put("ollama_url", "")
         settings.put("ollama_model", "")
-    assert owner.get(f"/api/recipes/{clear}").json()["diets"] == ["keto", "low_carb", "gluten_free", "dairy_free"]
+    assert first(owner.get(f"/api/recipes/{clear}").json()["diets"]) == ["keto", "low_carb", "gluten_free", "dairy_free"]
     odd = owner.get(f"/api/recipes/{unclear}").json()
-    assert (odd["diets"], odd["diets_from"], odd["category"]) == (["vegetarian", "vegan", "dairy_free"], "ai", "soup")
+    assert (first(odd["diets"]), odd["diets_from"], odd["category"]) == (["vegetarian", "vegan", "dairy_free"], "ai", "soup")
     assert any("zizzle" in prompt for prompt in asked) and not any("Beef soup" in prompt for prompt in asked)
 
 
@@ -133,3 +142,82 @@ def test_the_ai_is_offered_every_diet():
     assert ai.RECIPE_SCHEMA["properties"]["diets"]["items"]["enum"] == list(diets.NAMES)
     assert [line.split(":")[0] for line in diets.GUIDE.splitlines()] == list(diets.NAMES)
     assert json.loads(json.dumps(ai.META_SCHEMA))["properties"]["diets"]
+
+
+@pytest.mark.parametrize("lines, fit, not_fit", [
+    # koobideh and joojeh: meat with a little onion for the taste
+    (["500g lamb mince", "1 onion, grated", "2 cloves garlic", "1 tsp sumac", "salt"], "keto_carnivore paleo", "carnivore pescatarian"),
+    (["۵۰۰ گرم گوشت چرخ‌کرده", "۲ عدد پیاز رنده شده", "زردچوبه", "۲ قاشق غذاخوری آبلیمو"], "keto_carnivore", "carnivore"),
+    (["800g chicken breast", "1 onion, sliced", "½ cup Greek yoghurt", "2 tbsp lemon juice", "¼ cup olive oil"], "keto_carnivore", "paleo"),
+    (["800g ribeye steak", "2 tbsp butter"], "carnivore keto_carnivore", "paleo"),
+    (["500g beef", "6 onions"], "", "keto_carnivore"),
+    (["500g beef", "۵۰۰ گرم پیاز"], "", "keto_carnivore"),
+    (["500g beef", "1 onion", "4 tomatoes"], "paleo", "keto_carnivore"),
+    (["6 eggs", "4 cups parsley"], "", "keto_carnivore"),
+    (["500g beef", "1 onion", "1 potato"], "", "keto_carnivore paleo"),
+    (["1 onion", "2 tbsp olive oil"], "", "keto_carnivore"),
+    # paleo
+    (["4 salmon fillets", "2 sweet potatoes", "200g green beans", "olive oil"], "paleo pescatarian", ""),
+    (["500g beef", "1 can kidney beans"], "", "paleo"),
+    (["500g chicken", "2 tbsp soy sauce"], "", "paleo"),
+    (["500g chicken", "2 tbsp peanut butter"], "", "paleo nut_free"),
+    # pescatarian
+    (["200g tuna", "2 eggs", "50g cheese"], "pescatarian", "vegetarian egg_free"),
+    (["500g mushrooms", "1 cup chicken stock"], "", "pescatarian"),
+    # eggs and nuts, also where they hide
+    (["2 cups flour", "1 cup sugar", "3 eggs"], "nut_free", "egg_free"),
+    (["200g tofu", "2 tbsp mayonnaise"], "", "egg_free"),
+    (["200g tofu", "2 tbsp vegan mayonnaise"], "egg_free nut_free", ""),
+    (["2 cups flour", "1 flax egg", "1 cup sugar"], "egg_free", ""),
+    (["1 eggplant", "2 tomatoes"], "egg_free nut_free", ""),
+    (["500g chicken", "100g walnuts", "1 cup pomegranate molasses"], "egg_free", "nut_free"),
+    (["۵۰۰ گرم مرغ", "۲ پیمانه گردو", "رب انار"], "", "nut_free"),
+    (["۲ عدد بادمجان", "۲ عدد گوجه"], "nut_free", ""),
+    (["500g pasta", "4 tbsp pesto"], "", "nut_free"),
+    (["400g tofu", "1 can water chestnuts", "1 tsp nutmeg", "1 cup coconut milk"], "nut_free", ""),
+    (["500g pasta", "2 tomatoes (without nuts)"], "nut_free", ""),
+    (["1 cauliflower", "100g vegan cheese"], "", "nut_free"),
+    # pork and alcohol
+    (["500g beef", "1 cup red wine"], "", "no_pork_alcohol"),
+    (["500g beef", "2 tbsp red wine vinegar"], "no_pork_alcohol", ""),
+    (["4 eggs", "6 rashers bacon"], "", "no_pork_alcohol"),
+    (["4 eggs", "6 slices turkey bacon"], "no_pork_alcohol", ""),
+    (["500g salmon", "2 tbsp mirin"], "", "no_pork_alcohol"),
+    (["500g beef sausages", "1 onion"], "no_pork_alcohol", ""),
+    (["500g sausages", "1 onion"], "", "no_pork_alcohol"),
+    (["500g hamburger mince", "1 ginger root"], "no_pork_alcohol", ""),
+])
+def test_the_later_diets(lines, fit, not_fit):
+    found = fits(lines)[0]
+    assert set(fit.split()) <= set(found) and not set(not_fit.split()) & set(found), found
+
+
+def test_low_calorie_is_about_a_whole_meal():
+    soup = ["1 onion", "3 carrots", "1 cup lentils"]
+    assert "low_calorie" not in fits(soup)[0]  # nobody counted
+    assert "low_calorie" in fits(soup, numbers(30, 9, 14, kcal=260), title="Lentil soup", category="soup")[0]
+    assert "low_calorie" not in fits(soup, numbers(30, 9, 14, kcal=520), category="soup")[0]
+    # one garlic bread ball has 75 kcal because it's small
+    assert "low_calorie" not in fits(["3 cups flour", "50g butter"], numbers(10, 0, 2, kcal=75), title="Garlic bread", category="bread")[0]
+
+
+def test_what_isnt_in_the_list_isnt_promised():
+    # the title gives it away, or a cake came in without its batter
+    assert "nut_free" not in fits(["500g chicken", "1 onion"], title="Satay chicken")[0]
+    assert "egg_free" not in fits(["500g herbs", "1 onion"], title="کوکو سبزی")[0]
+    assert not {"nut_free", "egg_free"} & set(fits(["100g butter", "1 tsp vanilla"], title="Butter cake", category="dessert")[0])
+    # an ingredient nobody knows: only what the AI says, and never against what is known
+    odd = ["500g zizzle", "50g almonds"]
+    assert fits(odd)[0] == []
+    assert fits(odd, said=["nut_free", "egg_free", "paleo"])[0] == ["paleo", "egg_free"]
+
+
+def test_older_ai_answers_are_asked_again_when_there_are_more_diets(clients, monkeypatch):  # noqa: F811
+    owner, _ = clients
+    recipe = owner.post("/api/recipes", json={"title": "Zizzle bowl", "ingredients": ["2 cups zizzle"]}).json()["id"]
+    db.execute("UPDATE recipes SET diets_ai = '[\"vegan\"]', diets_from = 'ai', category_from = 'title' WHERE id = ?", (recipe,))
+    settings.put("diets_known", "keto")
+    categories.sort_saved()
+    row = db.one("SELECT diets, diets_from FROM recipes WHERE id = ?", (recipe,))
+    assert row["diets_from"] == "unclear" and "vegan" in json.loads(row["diets"])  # kept until there's a new answer
+    assert settings.get("diets_known") == ",".join(diets.NAMES)

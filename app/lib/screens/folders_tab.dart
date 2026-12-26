@@ -283,24 +283,15 @@ class _FolderTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final covers = folder.covers;
-    Widget mosaic;
+    Widget cover;
     if (covers.isEmpty) {
-      mosaic = Container(
+      cover = Container(
         color: theme.colorScheme.primaryContainer,
         alignment: Alignment.center,
         child: Icon(Icons.folder_outlined, size: 40, color: theme.colorScheme.onPrimaryContainer),
       );
-    } else if (covers.length < 4) {
-      mosaic = NetImage(covers.first);
     } else {
-      mosaic = GridView.count(
-        crossAxisCount: 2,
-        physics: const NeverScrollableScrollPhysics(),
-        padding: EdgeInsets.zero,
-        mainAxisSpacing: 2,
-        crossAxisSpacing: 2,
-        children: [for (final cover in covers.take(4)) NetImage(cover)],
-      );
+      cover = NetImage(covers.first);
     }
     final detail = [
       '${folder.recipeCount} recipe${folder.recipeCount == 1 ? '' : 's'}',
@@ -313,7 +304,7 @@ class _FolderTile extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // the picture takes whatever height the name and count leave, so the tile always fits its space
-          Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(18), child: mosaic)),
+          Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(18), child: cover)),
           const SizedBox(height: 8),
           Row(
             children: [
