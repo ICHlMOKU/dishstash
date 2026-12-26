@@ -687,6 +687,61 @@ def test_a_post_nobody_could_read_says_what_the_site_answered(clients, monkeypat
     assert job["message"] == "Couldn't read that TikTok post. TikTok answered: Video not available, status code 0.", job["message"]
 
 
+def test_tiktok_is_asked_as_a_desktop_browser_and_again_without_the_sign_in(tmp_path, monkeypatch):
+    import sys
+    import types
+
+    from app import db, logins, videos
+    from app.importers import social
+
+    asked = []
+
+    class Fake:
+        def __init__(self, options):
+            self.options = options
+            asked.append(options)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def _refuse_signed_in(self):
+            if "cookiefile" in self.options and "tiktok.*" in self.options["allowed_extractors"]:
+                raise Exception("ERROR: [TikTok] 77: Video not available, status code 0; please report this issue")
+
+        def extract_info(self, url, download=False):
+            self._refuse_signed_in()
+            return {"description": "Garlic noodles", "duration": 9, "webpage_url": url}
+
+        def download(self, urls):
+            self._refuse_signed_in()
+            path = self.options["outtmpl"].replace("%(ext)s", "mp4")
+            open(path, "wb").write(b"\0\0\0\x18ftypmp42" + b"\0" * 64)
+
+    fake = types.ModuleType("yt_dlp")
+    fake.YoutubeDL = Fake
+    fake.utils = types.SimpleNamespace(match_filter_func=lambda text: None)
+    monkeypatch.setitem(sys.modules, "yt_dlp", fake)
+    monkeypatch.setattr(social.net, "check_url", lambda url: None)
+    monkeypatch.setattr(logins, "current", lambda platform: tmp_path / "cookies.txt")
+
+    url = "https://www.tiktok.com/@chef/video/77"
+    assert social._ytdlp_info(url, "tiktok")["description"] == "Garlic noodles"
+    assert social.read_problem() == ""
+    assert ["cookiefile" in o for o in asked] == [True, False]
+    name = videos.download_with_ytdlp(url, "tiktok")
+    assert name and videos.problem() == ""
+    (db.VIDEO_DIR / name).unlink()
+    # a phone's User-Agent gets TikTok's phone page, with no video in it
+    assert all("http_headers" not in o for o in asked)
+
+    asked.clear()
+    social._ytdlp_info("https://www.instagram.com/reel/abc/", "instagram")
+    assert len(asked) == 1 and asked[0]["http_headers"]["User-Agent"] == social.BROWSER_UA and "cookiefile" in asked[0]
+
+
 def test_older_database_gets_the_video_column(tmp_path, monkeypatch):
     import sqlite3
 

@@ -3,6 +3,13 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.13.6] - 2026-12-27
+
+### Fixed
+- **TikTok imports**: the server told TikTok it was an Android phone, and TikTok gives phones a page without the
+  video in it ("Video not available, status code 0"). It now asks as a desktop browser.
+- When TikTok refuses a post to your saved sign-in, the import tries again without it.
+
 ## [1.13.5] - 2026-12-26
 
 ### Fixed

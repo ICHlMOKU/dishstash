@@ -14,7 +14,7 @@ from pathlib import Path
 
 import httpx
 
-from . import cloud, db, logins, media, net, settings
+from . import cloud, db, media, net, settings
 from .images import BROWSER_UA
 
 log = logging.getLogger("dishstash.videos")
@@ -137,9 +137,10 @@ def download_with_ytdlp(page_url: str, platform: str) -> str | None:
         "socket_timeout": 20,
         "max_filesize": MAX_BYTES,
         "match_filter": yt_dlp.utils.match_filter_func(f"duration < {MAX_SECONDS}"),
-        "http_headers": {"User-Agent": BROWSER_UA},
     }
-    from .importers.social import YtdlpLog, ytdlp_safety
+    from .importers.social import YtdlpLog, ytdlp_identity, ytdlp_safety, ytdlp_sign_ins
+
+    options.update(ytdlp_identity(platform))
 
     options["logger"] = YtdlpLog()
 
@@ -149,15 +150,17 @@ def download_with_ytdlp(page_url: str, platform: str) -> str | None:
         log.info("Not downloading %s: %s", page_url, exc)
         _problem.set(str(exc))
         return None
-    cookies = logins.current(platform)  # the importing person's own sign-in, or the admin's when shared
-    if cookies is not None:
-        options["cookiefile"] = str(cookies)
-    try:
-        with yt_dlp.YoutubeDL(options) as ydl:
-            ydl.download([page_url])
-    except Exception as exc:
-        log.info("yt-dlp couldn't download the video of %s: %s", page_url, str(exc)[:300])
-        _problem.set(f"the download failed: {_why(exc)}")
+    for cookies in ytdlp_sign_ins(platform):  # the importing person's own sign-in, or the admin's when shared
+        signed_in = {"cookiefile": str(cookies)} if cookies is not None else {}
+        try:
+            with yt_dlp.YoutubeDL({**options, **signed_in}) as ydl:
+                ydl.download([page_url])
+            _problem.set("")
+            break
+        except Exception as exc:
+            log.info("yt-dlp couldn't download the video of %s (%s): %s", page_url,
+                     "signed in" if signed_in else "not signed in", str(exc)[:300])
+            _problem.set(f"the download failed: {_why(exc)}")
     files = [p for p in db.VIDEO_DIR.glob(f"{stem}.*") if not p.name.endswith((".part", ".ytdl"))]
     for leftover in db.VIDEO_DIR.glob(f"{stem}.*"):
         if leftover not in files[:1]:

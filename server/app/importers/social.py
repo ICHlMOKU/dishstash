@@ -86,6 +86,20 @@ def ytdlp_safety(url: str, platform: str) -> dict:
     return {"allowed_extractors": YTDLP_SITES.get(platform, [r"(?!)"])}
 
 
+def ytdlp_identity(platform: str) -> dict:
+    """The browser yt-dlp says it is. For TikTok, nothing of ours: a phone's User-Agent gets TikTok's phone page,
+    which carries no video data ("Video not available, status code 0"), and setting one also overrides the desktop
+    browser yt-dlp impersonates. The other sites keep the one they have always worked with."""
+    return {} if platform == "tiktok" else {"http_headers": {"User-Agent": BROWSER_UA}}
+
+
+def ytdlp_sign_ins(platform: str) -> list[Path | None]:
+    """The sign-ins to try, in order. TikTok can refuse a public post to an old sign-in, or one made in another
+    browser, that it shows to anyone signed out: so for TikTok, signed in first, then without."""
+    cookies = logins.current(platform)
+    return [cookies, None] if cookies is not None and platform == "tiktok" else [cookies]
+
+
 @dataclass
 class Post:
     url: str
@@ -119,13 +133,6 @@ def instagram_shortcode(url: str) -> str | None:
     return m.group(1) if m else None
 
 
-def _use_login(options: dict, platform: str) -> None:
-    """The importing person's sign-in for that site (or the admin's, when the admin shares theirs)."""
-    cookies = logins.current(platform)
-    if cookies is not None:
-        options["cookiefile"] = str(cookies)
-
-
 def _ytdlp_info(url: str, platform: str) -> dict | None:
     try:
         import yt_dlp
@@ -137,21 +144,24 @@ def _ytdlp_info(url: str, platform: str) -> dict | None:
         "skip_download": True,
         "noplaylist": True,
         "socket_timeout": 20,
-        "http_headers": {"User-Agent": BROWSER_UA},
+        **ytdlp_identity(platform),
     }
     try:
         options.update(ytdlp_safety(url, platform))
     except net.Blocked as exc:
         log.info("Not reading %s: %s", url, exc)
         return None
-    _use_login(options, platform)
-    try:
-        with yt_dlp.YoutubeDL(options) as ydl:
-            info = ydl.extract_info(url, download=False)
-    except Exception as exc:
-        log.info("yt-dlp couldn't read %s: %s", url, str(exc)[:300])
-        _read_problem.set(short_error(exc))
-        return None
+    info = None
+    for cookies in ytdlp_sign_ins(platform):
+        signed_in = {"cookiefile": str(cookies)} if cookies is not None else {}
+        try:
+            with yt_dlp.YoutubeDL({**options, **signed_in}) as ydl:
+                info = ydl.extract_info(url, download=False)
+            _read_problem.set("")
+            break
+        except Exception as exc:
+            log.info("yt-dlp couldn't read %s (%s): %s", url, "signed in" if signed_in else "not signed in", str(exc)[:300])
+            _read_problem.set(short_error(exc))
     if info and info.get("_type") == "playlist" and info.get("entries"):
         first = next((e for e in info["entries"] if e), None)
         if first:
