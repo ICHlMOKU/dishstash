@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
@@ -13,8 +14,9 @@ import 'fridge_screen.dart';
 import 'recipe_screen.dart';
 import 'settings_screen.dart';
 
-/// Every recipe you've saved: a search, what's at home, one Filter button, your latest save large, then all the others.
-/// Kept this bare on purpose: everything that narrows the list down is behind Filter, or sorted in the Folders tab.
+/// Every recipe you've saved: your latest one fills the top of the screen, then a search and a plain list of the others.
+/// Kept this bare on purpose: everything that narrows the list down is behind the filter button, or sorted in the
+/// Folders tab.
 class RecipesTab extends StatefulWidget {
   const RecipesTab({super.key});
 
@@ -44,8 +46,8 @@ class _RecipesTabState extends State<RecipesTab> {
 
   static const _sorts = {'new': 'Newest', 'old': 'Oldest', 'az': 'A to Z', 'quick': 'Quickest', 'cooked': 'Most cooked'};
 
-  /// How many recipes you need before the latest one is shown large.
-  static const _largeFrom = 3;
+  /// Scrolled so far that recipes would run under the clock and battery, which then get a plain background.
+  bool _past = false;
 
   @override
   void didChangeDependencies() {
@@ -200,68 +202,48 @@ class _RecipesTabState extends State<RecipesTab> {
       if (_from != null) _from == 'manual' ? 'Yours' : sourceName(_from!),
       if (_sort != 'new') _sorts[_sort]!,
     ];
-    final latest = !searching && picked.isEmpty && all != null && all.length >= _largeFrom ? all.first : null;
-    return RefreshIndicator(
-      onRefresh: () async {
-        await Future.wait([_load(), state.loadJobs()]);
-      },
-      child: CustomScrollView(
-        slivers: [
-          SliverSafeArea(
-            bottom: false,
-            sliver: SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 14, 14, 0),
-                child: Row(
-                  children: [
-                    Expanded(child: Text("What's cooking?", style: theme.textTheme.headlineMedium)),
-                    const SizedBox(width: 12),
-                    IconButton(
-                      tooltip: 'Settings',
-                      onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SettingsScreen())),
-                      icon: Avatar(state.user?.displayName ?? '', size: 40),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-              child: _SearchBar(controller: _search, onChanged: _onSearch, onClear: _clearSearch),
-            ),
-          ),
-          if (all != null && all.isNotEmpty)
+    // the latest one with a photo, when there are others to list under it
+    final latest = searching || picked.isNotEmpty || all == null || all.length < 2
+        ? null
+        : all.where((recipe) => recipe.image?.isNotEmpty ?? false).firstOrNull;
+    final inset = MediaQuery.paddingOf(context).top;
+    final topHeight = (MediaQuery.sizeOf(context).height * 0.52).clamp(300.0, 520.0);
+    final settings = _SettingsButton(name: state.user?.displayName ?? '');
+    final scroll = CustomScrollView(
+      slivers: [
+          if (latest != null)
             SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-                child: Row(
-                  children: [
-                    _Pill(
-                      key: const ValueKey('what-can-i-cook'),
-                      icon: Icons.kitchen_outlined,
-                      label: "What's at home?",
-                      onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const FridgeScreen())),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Align(
-                        alignment: AlignmentDirectional.centerEnd,
-                        child: _Pill(
-                          key: const ValueKey('filter'),
-                          icon: Icons.tune_rounded,
-                          label: picked.isEmpty ? 'Filter' : picked.join(', '),
-                          selected: picked.isNotEmpty,
-                          onTap: () => _chooseFilter(all),
-                        ),
-                      ),
-                    ),
-                  ],
+              key: const ValueKey('top-photo'),
+              child: _LatestPhoto(recipe: latest, first: latest == all!.first, height: topHeight, corner: settings, onTap: () => _open(latest)),
+            )
+          else
+            SliverSafeArea(
+              key: const ValueKey('top-title'),
+              bottom: false,
+              sliver: SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 12, 14, 12),
+                  child: Row(children: [const Expanded(child: PageTitle('Recipes')), const SizedBox(width: 12), settings]),
                 ),
               ),
             ),
-          const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.only(top: 8), child: ImportJobsStrip())),
+          // keyed, so it keeps the keyboard when the photo above it makes room for what you search
+          SliverToBoxAdapter(
+            key: const ValueKey('search'),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+              child: Row(
+                children: [
+                  Expanded(child: _SearchBar(controller: _search, onChanged: _onSearch, onClear: _clearSearch)),
+                  if (all != null && all.isNotEmpty) ...[
+                    const SizedBox(width: 10),
+                    _FilterButton(on: picked.isNotEmpty, onTap: () => _chooseFilter(all)),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.only(top: 12), child: ImportJobsStrip())),
           if (_error != null && all == null)
             SliverFillRemaining(
               hasScrollBody: false,
@@ -298,13 +280,105 @@ class _RecipesTabState extends State<RecipesTab> {
                     ),
             )
           else ...[
-            if (latest != null) SliverToBoxAdapter(child: _LatestCard(recipe: latest, onTap: () => _open(latest))),
             SliverToBoxAdapter(
-              child: _SectionHeader(title: searching ? 'Found' : (picked.isEmpty ? 'All recipes' : picked.first), count: shown.length),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        searching ? 'Found' : (picked.isEmpty ? 'Your recipes' : picked.join(', ')),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleLarge,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    if (picked.isNotEmpty)
+                      _Pill(key: const ValueKey('show-all'), icon: Icons.close_rounded, label: 'Show all', onTap: _clearFilter)
+                    else if (!searching)
+                      _Pill(
+                        key: const ValueKey('what-can-i-cook'),
+                        icon: Icons.kitchen_outlined,
+                        label: "What's at home?",
+                        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const FridgeScreen())),
+                      ),
+                  ],
+                ),
+              ),
             ),
-            RecipeGrid(recipes: latest == null ? shown : shown.skip(1).toList(), onTap: _open, bottomPadding: 32),
+            _RecipeList(recipes: [for (final recipe in shown) if (recipe != latest) recipe], onTap: _open),
           ],
         ],
+    );
+    return NotificationListener<ScrollUpdateNotification>(
+      onNotification: (moved) {
+        final past = moved.metrics.axis == Axis.vertical && moved.metrics.pixels > (latest == null ? 1 : topHeight - inset - 28);
+        if (moved.depth == 0 && past != _past) setState(() => _past = past);
+        return false;
+      },
+      child: Stack(
+        children: [
+          RefreshIndicator(
+            onRefresh: () async {
+              await Future.wait([_load(), state.loadJobs()]);
+            },
+            child: scroll,
+          ),
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: inset,
+            child: IgnorePointer(
+              child: AnimatedOpacity(
+                opacity: _past ? 1 : 0,
+                duration: const Duration(milliseconds: 160),
+                child: ColoredBox(color: theme.colorScheme.surface),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Your picture in the corner, which opens the settings.
+class _SettingsButton extends StatelessWidget {
+  const _SettingsButton({required this.name});
+
+  final String name;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+        tooltip: 'Settings',
+        onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SettingsScreen())),
+        icon: Avatar(name, size: 40),
+      );
+}
+
+/// The round button beside the search. Dark while something is picked.
+class _FilterButton extends StatelessWidget {
+  const _FilterButton({required this.on, required this.onTap});
+
+  final bool on;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Tooltip(
+      message: 'Filter and sort',
+      child: Material(
+        key: const ValueKey('filter'),
+        color: on ? scheme.onSurface : scheme.surfaceContainerLow,
+        shape: const CircleBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: SizedBox(width: 54, height: 54, child: Icon(Icons.tune_rounded, size: 22, color: on ? scheme.surface : scheme.onSurface)),
+        ),
       ),
     );
   }
@@ -435,95 +509,178 @@ class _SearchBar extends StatelessWidget {
   }
 }
 
-class _SectionHeader extends StatelessWidget {
-  const _SectionHeader({required this.title, this.count});
+/// Your latest save, across the whole top of the screen, behind the clock and battery too.
+class _LatestPhoto extends StatelessWidget {
+  const _LatestPhoto({required this.recipe, required this.first, required this.height, required this.corner, required this.onTap});
 
-  final String title;
-  final int? count;
+  final RecipeSummary recipe;
+
+  /// Nothing was saved after it.
+  final bool first;
+  final double height;
+  final Widget corner;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 18, 20, 12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          Expanded(child: Text(title, style: theme.textTheme.titleLarge)),
-          if (count != null) Text('$count', style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w700)),
-        ],
+    const soft = TextStyle(fontFamily: bodyFont, fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xE6FFFFFF));
+    final minutes = minutesText(recipe.totalMinutes);
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light.copyWith(statusBarColor: Colors.transparent),
+      child: GestureDetector(
+        key: const ValueKey('latest'),
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        child: SizedBox(
+          height: height,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              NetImage(recipe.image),
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    stops: [0, 0.24, 0.45, 1],
+                    colors: [Color(0x800B1512), Color(0x000B1512), Color(0x000B1512), Color(0xF20B1512)],
+                  ),
+                ),
+              ),
+              Positioned(top: MediaQuery.paddingOf(context).top + 4, right: 12, child: corner),
+              Positioned(
+                left: 24,
+                right: 24,
+                bottom: 56,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(first ? 'Just saved' : 'Saved lately', style: soft.copyWith(color: Palette.saffronBright, fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 6),
+                    Text(
+                      recipe.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.displaySmall?.copyWith(color: Colors.white, height: 1.12),
+                    ),
+                    if (minutes.isNotEmpty || recipe.hasVideo) ...[
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          if (minutes.isNotEmpty) ...[
+                            const Icon(Icons.schedule_rounded, size: 17, color: Color(0xE6FFFFFF)),
+                            const SizedBox(width: 6),
+                            Text(minutes, style: soft),
+                            const SizedBox(width: 18),
+                          ],
+                          if (recipe.hasVideo) ...[
+                            const Icon(Icons.play_circle_outline_rounded, size: 18, color: Color(0xE6FFFFFF)),
+                            const SizedBox(width: 6),
+                            const Text('Video', style: soft),
+                          ],
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              // the page slides over the photo with round corners
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: -1,
+                height: 29,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.surface,
+                    borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
 }
 
-/// Your latest save, large.
-class _LatestCard extends StatelessWidget {
-  const _LatestCard({required this.recipe, required this.onTap});
+/// The other recipes, one under another: a small photo, the name, how long it takes. Two beside each other on a tablet.
+class _RecipeList extends StatelessWidget {
+  const _RecipeList({required this.recipes, required this.onTap});
 
-  final RecipeSummary recipe;
-  final VoidCallback onTap;
+  final List<RecipeSummary> recipes;
+  final void Function(RecipeSummary) onTap;
+
+  static const _photo = 92.0;
 
   @override
   Widget build(BuildContext context) {
-    final minutes = minutesText(recipe.totalMinutes);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-      child: AspectRatio(
-        aspectRatio: 1.35,
-        child: Material(
-          key: const ValueKey('latest'),
-          borderRadius: BorderRadius.circular(26),
-          clipBehavior: Clip.antiAlias,
-          color: Theme.of(context).colorScheme.surfaceContainerLow,
-          child: InkWell(
-            onTap: onTap,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                NetImage(recipe.image),
-                const DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      stops: [0.4, 1],
-                      colors: [Color(0x00000000), Color(0xE60B1512)],
-                    ),
-                  ),
-                ),
-                if (recipe.hasVideo) const Positioned(top: 14, right: 14, child: PlayMark(size: 34)),
-                Positioned(
-                  left: 20,
-                  right: 20,
-                  bottom: 18,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final scaler = MediaQuery.textScalerOf(context);
+    final words = scaler.scale(17) * 1.25 * 2 + 8 + scaler.scale(13) * 1.4 + 2;
+    return SliverPadding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 32),
+      sliver: SliverGrid(
+        gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+          maxCrossAxisExtent: 620,
+          crossAxisSpacing: 16,
+          mainAxisExtent: (words > _photo ? words : _photo) + 20,
+        ),
+        delegate: SliverChildBuilderDelegate(
+          (context, index) {
+            final recipe = recipes[index];
+            final minutes = minutesText(recipe.totalMinutes);
+            return Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                onTap: () => onTap(recipe),
+                borderRadius: BorderRadius.circular(24),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+                  child: Row(
                     children: [
-                      Text(
-                        minutes.isEmpty ? 'Just saved' : 'Just saved, $minutes',
-                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Palette.saffronBright),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(20),
+                        child: SizedBox(width: _photo, height: _photo, child: NetImage(recipe.image)),
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        recipe.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontFamily: titleFont,
-                          fontFamilyFallback: fallbackFonts,
-                          fontSize: 24,
-                          fontWeight: FontWeight.w800,
-                          height: 1.15,
-                          color: Colors.white,
+                      const SizedBox(width: 18),
+                      Expanded(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              recipe.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleMedium?.copyWith(fontSize: 17, height: 1.25),
+                            ),
+                            if (minutes.isNotEmpty || recipe.hasVideo || recipe.favourite) ...[
+                              const SizedBox(height: 6),
+                              Row(
+                                children: [
+                                  if (minutes.isNotEmpty) ...[Text(minutes, style: theme.textTheme.bodySmall), const SizedBox(width: 10)],
+                                  if (recipe.hasVideo) ...[
+                                    Icon(Icons.play_circle_outline_rounded, size: 17, color: scheme.onSurfaceVariant, semanticLabel: 'With video'),
+                                    const SizedBox(width: 10),
+                                  ],
+                                  if (recipe.favourite)
+                                    Icon(Icons.favorite_rounded, size: 16, color: scheme.error, semanticLabel: 'Favourite'),
+                                ],
+                              ),
+                            ],
+                          ],
                         ),
                       ),
                     ],
                   ),
                 ),
-              ],
-            ),
-          ),
+              ),
+            );
+          },
+          childCount: recipes.length,
         ),
       ),
     );

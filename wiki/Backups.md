@@ -11,7 +11,7 @@ The download and upload links work once, within 15 minutes; tap the button again
 ## Server backups (admin)
 
 <p>
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/16_backups.png" width="40%" alt="Backups">
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/16_backups.png" width="40%" alt="Backups">
 </p>
 
 Settings → **Backups**.

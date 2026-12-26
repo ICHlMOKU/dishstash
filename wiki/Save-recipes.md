@@ -4,13 +4,13 @@ In Instagram, TikTok, Facebook, YouTube, Pinterest or your browser, tap **Share 
 
 ## Finding recipes
 
-The **Recipes** tab shows your latest save large and the others under it. Search looks in names and ingredients. **Filter** narrows the list down (favourites, with video, 30 minutes or less, where it was saved from) and changes the order; the button says what's picked. For kinds of dishes and diets, see the **Folders** tab ([below](#categories)).
+The **Recipes** tab opens with your latest recipe across the top and lists the others under it. Search looks in names and ingredients. The **filter button** beside it narrows the list down (favourites, with video, 30 minutes or less, where it was saved from) and changes the order; the page then says what's picked, and **Show all** clears it. For kinds of dishes and diets, see the **Folders** tab ([below](#categories)).
 
 ## Inside Dishstash
 
 <p>
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/01_recipes.png" width="40%" alt="The recipe list">
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/02_add_recipe.png" width="40%" alt="Adding a recipe">
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/01_recipes.png" width="40%" alt="The recipe list">&nbsp;&nbsp;
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/02_add_recipe.png" width="40%" alt="Adding a recipe">
 </p>
 
 Tap the **+** in the middle of the bottom bar:
@@ -25,8 +25,8 @@ Any recipe can be edited afterwards (⋮ → Edit recipe).
 ## Categories
 
 <p>
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/06b_category.png" width="40%" alt="Only the kebabs">
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/04l_pick_category.png" width="40%" alt="Picking another category">
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/06b_category.png" width="40%" alt="Only the kebabs">&nbsp;&nbsp;
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/04l_pick_category.png" width="40%" alt="Picking another category">
 </p>
 
 Every recipe is sorted by itself into the kind of dish it is: Rice, Kebabs, Stews & curries, Soups, Pizza, Pasta & noodles, Burgers & sandwiches, Breads, Sauces & dips, Salads, Chicken, Meat, Fish & seafood, Eggs & breakfast, Vegetables, Starters & snacks, Cakes & sweets, Drinks, Pickles & jams, or Other. The **Folders** tab lists the ones you have under **By dish**, the fullest first. Tap one to open it; the buttons at its top narrow it down by [diet](#diets).
@@ -40,8 +40,8 @@ A recipe has one category. For your own groups, such as "Nowruz" or "Mum's", mak
 ## Diets
 
 <p>
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/06c_diet.png" width="40%" alt="Only the keto recipes">
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/04m_pick_diets.png" width="40%" alt="Changing a recipe's diets">
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/06c_diet.png" width="40%" alt="Only the keto recipes">&nbsp;&nbsp;
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/04m_pick_diets.png" width="40%" alt="Changing a recipe's diets">
 </p>
 
 The **Folders** tab lists these under **By diet**. A recipe has one category but can fit several diets:

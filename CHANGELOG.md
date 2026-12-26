@@ -3,6 +3,13 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.20.0] - 2026-12-27
+
+### Changed
+- **A new first page.** Your latest recipe fills the top of the screen. Under it are the search, one filter button, and a
+  plain list: a small photo, the name, and how long it takes.
+- **New pictures** on the GitHub page and in the guide, each showing one thing the app does.
+
 ## [1.19.0] - 2026-12-27
 
 ### Changed

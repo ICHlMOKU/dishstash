@@ -1,9 +1,9 @@
 ## The recipe page
 
 <p>
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/03_recipe.png" width="32%" alt="A recipe">
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/04_recipe_ingredients.png" width="32%" alt="Ingredients">
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/04e_recipe_nutrition.png" width="32%" alt="Nutrition">
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/03_recipe.png" width="32%" alt="A recipe">&nbsp;&nbsp;
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/04_recipe_ingredients.png" width="32%" alt="Ingredients">&nbsp;&nbsp;
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/04e_recipe_nutrition.png" width="32%" alt="Nutrition">
 </p>
 
 The photo or video, the source (tap to open the original), times, then three tabs: **Ingredients**, **Steps** and **Notes**. The calories open the nutrition card.
@@ -27,9 +27,9 @@ Weights and liquids convert directly. Cups and spoons of common ingredients (flo
 **Start cooking** shows one step at a time in big type and keeps the screen on. The first page lists the ingredients to get out; **Ingredients** at the top shows them again at any step.
 
 <p>
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/05_cooking_mode.png" width="32%" alt="Cooking mode">
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/05b_cooking_timer.png" width="32%" alt="A timer running, hands-free on">
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/05c_pick_timer.png" width="32%" alt="Picking any time">
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/05_cooking_mode.png" width="32%" alt="Cooking mode">&nbsp;&nbsp;
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/05b_cooking_timer.png" width="32%" alt="A timer running, hands-free on">&nbsp;&nbsp;
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/05c_pick_timer.png" width="32%" alt="Picking any time">
 </p>
 
 ### Timers
@@ -63,8 +63,8 @@ The listening is your phone's own: which languages it understands depends on the
 
 ## Favourites, "I cooked it" and your own note
 
-- The **heart** at the top of a recipe makes it a favourite. To see only those, tap **Filter** on the Recipes tab and pick **Favourites**.
-- **I cooked it** counts how often you made it and when you last did (tap it again to add one or take the last one back). **Filter** → **Most cooked** shows your regulars first.
+- The **heart** at the top of a recipe makes it a favourite. To see only those, tap the **filter button** beside the search on the Recipes tab and pick **Favourites**.
+- **I cooked it** counts how often you made it and when you last did (tap it again to add one or take the last one back). **Most cooked**, behind the same button, shows your regulars first.
 - **Notes → Add your own note** is for what you'd change next time.
 
 These are yours alone, also on recipes in a shared folder, and they are part of your export.
@@ -72,8 +72,8 @@ These are yours alone, also on recipes in a shared folder, and they are part of 
 ## Read a recipe in another language
 
 <p>
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/04h_translate.png" width="40%" alt="Choosing a language">
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/04i_recipe_translated.png" width="40%" alt="The recipe in Persian">
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/04h_translate.png" width="40%" alt="Choosing a language">&nbsp;&nbsp;
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/04i_recipe_translated.png" width="40%" alt="The recipe in Persian">
 </p>
 
 **Translate** on the recipe page (it needs an [AI](Smart-import)) puts the whole recipe in English, Persian, Arabic, Turkish, Spanish or another of 18 languages. The recipe itself doesn't change: the translation is kept beside it and opens at once the next time. Servings, units, cooking mode and the grocery list all follow the language you're reading. If the recipe is edited, it is translated again when you ask. A translation is one AI use.
@@ -81,7 +81,7 @@ These are yours alone, also on recipes in a shared folder, and they are part of 
 ## What can I cook?
 
 <p>
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/19_what_can_i_cook.png" width="40%" alt="What can I cook?">
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/19_what_can_i_cook.png" width="40%" alt="What can I cook?">
 </p>
 
 The **What's at home?** button on the Recipes tab. Type what you have (**chicken, rice, onions**, in English or Persian), and your recipes are listed with the fewest missing ingredients first. The basket button puts only what's missing on your grocery list. Salt, pepper, oil and water are taken as always at home. It uses no AI.

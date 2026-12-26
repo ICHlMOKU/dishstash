@@ -2,7 +2,6 @@
 // Not part of the normal test run. Run with: flutter test test/screenshots.dart
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:dishstash/api/models.dart';
@@ -43,7 +42,7 @@ final _shotKey = GlobalKey();
 final Map<String, Uint8List> _pictures = {};
 
 const _recipes = [
-  {'id': 9, 'diets': ['keto', 'low_carb', 'high_protein', 'gluten_free', 'dairy_free'], 'category': 'kebab', 'title': 'کوبیده مرغ دو رنگ', 'image': '/images/6.jpg', 'source_kind': 'instagram', 'total_minutes': 50, 'has_video': true},
+  {'id': 9, 'diets': ['keto', 'low_carb', 'high_protein', 'gluten_free', 'dairy_free'], 'category': 'kebab', 'title': 'کوبیده مرغ دو رنگ', 'image': '/images/9.jpg', 'source_kind': 'instagram', 'total_minutes': 50, 'has_video': true},
   {'id': 1, 'diets': ['keto', 'low_carb', 'high_protein', 'gluten_free'], 'category': 'kebab', 'title': 'Joojeh Kabab', 'image': '/images/1.jpg', 'source_kind': 'instagram', 'total_minutes': 45, 'has_video': true},
   {'id': 2, 'diets': ['high_protein', 'gluten_free', 'dairy_free'], 'category': 'stew', 'title': 'Ghormeh Sabzi', 'image': '/images/2.jpg', 'source_kind': 'web', 'total_minutes': 200},
   {'id': 3, 'diets': ['carnivore', 'keto', 'low_carb', 'gluten_free'], 'category': 'chicken', 'title': 'Crispy Garlic Butter Chicken Thighs', 'image': '/images/3.jpg', 'source_kind': 'tiktok', 'total_minutes': 35, 'has_video': true},
@@ -110,7 +109,7 @@ final _persian = {
   'id': 9,
   'title': 'کوبیده مرغ دو رنگ',
   'description': '',
-  'image': '/images/6.jpg',
+  'image': '/images/9.jpg',
   'video': '/videos/9.mp4',
   'source_url': 'https://www.instagram.com/p/example2/',
   'source_kind': 'instagram',
@@ -543,67 +542,6 @@ Future<void> _loadFonts() async {
   }
 }
 
-/// A top-down "plate on a table" picture standing in for a recipe photo.
-Future<Uint8List> _foodPicture(int seed) async {
-  const w = 600.0;
-  const h = 750.0;
-  const palettes = [
-    [Color(0xFF8A5A3B), Color(0xFF5E3B25), Color(0xFFF7F2EA), Color(0xFFE59A2B), Color(0xFF6E8B3D)],
-    [Color(0xFF3E4A3F), Color(0xFF2A322B), Color(0xFFF3EFE6), Color(0xFF4F6B2A), Color(0xFF9C3B2A)],
-    [Color(0xFFB98B5E), Color(0xFF8C6239), Color(0xFFFFFFFF), Color(0xFFD9822B), Color(0xFF3F7D3A)],
-    [Color(0xFF2F3A44), Color(0xFF1F272E), Color(0xFFF5F1E8), Color(0xFFF1D27A), Color(0xFFB8C94A)],
-    [Color(0xFF9C6B45), Color(0xFF6C4429), Color(0xFFFBF7F0), Color(0xFFF2C14E), Color(0xFFB23A2E)],
-    [Color(0xFFD8CFC2), Color(0xFFB7AB9A), Color(0xFFFFFFFF), Color(0xFFD94F3D), Color(0xFF5E9A4A)],
-    [Color(0xFF7A5236), Color(0xFF55371F), Color(0xFFF4EEE4), Color(0xFFB9824D), Color(0xFFE9D3A8)],
-    [Color(0xFF4B5A3C), Color(0xFF33402A), Color(0xFFF8F4EC), Color(0xFF6C8F2F), Color(0xFFF0E2B6)],
-  ];
-  final p = palettes[seed % palettes.length];
-  final random = math.Random(seed * 7919);
-  final recorder = ui.PictureRecorder();
-  final canvas = Canvas(recorder, const Rect.fromLTWH(0, 0, w, h));
-  canvas.drawRect(
-    const Rect.fromLTWH(0, 0, w, h),
-    Paint()..shader = ui.Gradient.linear(Offset.zero, const Offset(w, h), [p[0], p[1]]),
-  );
-  final grain = Paint()
-    ..color = const Color(0x16000000)
-    ..strokeWidth = 4;
-  for (var y = 10.0; y < h; y += 38) {
-    canvas.drawLine(Offset(0, y), Offset(w, y + 24), grain);
-  }
-  const centre = Offset(w / 2 + 10, h / 2 + 20);
-  canvas.drawCircle(
-    centre + const Offset(14, 22),
-    250,
-    Paint()
-      ..color = const Color(0x44000000)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 26),
-  );
-  canvas.drawCircle(centre, 250, Paint()..color = p[2]);
-  canvas.drawCircle(centre, 196, Paint()..color = Color.lerp(p[2], const Color(0xFF000000), 0.05)!);
-  for (var i = 0; i < 11; i++) {
-    final angle = random.nextDouble() * math.pi * 2;
-    final radius = random.nextDouble() * 80;
-    canvas.drawCircle(
-      centre + Offset(math.cos(angle) * radius, math.sin(angle) * radius),
-      52 + random.nextDouble() * 46,
-      Paint()..color = Color.lerp(p[3], const Color(0xFF000000), random.nextDouble() * 0.25)!,
-    );
-  }
-  for (var i = 0; i < 55; i++) {
-    final angle = random.nextDouble() * math.pi * 2;
-    final radius = random.nextDouble() * 150;
-    canvas.drawCircle(
-      centre + Offset(math.cos(angle) * radius, math.sin(angle) * radius),
-      3 + random.nextDouble() * 7,
-      Paint()..color = p[4],
-    );
-  }
-  final image = await recorder.endRecording().toImage(w.toInt(), h.toInt());
-  final data = await image.toByteData(format: ui.ImageByteFormat.png);
-  return data!.buffer.asUint8List();
-}
-
 Widget _app(AppState state, Widget home, {ThemeMode mode = ThemeMode.light}) {
   return AppScope(
     state: state,
@@ -630,8 +568,8 @@ Future<void> _prepare(WidgetTester tester) async {
   if (_pictures.isEmpty) {
     await tester.runAsync(() async {
       await _loadFonts();
-      for (var i = 1; i <= 8; i++) {
-        _pictures['$_server/images/$i.jpg'] = await _foodPicture(i);
+      for (var i = 1; i <= 9; i++) {
+        _pictures['$_server/images/$i.jpg'] = File('test/pictures/$i.jpg').readAsBytesSync();
       }
     });
   }
@@ -887,10 +825,19 @@ void main() {
     await _shoot(tester, '01d_filter');
     await tester.tap(find.text('Done'));
     await _settle(tester);
-    expect(find.text('With video, TikTok'), findsOneWidget, reason: 'the button says what is picked');
+    expect(find.text('With video, TikTok'), findsOneWidget, reason: 'the page says what is picked');
     expect(find.text('Crispy Garlic Butter Chicken Thighs'), findsOneWidget);
     expect(find.text('Ghormeh Sabzi'), findsNothing);
     expect(find.byKey(const ValueKey('latest')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('show-all')));
+    await _settle(tester);
+    expect(find.byKey(const ValueKey('latest')), findsOneWidget);
+    // the photo goes while you type, and the keyboard stays
+    await tester.tap(find.byType(TextField).first);
+    await tester.enterText(find.byType(TextField).first, 'rice');
+    await _settle(tester);
+    expect(find.byKey(const ValueKey('latest')), findsNothing);
+    expect(tester.testTextInput.isVisible, isTrue);
     await _finish(tester, state);
   });
 

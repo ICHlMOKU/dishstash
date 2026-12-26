@@ -12,8 +12,8 @@ By default everyone on the server uses the AI the admin set up in Smart import, 
 ## Limits
 
 <p>
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/13_people.png" width="40%" alt="People">
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/13b_people_limits.png" width="40%" alt="Setting limits">
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/13_people.png" width="40%" alt="People">&nbsp;&nbsp;
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/13b_people_limits.png" width="40%" alt="Setting limits">
 </p>
 
 Tap a person (or ⋮ → **Set limits**). Leave a box empty for no limit. Nobody has a limit until you set one, and the admin is never limited.

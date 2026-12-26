@@ -116,7 +116,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    // dark clock and battery on a light page; the big photo on the first page asks for white ones itself
+    final style = Theme.of(context).brightness == Brightness.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: style.copyWith(statusBarColor: Colors.transparent),
+      child: Scaffold(
       body: IndexedStack(
         index: _tab,
         children: [
@@ -141,6 +145,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             onAdd: () => showAddSheet(context),
           ),
         ],
+      ),
       ),
     );
   }

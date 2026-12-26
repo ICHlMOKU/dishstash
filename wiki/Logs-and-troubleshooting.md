@@ -3,7 +3,7 @@
 Settings → **Logs**, newest first. The first line of each entry says what happened; the small lines under it are the details.
 
 <p>
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/12_logs.png" width="40%" alt="The server log">
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/12_logs.png" width="40%" alt="The server log">
 </p>
 
 **Above the log** is what it's from. Server: its version and how long it has been running, how many recipes, videos and people it has, the AIs that are on, where videos are kept, the versions of the helper programs, and free disk space. This phone: the app's version, the phone and its Android version, the server's address and version, your account, and the network. These lines go along when you copy or share the log.

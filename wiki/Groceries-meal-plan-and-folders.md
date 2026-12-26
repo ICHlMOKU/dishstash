@@ -1,7 +1,7 @@
 <p>
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/08_groceries.png" width="32%" alt="Groceries">
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/07_meal_plan.png" width="32%" alt="The meal plan">
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/06_folders.png" width="32%" alt="Folders">
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/08_groceries.png" width="32%" alt="Groceries">&nbsp;&nbsp;
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/07_meal_plan.png" width="32%" alt="The meal plan">&nbsp;&nbsp;
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/06_folders.png" width="32%" alt="Folders">
 </p>
 
 ## Grocery lists

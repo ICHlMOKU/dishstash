@@ -24,7 +24,7 @@
 
 <br><br>
 
-<a href="https://github.com/ICHlMOKU/dishstash/releases/latest"><img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/hero.png" width="100%" alt="Dishstash on a phone: groceries, the recipe list, a recipe, cooking mode and nutrition"></a>
+<a href="https://github.com/ICHlMOKU/dishstash/releases/latest"><img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/hero.png" width="100%" alt="Dishstash on a phone: every recipe you love, in one place, on your own server"></a>
 
 </div>
 
@@ -78,60 +78,31 @@
 
 ## 📸 Screens
 
-### Save and find recipes
-Share a post or paste a link; everything you saved, searchable, in your folders and sorted by dish and diet.
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/show/save.png" width="100%" alt="Share a post, get a recipe: from Instagram, TikTok, YouTube or a website, with its video">
 
-<p>
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/01_recipes.png" width="32%" alt="The recipe list">
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/02_add_recipe.png" width="32%" alt="Adding a recipe">
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/06_folders.png" width="32%" alt="Folders">
-</p>
+<br>
 
-### The recipe page
-The video, times and servings; ingredients with pictures; nutrition per serving.
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/show/sorted.png" width="100%" alt="It sorts itself: by kind of dish and by diet, next to your own folders">
 
-<p>
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/03_recipe.png" width="32%" alt="A recipe">
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/04_recipe_ingredients.png" width="32%" alt="Ingredients, in metric or US">
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/04e_recipe_nutrition.png" width="32%" alt="Nutrition">
-</p>
+<br>
 
-### Cook, plan and shop
-One step at a time, a week of meals, and a list sorted by aisle.
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/show/cook.png" width="100%" alt="Cook with your hands full: steps are read aloud, say next, back or timer">
 
-<p>
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/05_cooking_mode.png" width="32%" alt="Cooking mode">
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/07_meal_plan.png" width="32%" alt="Meal plan">
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/08_groceries.png" width="32%" alt="Groceries">
-</p>
+<br>
 
-### Hands full, fridge half empty
-Timers and hands-free in cooking mode, recipes for what's at home, and any recipe in your language.
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/show/shop.png" width="100%" alt="One list for everyone: sorted by aisle, shared with family, works without signal">
 
-<p>
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/05b_cooking_timer.png" width="32%" alt="A timer running in cooking mode, with hands-free on">
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/19_what_can_i_cook.png" width="32%" alt="What can I cook">
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/04i_recipe_translated.png" width="32%" alt="A recipe translated to Persian">
-</p>
+<br>
 
-### Any language, day or night
-Recipes keep their own language, right to left included; the app follows the phone's dark mode.
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/show/language.png" width="100%" alt="In your language: Persian, Arabic or any other, right to left where it should be">
 
-<p>
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/04c_recipe_persian.png" width="32%" alt="A Persian recipe">
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/09_recipes_dark.png" width="32%" alt="The recipe list in dark mode">
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/10_recipe_dark.png" width="32%" alt="A recipe in dark mode">
-</p>
+<br>
 
-### Your AIs and your server
-Choose and order the AIs; manage people, cloud storage and backups from the phone.
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/show/server.png" width="100%" alt="Your server, your AI: Gemini, ChatGPT, Claude, or one that runs at home">
 
-<p>
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/11_smart_import.png" width="24%" alt="Smart import">
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/13_people.png" width="24%" alt="People">
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/14b_storage_connected.png" width="24%" alt="Cloud storage">
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/16_backups.png" width="24%" alt="Backups">
-</p>
+<br>
+
+More screens, one by one, are in the [guide](https://github.com/ICHlMOKU/dishstash/wiki).
 
 <sub>These pictures are drawn by every build, with sample recipes, so they always show the app as it is now.</sub>
 

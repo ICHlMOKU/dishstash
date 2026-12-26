@@ -13,7 +13,7 @@ A good set-up is Gemini on top and a cheap ChatGPT or Claude key below it: free 
 ## Choose your AIs
 
 <p>
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/11_smart_import.png" width="40%" alt="Smart import">
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/11_smart_import.png" width="40%" alt="Smart import">
 </p>
 
 Each AI has its own card and switch:

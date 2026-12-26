@@ -5,7 +5,7 @@ On your Android phone, open the [Releases page](https://github.com/ICHlMOKU/dish
 ## Connect to your server
 
 <p>
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/00_connect_test.png" width="40%" alt="Testing the server address">
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/00_connect_test.png" width="40%" alt="Testing the server address">
 </p>
 
 1. Open Dishstash and type your server's address: a domain such as `recipes.yourdomain.com`, or a home address such as `192.168.1.20:8484`. A domain gets `https://` in front by itself, a home address gets `http://`.
