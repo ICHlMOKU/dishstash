@@ -353,6 +353,7 @@ http.Client _fakeServer() {
       _marks['last_cooked'] = '2026-12-26T08:00:00Z';
       body = _marks;
     } else if (path == '/api/recipes/1/translate') {
+      _marks['translations'] = ['fa']; // kept beside the recipe, as the server does
       body = _translated;
     } else if (path == '/api/recipes/cookable') {
       body = {
@@ -887,7 +888,9 @@ void main() {
     await _settle(tester);
     expect(_marks['my_note'], 'Double the saffron next time.');
     await _shoot(tester, '04j_my_note');
-    _marks.addAll({'favourite': false, 'my_note': '', 'cooked': 0, 'last_cooked': null});
+    _marks
+      ..remove('translations')
+      ..addAll({'favourite': false, 'my_note': '', 'cooked': 0, 'last_cooked': null});
     await _finish(tester, state);
   });
 
