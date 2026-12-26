@@ -84,7 +84,7 @@ class _FoldersTabState extends State<FoldersTab> {
   Widget build(BuildContext context) {
     final folders = _folders;
     final categories = categoriesOf(_recipes);
-    final diets = dietsOf(_recipes);
+    final diets = {for (final (id, count) in dietsOf(_recipes)) id: count};
     return Scaffold(
       body: RefreshIndicator(
         onRefresh: _load,
@@ -146,7 +146,8 @@ class _FoldersTabState extends State<FoldersTab> {
               if (diets.isNotEmpty) ...[
                 const _Heading('By diet', 'Worked out from the ingredients'),
                 _SortedGrid(
-                  tiles: [for (final (id, count) in diets) (id, dietNames[id]!, dietPicture(id), count)],
+                  // all of them, also the empty ones: a diet that isn't there looks forgotten
+                  tiles: [for (final MapEntry(key: id, value: name) in dietNames.entries) (id, name, dietPicture(id), diets[id] ?? 0)],
                   onTap: (id) => _show(SortedScreen.diet(id)),
                 ),
               ],

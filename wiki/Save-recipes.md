@@ -45,7 +45,7 @@ The **Folders** tab lists these under **By diet**. A recipe has one category but
 | Diet | What fits |
 | --- | --- |
 | **Carnivore** | only meat, fish, eggs, butter and cheese, with salt and dry spices; no plants |
-| **Keto** | 10 g of carbs or less per serving, without the fiber |
+| **Keto** | 10 g of carbs or less per serving, without the fiber; with flour, sugar or rice in it, the carbs may also be only a tenth of the calories, so one small piece of bread doesn't count |
 | **Low carb** | 25 g or less per serving |
 | **High protein** | 30 g of protein or more per serving |
 | **Vegetarian** | no meat, fish or stock made from them |

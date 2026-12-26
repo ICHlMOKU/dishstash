@@ -25,6 +25,16 @@ NAMES = {
 KETO_CARBS = 10  # grams per serving, without the fiber
 LOW_CARBS = 25
 MUCH_PROTEIN = 30
+# With flour, sugar or rice in it, few grams can just mean a small piece (one garlic bread ball has 10 g), so there the
+# carbs may also only be this share of the calories.
+KETO_SHARE = 0.10
+LOW_SHARE = 0.26
+
+# These are made of dough, pasta or rice. With none among the ingredients the recipe came in without it (seen 27 Dec: a
+# garlic bread with only its topping would be keto and gluten free), so nothing is said about carbs or gluten.
+_DOUGH = {"bread", "pizza", "pasta", "rice"}
+_INSTEAD = re.compile(r"almond (?:flour|meal)|coconut flour|psyllium|cauliflower|zucchini|courgette|shirataki|konjac|"
+                      r"(?:آرد|پودر) (?:بادام|نارگیل)|پسیلیوم|گل کلم|کدو|\bketo\b|کتو|low[- ]carb|gluten[- ]?free")
 
 GUIDE = f"""carnivore: only animal foods (meat, fish, eggs, butter, cheese) and salt or dry spices; no plants at all
 keto: about {KETO_CARBS} g of carbs or less per serving; no flour, sugar, rice, pasta, potato, bread or beans
@@ -64,7 +74,7 @@ _FOODS = {
           "couscous,bulgur,semolina,barley,rye,wheat,filo,phyllo,puff pastry,pastry,pita,naan,lavash,baguette,burger bun,bun,"
           "cracker,biscuit,cookie,cake,crouton,beer,malt,hoisin,hoisin sauce,teriyaki,teriyaki sauce,oat,oatmeal,rolled oat,"
           "plain flour,all purpose flour,self raising flour,wholemeal flour,ramen,udon,tortilla,flour tortilla,ladyfinger,"
-          "آرد,نان,رشته,ماکارونی,اسپاگتی,پاستا,بلغور,جو,گندم,خمیر,پودر سوخاری,آرد سوخاری,سمولینا,بیسکویت,کیک,نودل,لواش,خمیر یوفکا,"
+          "آرد,ارد,نان,نون,باگت,ساندویچی,پیتا,تافتون,بربری,سنگک,آرد نان,نان باگت,نون باگت,خمیر پیتزا,هزارلا,خمیر هزارلا,رشته,ماکارونی,اسپاگتی,پاستا,بلغور,جو,گندم,خمیر,پودر سوخاری,آرد سوخاری,سمولینا,بیسکویت,کیک,نودل,لواش,خمیر یوفکا,"
           "رشته آشی,رشته پلویی,نان تست,نان پیتا,جو پرک,جو دوسر,آرد گندم,آرد سفید",
     "g": "soy sauce,seitan,miso,stout,سس سویا,سویا سس",
     "c": "sugar,rice,potato,sweet potato,corn,cornstarch,corn starch,cornflour,starch,bean,kidney bean,black bean,lentil,chickpea,"
@@ -166,7 +176,8 @@ def valid(diets) -> list[str]:
     return [name for name in NAMES if name in diets]
 
 
-def work_out(ingredients: list[dict], estimate: dict | None, said: list[str] | None) -> tuple[list[str], str]:
+def work_out(ingredients: list[dict], estimate: dict | None, said: list[str] | None, title: str = "",
+             category: str = "") -> tuple[list[str], str]:
     """The diets, and what they rest on: "rules", "ai", or "unclear" while an AI could still tell more."""
     lines = [str(item.get("text", "")).strip() for item in ingredients if isinstance(item, dict)]
     lines = [line for line in lines if line]
@@ -195,14 +206,20 @@ def work_out(ingredients: list[dict], estimate: dict | None, said: list[str] | N
     if each and estimate.get("matched") == estimate.get("total"):
         try:
             carbs = float(each["carbs"]) - float(each.get("fiber") or 0)
-            protein = float(each["protein"])
+            protein, calories = float(each["protein"]), float(each.get("kcal") or 0)
         except (KeyError, TypeError, ValueError):
             pass
         else:
-            for name, ok in (("keto", carbs <= KETO_CARBS), ("low_carb", carbs <= LOW_CARBS), ("high_protein", protein >= MUCH_PROTEIN)):
+            share = carbs * 4 / calories if calories > 0 else 1.0
+            starchy = "c" in has or not clear
+            for name, ok in (("keto", carbs <= KETO_CARBS and (not starchy or share <= KETO_SHARE)),
+                             ("low_carb", carbs <= LOW_CARBS and (not starchy or share <= LOW_SHARE)),
+                             ("high_protein", protein >= MUCH_PROTEIN)):
                 fits.discard(name)
                 if ok:
                     fits.add(name)
+    if category in _DOUGH and not has & set("cg") and not _INSTEAD.search(f"{title} {' '.join(lines)}".lower().replace("\u200c", " ")):
+        fits -= {"keto", "low_carb", "gluten_free", "carnivore"}
     if "carnivore" in fits or "keto" in fits:
         fits.add("low_carb")
     if "vegan" in fits:
@@ -220,11 +237,12 @@ def _json(text, default):
 def refresh(recipe_id: int, forget_ai: bool = False) -> None:
     """Works a recipe's diets out again, after its ingredients or nutrition changed. [forget_ai]: what the AI said was
     about other ingredients."""
-    row = db.one("SELECT ingredients, nutrition_estimate, diets_ai, diets_from FROM recipes WHERE id = ?", (recipe_id,))
+    row = db.one("SELECT title, category, ingredients, nutrition_estimate, diets_ai, diets_from FROM recipes WHERE id = ?", (recipe_id,))
     if row is None or row["diets_from"] == "you":
         return
     said = None if forget_ai or row["diets_ai"] is None else valid(row["diets_ai"])
-    diets, how = work_out(_json(row["ingredients"], []), _json(row["nutrition_estimate"], None), said)
+    diets, how = work_out(_json(row["ingredients"], []), _json(row["nutrition_estimate"], None), said,
+                          row["title"], row["category"])
     db.execute("UPDATE recipes SET diets = ?, diets_from = ?, diets_ai = ? WHERE id = ? AND diets_from != 'you'",
                (json.dumps(diets), how, None if said is None else json.dumps(said), recipe_id))
 

@@ -223,7 +223,7 @@ def ask(rows) -> int:
         if isinstance(fits, list):
             changed += db.execute("UPDATE recipes SET diets_ai = ? WHERE id = ? AND diets_from = 'unclear' AND ingredients = ?",
                                   (json.dumps(diets.valid(fits)), recipe_id, rows[number - 1]["ingredients"])).rowcount
-            diets.refresh(recipe_id)
+        diets.refresh(recipe_id)  # the kind of dish has a say in its diets too
         done += bool(changed)
     return done
 
@@ -236,11 +236,15 @@ def sort_saved() -> None:
         db.execute("UPDATE recipes SET category = ?, category_from = ? WHERE id = ? AND category = ''", (kind, how, row["id"]))
     if rows:
         log.info("Sorted %s saved recipes into categories by their titles", len(rows))
-    unsorted = db.all_rows("SELECT id FROM recipes WHERE diets_from = ''")
-    for row in unsorted:
+    # every time, as a newer version can know better; what people picked stays
+    changed = []
+    for row in db.all_rows("SELECT id, title, diets FROM recipes WHERE diets_from != 'you'"):
         diets.refresh(row["id"])
-    if unsorted:
-        log.info("Worked out which diets %s saved recipes fit from their ingredients", len(unsorted))
+        now = db.one("SELECT diets FROM recipes WHERE id = ?", (row["id"],))
+        if now and now["diets"] != row["diets"]:
+            changed.append(f"\"{row['title'][:60]}\": {diets.words(now['diets']) or 'none'} (was {diets.words(row['diets']) or 'none'})")
+    if changed:
+        log.info("Worked out the diets of %s saved recipes again\n%s", len(changed), "\n".join(changed[:40]))
     for owner in db.all_rows(f"SELECT DISTINCT owner_id FROM recipes WHERE {_UNCLEAR}"):
         _ask_for(owner["owner_id"])
 

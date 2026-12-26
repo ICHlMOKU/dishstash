@@ -8,12 +8,26 @@ from app import ai, categories, db, diets, settings
 from tests.test_categories import clients  # noqa: F401  (a fixture)
 
 
-def fits(lines, estimate=None, said=None):
-    return diets.work_out([{"text": line} for line in lines], estimate, said)
+def fits(lines, estimate=None, said=None, title="", category=""):
+    return diets.work_out([{"text": line} for line in lines], estimate, said, title, category)
 
 
-def numbers(carbs, fiber, protein, matched=3, total=3):
-    return {"per_serving": {"carbs": carbs, "fiber": fiber, "protein": protein}, "matched": matched, "total": total}
+def numbers(carbs, fiber, protein, matched=3, total=3, kcal=500):
+    return {"per_serving": {"carbs": carbs, "fiber": fiber, "protein": protein, "kcal": kcal}, "matched": matched, "total": total}
+
+
+def test_garlic_bread_is_not_keto():
+    # seen 27 Dec 2026: "نون‌سیر گومبولی" was among the keto recipes
+    dough = ["۳ پیمانه آرد", "۱ پیمانه شیر ولرم", "۱ قاشق غذاخوری خمیرمایه", "۵۰ گرم کره", "۳ حبه سیر"]
+    small_ball = numbers(10.2, 0.5, 2, kcal=75)
+    assert fits(dough, small_ball, title="نون‌سیر گومبولی", category="bread")[0] == ["vegetarian"]
+    topping = ["۵۰ گرم کره", "۳ حبه سیر", "جعفری خرد شده", "پنیر پیتزا"]  # the flour didn't come along
+    assert fits(topping, title="نون‌سیر گومبولی", category="bread")[0] == ["vegetarian"]
+    assert fits(topping, small_ball, title="نون‌سیر گومبولی", category="bread")[0] == ["vegetarian"]
+    assert "keto" in fits(topping, title="Garlic butter", category="sauce")[0]  # as a sauce it is
+    # bread that really is keto still counts
+    assert "keto" in fits(["2 cups almond flour", "3 eggs", "50g butter"], title="Almond bread", category="bread")[0]
+    assert fits(["۱ عدد نون باگت", "۲ پیمانه ارد"])[1] == "rules"
 
 
 @pytest.mark.parametrize("lines, wanted", [

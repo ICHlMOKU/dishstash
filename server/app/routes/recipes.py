@@ -183,6 +183,7 @@ def set_category(recipe_id: int, body: Kind, user=Depends(auth.current_user)):
     if kind not in categories.NAMES:
         raise HTTPException(400, "Dishstash doesn't have that category.")
     db.execute("UPDATE recipes SET category = ?, category_from = ? WHERE id = ?", (kind, how, recipe_id))
+    diets.refresh(recipe_id)
     log.info("%s put recipe %s \"%s\" in %s (it was in %s)", user["display_name"], recipe_id, row["title"],
              categories.NAMES[kind], categories.NAMES.get(row["category"], "none"))
     return {"category": kind, "category_from": how}

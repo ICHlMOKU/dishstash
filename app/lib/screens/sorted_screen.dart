@@ -127,8 +127,10 @@ class _SortedScreenState extends State<SortedScreen> {
                       hasScrollBody: false,
                       child: EmptyState(
                         icon: Icons.restaurant_menu_outlined,
-                        title: 'Nothing here now',
-                        message: 'Recipes come here by themselves when they fit $name.',
+                        title: 'Nothing here yet',
+                        message: _byDish
+                            ? 'Recipes come here by themselves when they are $name.'
+                            : 'Recipes come here by themselves. What fits: ${dietMeanings[widget.diet]}',
                       ),
                     )
                   else

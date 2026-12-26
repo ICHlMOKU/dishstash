@@ -15,6 +15,18 @@ const dietNames = {
   'dairy_free': 'Dairy free',
 };
 
+/// What it takes to be in each, for a diet that is still empty.
+const dietMeanings = {
+  'carnivore': 'only meat, fish, eggs, butter and cheese, with salt and dry spices. Even a little onion keeps a recipe out.',
+  'keto': '10 g of carbs or less per serving, and no bread, rice, pasta or sugar to speak of.',
+  'low_carb': '25 g of carbs or less per serving.',
+  'high_protein': '30 g of protein or more per serving. Tap Nutrition on a recipe first, so Dishstash knows.',
+  'vegetarian': 'no meat or fish.',
+  'vegan': 'nothing from animals.',
+  'gluten_free': 'no wheat, barley, rye or oats.',
+  'dairy_free': 'no milk, butter, cheese, yoghurt or cream.',
+};
+
 String dietPicture(String diet) => 'assets/diets/$diet.png';
 
 /// The diets these recipes fit and how many fit each, always in the same order.

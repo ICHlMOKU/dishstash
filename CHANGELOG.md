@@ -3,6 +3,17 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.17.1] - 2026-12-27
+
+### Fixed
+- **Garlic bread isn't keto.** A recipe with flour, sugar or rice in it was called keto when one small piece had few
+  carbs; the carbs now also have to be a small part of the calories. And a bread, pizza, pasta or rice dish whose flour
+  or rice didn't make it into the ingredients is no longer called keto or gluten free.
+- Saved recipes are checked again when the server starts; what you picked yourself stays.
+
+### Changed
+- All eight diets always show in the Folders tab, also the empty ones, and an empty one says what fits it.
+
 ## [1.17.0] - 2026-12-27
 
 ### Changed

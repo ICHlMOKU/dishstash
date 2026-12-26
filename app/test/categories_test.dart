@@ -36,6 +36,7 @@ void main() {
     final server = File('../server/app/diets.py').readAsStringSync();
     for (final MapEntry(key: diet, value: name) in dietNames.entries) {
       expect(File(dietPicture(diet)).existsSync(), isTrue, reason: diet);
+      expect(dietMeanings, contains(diet));
       expect(server, contains('"$diet": "$name"'));
     }
   });
