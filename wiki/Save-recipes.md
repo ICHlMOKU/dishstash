@@ -4,7 +4,7 @@ In Instagram, TikTok, Facebook, YouTube, Pinterest or your browser, tap **Share 
 
 ## Finding recipes
 
-The **Recipes** tab opens with your latest recipe across the top and lists the others under it. Search looks in names and ingredients. The **filter button** beside it narrows the list down (favourites, with video, 30 minutes or less, where it was saved from) and changes the order; the page then says what's picked, and **Show all** clears it. For kinds of dishes and diets, see the **Folders** tab ([below](#categories)).
+The **Recipes** tab opens with your latest recipe across the top and the few you saved before it. **See all** at the bottom opens every recipe in order of name: tap a kind of dish on top to see only those, or hold the handle at the right edge and drag to a letter. Search looks in names and ingredients. The **filter button** beside it narrows the list down (favourites, with video, 30 minutes or less, where it was saved from) and changes the order; the page then says what's picked, and **Show all** clears it. For kinds of dishes and diets, see the **Folders** tab ([below](#categories)).
 
 ## Inside Dishstash
 

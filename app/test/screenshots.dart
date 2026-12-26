@@ -53,6 +53,17 @@ const _recipes = [
   {'id': 8, 'diets': ['low_carb', 'low_calorie', 'pescatarian', 'vegetarian', 'no_pork_alcohol'], 'category': 'egg', 'title': 'Kuku Sabzi', 'image': '/images/8.jpg', 'source_kind': 'photo', 'total_minutes': 40},
 ];
 
+/// What the sample server has saved.
+List<Map<String, Object>> _library = _recipes;
+
+/// A thousand recipes, in the order of their names.
+List<Map<String, Object>> _thousand() {
+  final many = [
+    for (var i = 0; i < 1000; i++) {..._recipes[i % 9], 'id': i + 1, 'title': '${String.fromCharCode(65 + i * 26 ~/ 1000)}${(_recipes[i % 9]['title']! as String).substring(1)}'},
+  ];
+  return many;
+}
+
 final _detail = {
   'id': 1,
   'title': 'Joojeh Kabab',
@@ -466,7 +477,7 @@ http.Client _fakeServer() {
       _groceryAdds.add(sent);
       body = {'added': (sent['indexes'] as List?)?.length ?? 7};
     } else if (path == '/api/recipes') {
-      body = _recipes;
+      body = _library;
     } else if (path == '/api/recipes/9') {
       body = _persian;
     } else if (path.startsWith('/api/recipes/')) {
@@ -838,6 +849,39 @@ void main() {
     await _settle(tester);
     expect(find.byKey(const ValueKey('latest')), findsNothing);
     expect(tester.testTextInput.isVisible, isTrue);
+    await _finish(tester, state);
+  });
+
+  testWidgets('a thousand recipes: a short first page, and any of them a drag or a tap away', (tester) async {
+    await _prepare(tester);
+    _library = _thousand();
+    addTearDown(() => _library = _recipes);
+    final state = _state(saving: false);
+    await tester.pumpWidget(_app(state, const HomeShell()));
+    await _settle(tester);
+    await tester.drag(find.byKey(const ValueKey('top-photo')), const Offset(0, -900));
+    await _shoot(tester, '01b_see_all');
+    await tester.tap(find.byKey(const ValueKey('see-all')));
+    await _settle(tester);
+    expect(find.text('1,000 recipes'), findsOneWidget);
+    await _shoot(tester, '01c_all_recipes');
+
+    // hold the handle, half way down: around the letter M
+    final handle = await tester.startGesture(tester.getCenter(find.byKey(const ValueKey('quick-scroll'))));
+    await handle.moveBy(const Offset(0, 30));
+    await tester.pump();
+    await handle.moveBy(const Offset(0, 370));
+    await tester.pump();
+    expect(find.byWidgetPredicate((widget) => widget is Text && widget.data != null && RegExp(r'^[L-P]$').hasMatch(widget.data!)), findsOneWidget);
+    await _shoot(tester, '01e_jump');
+    await handle.up();
+    await _settle(tester);
+
+    await tester.drag(find.byKey(const ValueKey('quick-scroll')), const Offset(0, -900));
+    await _settle(tester);
+    await tester.tap(find.byKey(const ValueKey('dish-stew')));
+    await _settle(tester);
+    expect(find.text('111 recipes'), findsOneWidget);
     await _finish(tester, state);
   });
 

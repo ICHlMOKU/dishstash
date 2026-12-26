@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -6,19 +7,25 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
+import '../util/categories.dart';
 import '../util/format.dart';
+import '../widgets/category_sheet.dart';
 import '../widgets/common.dart';
 import '../widgets/import_jobs.dart';
+import '../widgets/quick_scroll.dart';
 import 'add_sheet.dart';
 import 'fridge_screen.dart';
 import 'recipe_screen.dart';
 import 'settings_screen.dart';
 
-/// Every recipe you've saved: your latest one fills the top of the screen, then a search and a plain list of the others.
+/// Your latest recipe across the top of the screen, a search, the few you saved before it, and a button to all of them.
+/// With [everything] it's the page behind that button: all recipes, however many, with ways to jump through them.
 /// Kept this bare on purpose: everything that narrows the list down is behind the filter button, or sorted in the
 /// Folders tab.
 class RecipesTab extends StatefulWidget {
-  const RecipesTab({super.key});
+  const RecipesTab({super.key, this.everything = false});
+
+  final bool everything;
 
   @override
   State<RecipesTab> createState() => _RecipesTabState();
@@ -36,12 +43,21 @@ class _RecipesTabState extends State<RecipesTab> {
   final _search = TextEditingController();
   Timer? _debounce;
   List<RecipeSummary>? _recipes;
-  String _sort = 'new';
+  late String _sort = _usual;
   String _filter = 'all';
+
+  /// The kind of dish picked on the page with everything ("rice"), or null for all.
+  String? _dish;
 
   /// Where it was saved from ("instagram"), or null for everywhere.
   String? _from;
   int _loadedVersion = -1;
+
+  /// The order without picking one: by name where you look something up, so a letter is easy to jump to.
+  String get _usual => widget.everything ? 'az' : 'new';
+
+  /// How many recipes are listed under the latest one.
+  static const _few = 6;
   String? _error;
 
   static const _sorts = {'new': 'Newest', 'old': 'Oldest', 'az': 'A to Z', 'quick': 'Quickest', 'cooked': 'Most cooked'};
@@ -118,6 +134,7 @@ class _RecipesTabState extends State<RecipesTab> {
 
   bool _matches(RecipeSummary recipe) =>
       (_from == null || recipe.sourceKind == _from) &&
+      (_dish == null || recipe.category == _dish) &&
       switch (_filter) {
         'favourite' => recipe.favourite,
         'video' => recipe.hasVideo,
@@ -180,11 +197,12 @@ class _RecipesTabState extends State<RecipesTab> {
   }
 
   void _clearFilter() {
-    final sorted = _sort != 'new';
+    final sorted = _sort != _usual;
     setState(() {
       _filter = 'all';
       _from = null;
-      _sort = 'new';
+      _dish = null;
+      _sort = _usual;
     });
     if (sorted) _load();
   }
@@ -200,16 +218,24 @@ class _RecipesTabState extends State<RecipesTab> {
     final picked = [
       if (all != null && _filter != 'all') ..._filters(all).where((filter) => filter.id == _filter).map((filter) => filter.label),
       if (_from != null) _from == 'manual' ? 'Yours' : sourceName(_from!),
-      if (_sort != 'new') _sorts[_sort]!,
+      if (_sort != _usual) _sorts[_sort]!,
     ];
     // the latest one with a photo, when there are others to list under it
-    final latest = searching || picked.isNotEmpty || all == null || all.length < 2
+    final latest = widget.everything || searching || picked.isNotEmpty || all == null || all.length < 2
         ? null
         : all.where((recipe) => recipe.image?.isNotEmpty ?? false).firstOrNull;
     final inset = MediaQuery.paddingOf(context).top;
     final topHeight = (MediaQuery.sizeOf(context).height * 0.47).clamp(300.0, 500.0);
     final settings = _SettingsButton(name: state.user?.displayName ?? '');
-    final scroll = CustomScrollView(
+    final listed = [
+      for (final recipe in shown ?? const <RecipeSummary>[])
+        if (recipe != latest) recipe,
+    ];
+    // the first page only has the newest few: nobody finds one of a thousand by scrolling
+    final short = !widget.everything && !searching && picked.isEmpty && listed.length > _few;
+    final dishes = widget.everything && all != null ? categoriesOf(all) : const <(String, int)>[];
+    Widget scroll([ScrollController? controller]) => CustomScrollView(
+      controller: controller,
       slivers: [
           if (latest != null)
             SliverToBoxAdapter(
@@ -222,8 +248,14 @@ class _RecipesTabState extends State<RecipesTab> {
               bottom: false,
               sliver: SliverToBoxAdapter(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 12, 14, 12),
-                  child: Row(children: [const Expanded(child: PageTitle('Recipes')), const SizedBox(width: 12), settings]),
+                  padding: EdgeInsets.fromLTRB(widget.everything ? 8 : 20, 12, 14, 12),
+                  child: Row(
+                    children: [
+                      if (widget.everything) const Padding(padding: EdgeInsets.only(right: 8), child: BackButton()),
+                      Expanded(child: PageTitle(widget.everything ? 'All recipes' : 'Recipes')),
+                      if (!widget.everything) ...[const SizedBox(width: 12), settings],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -243,7 +275,30 @@ class _RecipesTabState extends State<RecipesTab> {
               ),
             ),
           ),
-          const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.only(top: 12), child: ImportJobsStrip())),
+          if (dishes.length > 1)
+            SliverToBoxAdapter(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.fromLTRB(20, 12, 12, 0),
+                child: Row(
+                  children: [
+                    for (final (id, count) in dishes)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: PicturePill(
+                          key: ValueKey('dish-$id'),
+                          picture: categoryPicture(id),
+                          label: categoryNames[id]!,
+                          count: count,
+                          selected: id == _dish,
+                          onTap: () => setState(() => _dish = id == _dish ? null : id),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          if (!widget.everything) const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.only(top: 12), child: ImportJobsStrip())),
           if (_error != null && all == null)
             SliverFillRemaining(
               hasScrollBody: false,
@@ -287,7 +342,11 @@ class _RecipesTabState extends State<RecipesTab> {
                   children: [
                     Expanded(
                       child: Text(
-                        searching ? 'Found' : (picked.isEmpty ? 'Your recipes' : picked.join(', ')),
+                        picked.isNotEmpty
+                            ? picked.join(', ')
+                            : widget.everything
+                            ? _recipesCount(listed.length)
+                            : (searching ? 'Found' : (short ? 'Saved lately' : 'Your recipes')),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.titleLarge,
@@ -296,6 +355,8 @@ class _RecipesTabState extends State<RecipesTab> {
                     const SizedBox(width: 12),
                     if (picked.isNotEmpty)
                       _Pill(key: const ValueKey('show-all'), icon: Icons.close_rounded, label: 'Show all', onTap: _clearFilter)
+                    else if (widget.everything)
+                      _Pill(icon: Icons.swap_vert_rounded, label: _sorts[_sort]!, onTap: () => _chooseFilter(all))
                     else if (!searching)
                       _Pill(
                         key: const ValueKey('what-can-i-cook'),
@@ -307,7 +368,20 @@ class _RecipesTabState extends State<RecipesTab> {
                 ),
               ),
             ),
-            _RecipeList(recipes: [for (final recipe in shown) if (recipe != latest) recipe], onTap: _open),
+            _RecipeList(recipes: short ? listed.sublist(0, _few) : listed, onTap: _open, small: widget.everything),
+            if (short)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
+                  child: OutlinedButton(
+                    key: const ValueKey('see-all'),
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(builder: (_) => const Scaffold(body: RecipesTab(everything: true))),
+                    ),
+                    child: Text('See all ${_recipesCount(all.length)}'),
+                  ),
+                ),
+              ),
           ],
         ],
     );
@@ -323,7 +397,15 @@ class _RecipesTabState extends State<RecipesTab> {
             onRefresh: () async {
               await Future.wait([_load(), state.loadJobs()]);
             },
-            child: scroll,
+            child: widget.everything
+                ? QuickScroll(
+                    // the letter you're at, when they're in that order
+                    label: _sort != 'az' || listed.isEmpty
+                        ? null
+                        : (part) => listed[(part * (listed.length - 1)).round()].title.trim().characters.take(1).toString().toUpperCase(),
+                    builder: scroll,
+                  )
+                : scroll(),
           ),
           Positioned(
             top: 0,
@@ -343,6 +425,10 @@ class _RecipesTabState extends State<RecipesTab> {
     );
   }
 }
+
+/// "1 recipe", "1,250 recipes".
+String _recipesCount(int count) =>
+    '${count.toString().replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+$)'), (match) => '${match[1]},')} recipe${count == 1 ? '' : 's'}';
 
 /// Your picture in the corner, which opens the settings.
 class _SettingsButton extends StatelessWidget {
@@ -537,6 +623,20 @@ class _LatestPhoto extends StatelessWidget {
             fit: StackFit.expand,
             children: [
               NetImage(recipe.image),
+              // out of focus behind the name, as many covers have words written on them
+              ShaderMask(
+                blendMode: BlendMode.dstIn,
+                shaderCallback: (area) => const LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  stops: [0.34, 0.56],
+                  colors: [Color(0x00000000), Color(0xFF000000)],
+                ).createShader(area),
+                child: ImageFiltered(
+                  imageFilter: ImageFilter.blur(sigmaX: 22, sigmaY: 22, tileMode: TileMode.clamp),
+                  child: NetImage(recipe.image),
+                ),
+              ),
               const DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
@@ -607,26 +707,29 @@ class _LatestPhoto extends StatelessWidget {
 
 /// The other recipes, one under another: a small photo, the name, how long it takes. Two beside each other on a tablet.
 class _RecipeList extends StatelessWidget {
-  const _RecipeList({required this.recipes, required this.onTap});
+  const _RecipeList({required this.recipes, required this.onTap, this.small = false});
 
   final List<RecipeSummary> recipes;
   final void Function(RecipeSummary) onTap;
 
-  static const _photo = 92.0;
+  /// More on a screen, where there can be hundreds.
+  final bool small;
+
+  double get _photo => small ? 64 : 92;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final scaler = MediaQuery.textScalerOf(context);
-    final words = scaler.scale(17) * 1.25 * 2 + 8 + scaler.scale(13) * 1.4 + 2;
+    final words = scaler.scale(small ? 16 : 17) * 1.25 * 2 + 8 + scaler.scale(13) * 1.4 + 2;
     return SliverPadding(
       padding: const EdgeInsets.fromLTRB(12, 0, 12, 32),
       sliver: SliverGrid(
         gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
           maxCrossAxisExtent: 620,
           crossAxisSpacing: 16,
-          mainAxisExtent: (words > _photo ? words : _photo) + 20,
+          mainAxisExtent: (words > _photo ? words : _photo) + (small ? 12 : 20),
         ),
         delegate: SliverChildBuilderDelegate(
           (context, index) {
@@ -638,11 +741,11 @@ class _RecipeList extends StatelessWidget {
                 onTap: () => onTap(recipe),
                 borderRadius: BorderRadius.circular(24),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+                  padding: EdgeInsets.symmetric(horizontal: 8, vertical: small ? 6 : 10),
                   child: Row(
                     children: [
                       ClipRRect(
-                        borderRadius: BorderRadius.circular(20),
+                        borderRadius: BorderRadius.circular(small ? 16 : 20),
                         child: SizedBox(width: _photo, height: _photo, child: NetImage(recipe.image)),
                       ),
                       const SizedBox(width: 18),
@@ -655,7 +758,7 @@ class _RecipeList extends StatelessWidget {
                               recipe.title,
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.titleMedium?.copyWith(fontSize: 17, height: 1.25),
+                              style: theme.textTheme.titleMedium?.copyWith(fontSize: small ? 16 : 17, height: 1.25),
                             ),
                             if (minutes.isNotEmpty || recipe.hasVideo || recipe.favourite) ...[
                               const SizedBox(height: 6),

@@ -3,6 +3,14 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.22.0] - 2026-12-27
+
+### Changed
+- **Made for hundreds of recipes.** The first page shows the few you saved last, and **See all** opens the rest.
+- **All recipes** is in order of name, with the kinds of dishes on top. Hold the handle at the right edge and drag: the
+  letter shows where you are, so any of a thousand recipes is a second away. A long kind of dish or diet has the handle too.
+- The big photo is out of focus behind the recipe's name, so words written on it don't get in the way.
+
 ## [1.21.1] - 2026-12-27
 
 ### Fixed

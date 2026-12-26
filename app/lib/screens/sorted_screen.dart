@@ -6,6 +6,7 @@ import '../util/categories.dart';
 import '../util/diets.dart';
 import '../widgets/category_sheet.dart';
 import '../widgets/common.dart';
+import '../widgets/quick_scroll.dart';
 import 'recipe_screen.dart';
 
 /// Every recipe of one kind of dish, or that fits one diet. The pills on top narrow it down by the other: the keto
@@ -97,7 +98,9 @@ class _SortedScreenState extends State<SortedScreen> {
             )
           : RefreshIndicator(
               onRefresh: _load,
-              child: CustomScrollView(
+              child: QuickScroll(
+                builder: (controller) => CustomScrollView(
+                controller: controller,
                 slivers: [
                   if (others.isNotEmpty && shown.isNotEmpty)
                     SliverToBoxAdapter(
@@ -147,6 +150,7 @@ class _SortedScreenState extends State<SortedScreen> {
                       bottomPadding: 32,
                     ),
                 ],
+              ),
               ),
             ),
     );
