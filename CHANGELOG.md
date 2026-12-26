@@ -3,6 +3,11 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.21.1] - 2026-12-27
+
+### Fixed
+- "Mediterranean" in the Folders tab no longer breaks in two.
+
 ## [1.21.0] - 2026-12-27
 
 ### Added

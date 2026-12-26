@@ -221,7 +221,14 @@ class _SortedGrid extends StatelessWidget {
                       Image.asset(picture, width: 38, height: 38, excludeFromSemantics: true),
                       const SizedBox(width: 10),
                       Expanded(
-                        child: Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall?.copyWith(height: 1.2)),
+                        // one long word gets a little smaller instead of breaking in two
+                        child: name.contains(' ')
+                            ? Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall?.copyWith(height: 1.2))
+                            : FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Text(name, maxLines: 1, style: theme.textTheme.titleSmall?.copyWith(height: 1.2)),
+                              ),
                       ),
                       const SizedBox(width: 6),
                       Text('$count', style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w700)),
