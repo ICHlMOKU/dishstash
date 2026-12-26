@@ -21,7 +21,9 @@ RUN apt-get update \
 
 WORKDIR /app
 COPY server/requirements.txt /app/requirements.txt
-RUN pip install --no-cache-dir -r /app/requirements.txt && deno --version
+# mutagen comes along with yt-dlp for putting cover pictures into files, which isn't done here. It is under the GPL, which
+# doesn't go with Dishstash's own licence, so the image is published without it.
+RUN pip install --no-cache-dir -r /app/requirements.txt && pip uninstall -y mutagen && deno --version && python -c "import yt_dlp"
 
 COPY server/app /app/app
 COPY --from=foods /foods.json.gz /app/data/foods.json.gz

@@ -7,6 +7,8 @@
   <Shell>sh</Shell>
   <Privileged>false</Privileged>
   <Overview>Dishstash: save recipes from Instagram, TikTok, YouTube, Pinterest and any website, scan cookbook pages, plan meals and share grocery lists. The back end for the Dishstash phone app.</Overview>
+  <Support>https://github.com/ICHlMOKU/dishstash/issues</Support>
+  <Project>https://github.com/ICHlMOKU/dishstash</Project>
   <Category>Tools: Productivity:</Category>
   <WebUI>http://[IP]:[PORT:8484]/</WebUI>
   <Icon>https://raw.githubusercontent.com/ICHlMOKU/dishstash/main/app/assets/icon.png</Icon>
