@@ -204,6 +204,19 @@ class RecipeActions {
     }
   }
 
+  Future<void> chooseDiets() async {
+    final state = _state;
+    final picked = await pickDiets(context, current: recipe.diets ?? const [], picked: recipe.dietsPicked);
+    if (picked == null) return;
+    try {
+      await state.api.put('/api/recipes/${recipe.id}/diets', {'diets': picked.byDishstash ? null : picked.diets});
+      await onReload();
+      state.recipesChanged();
+    } catch (e) {
+      if (context.mounted) showError(context, e);
+    }
+  }
+
   Future<void> makeCheaper() async {
     final state = _state;
     final applied = await openSheet<Recipe>(context, (_) => _CheaperSheet(recipe: recipe));

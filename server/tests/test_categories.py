@@ -15,7 +15,7 @@ def clients(app_module):
 
     people = []
     for name in ("sorter", "other"):
-        db.execute("INSERT INTO users (username, display_name, password_hash, is_admin, created_at) VALUES (?, ?, ?, 0, ?)",
+        db.execute("INSERT OR IGNORE INTO users (username, display_name, password_hash, is_admin, created_at) VALUES (?, ?, ?, 0, ?)",
                    (name, name.title(), auth.hash_password("secret123"), db.now()))
         people.append(TestClient(app_module.app))
         assert people[-1].post("/api/auth/login", json={"username": name, "password": "secret123"}).status_code == 200

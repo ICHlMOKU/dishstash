@@ -12,7 +12,7 @@ from fastapi import APIRouter, Body, Depends, File, HTTPException, Request, Resp
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
-from .. import ai, ai_providers, auth, categories, cloud, db, fridge, images, nutrition, quota, speech, store, translate, videos
+from .. import ai, ai_providers, auth, categories, cloud, db, diets, fridge, images, nutrition, quota, speech, store, translate, videos
 
 router = APIRouter(prefix="/api")
 log = logging.getLogger("dishstash.recipes")
@@ -44,7 +44,7 @@ def list_recipes(q: str = "", sort: str = "new", scope: str = "mine", user=Depen
 
 def _tag(row, mark: dict) -> str:
     """Changes whenever what the phone keeps of this recipe would."""
-    parts = [row["updated_at"], row["image"], row["video"], row["nutrition_estimate"], row["share_token"], row["category"], sorted(mark.items(), key=str)]
+    parts = [row["updated_at"], row["image"], row["video"], row["nutrition_estimate"], row["share_token"], row["category"], row["diets"], sorted(mark.items(), key=str)]
     return hashlib.sha256(json.dumps(parts, default=str).encode()).hexdigest()[:16]
 
 
@@ -93,8 +93,10 @@ def cookable(body: AtHome, user=Depends(auth.current_user)):
 @router.post("/recipes")
 def create_recipe(data: dict = Body(...), user=Depends(auth.current_user)):
     data = {**data, "source_kind": data.get("source_kind") or "manual",
-            "category_from": "you" if data.get("category") in categories.NAMES else ""}
+            "category_from": "you" if data.get("category") in categories.NAMES else "",
+            "diets": None, "diets_from": "", "diets_ai": None}
     recipe_id = store.insert_recipe(user["id"], data)
+    categories.start(user["id"])
     folder_id = data.get("folder_id")
     if folder_id and store.folder_role(int(folder_id), user["id"]):
         db.execute(
@@ -120,6 +122,7 @@ def edit_recipe(recipe_id: int, data: dict = Body(...), user=Depends(auth.curren
     if "total_minutes" not in data and ("prep_minutes" in data or "cook_minutes" in data):
         merged["total_minutes"] = None
     store.update_recipe(recipe_id, merged)
+    categories.start(user["id"])
     return store.recipe_full(db.one("SELECT * FROM recipes WHERE id = ?", (recipe_id,)), user["id"])
 
 
@@ -183,6 +186,26 @@ def set_category(recipe_id: int, body: Kind, user=Depends(auth.current_user)):
     log.info("%s put recipe %s \"%s\" in %s (it was in %s)", user["display_name"], recipe_id, row["title"],
              categories.NAMES[kind], categories.NAMES.get(row["category"], "none"))
     return {"category": kind, "category_from": how}
+
+
+class Fits(BaseModel):
+    diets: list[str] | None  # none: worked out again
+
+
+@router.put("/recipes/{recipe_id}/diets")
+def set_diets(recipe_id: int, body: Fits, user=Depends(auth.current_user)):
+    """The diets the person says it fits, which nothing changes afterwards; none gives it back to the server."""
+    row = store.get_own_recipe(recipe_id, user["id"])
+    picked = body.diets is not None
+    if picked and set(body.diets) - set(diets.NAMES):
+        raise HTTPException(400, "Dishstash doesn't have that diet.")
+    db.execute("UPDATE recipes SET diets = ?, diets_from = ? WHERE id = ?",
+               (json.dumps(diets.valid(body.diets) if picked else []), "you" if picked else "", recipe_id))
+    diets.refresh(recipe_id)
+    now = db.one("SELECT diets, diets_from FROM recipes WHERE id = ?", (recipe_id,))
+    log.info("%s %s recipe %s \"%s\": %s\nit was: %s", user["display_name"], "picked the diets of" if picked else "let the server pick the diets of",
+             recipe_id, row["title"], diets.words(now["diets"]) or "none", diets.words(row["diets"]) or "none")
+    return {"diets": diets.valid(now["diets"]), "diets_from": now["diets_from"]}
 
 
 class Mark(BaseModel):
@@ -387,6 +410,8 @@ def apply_cheaper(recipe_id: int, body: ApplySwaps, user=Depends(auth.current_us
         "UPDATE recipes SET ingredients = ?, notes = ?, nutrition_estimate = NULL, updated_at = ? WHERE id = ?",
         (json.dumps(ingredients), notes[:4000], db.now(), recipe_id),
     )
+    diets.refresh(recipe_id, forget_ai=True)
+    categories.start(user["id"])
     return store.recipe_full(db.one("SELECT * FROM recipes WHERE id = ?", (recipe_id,)), user["id"])
 
 

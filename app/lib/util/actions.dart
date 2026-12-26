@@ -35,6 +35,7 @@ final List<(String, RegExp, String)> _actions = [
     ('POST', r'/api/recipes/(\d+)/speech', ''), // each step read aloud
     ('POST', r'/api/recipes/cookable', "Looked for recipes to cook with what's at home"),
     ('PUT', r'/api/recipes/(\d+)/category', 'Changed the category of recipe {0}'),
+    ('PUT', r'/api/recipes/(\d+)/diets', 'Changed the diets of recipe {0}'),
     ('PUT', r'/api/recipes/(\d+)/mark', 'Changed the favourite or note on recipe {0}'),
     ('POST', r'/api/recipes/(\d+)/cooked', 'Cooked recipe {0}'),
     ('DELETE', r'/api/recipes/(\d+)/cooked', 'Took back cooking recipe {0}'),

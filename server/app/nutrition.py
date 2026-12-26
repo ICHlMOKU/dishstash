@@ -18,7 +18,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import ai, ai_providers, db
+from . import ai, ai_providers, db, diets
 
 log = logging.getLogger("dishstash.nutrition")
 
@@ -303,6 +303,7 @@ def _run(recipe_id: int, recipe: dict) -> None:
             _jobs[recipe_id] = {"status": "failed", "message": f"Couldn't work out nutrition ({exc.__class__.__name__})."}
         return
     db.execute("UPDATE recipes SET nutrition_estimate = ? WHERE id = ?", (json.dumps(estimate), recipe_id))
+    diets.refresh(recipe_id)  # its carbs and protein tell keto and high protein better than the ingredients do
     each = estimate["per_serving"]
     left_out = [item["text"] for item in estimate["items"] if not item["food"]]
     log.info("Nutrition for recipe %s: %s kcal per serving, %s of %s ingredients matched\n%s",

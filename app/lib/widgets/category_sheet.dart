@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../util/categories.dart';
+import '../util/diets.dart';
 import 'common.dart';
 
 /// Picks the kind of dish a recipe is. Comes back with the category, '' to let Dishstash work it out again, or null.
@@ -26,8 +27,8 @@ Future<String?> pickCategory(BuildContext context, {required String current, req
               runSpacing: 8,
               children: [
                 for (final MapEntry(key: category, value: name) in categoryNames.entries)
-                  CategoryPill(
-                    category: category,
+                  PicturePill(
+                    picture: categoryPicture(category),
                     label: name,
                     selected: category == current,
                     onTap: () => Navigator.pop(sheet, category),
@@ -49,11 +50,79 @@ Future<String?> pickCategory(BuildContext context, {required String current, req
   });
 }
 
-/// A category as a pill: its picture, its name and, in the list of recipes, how many there are.
-class CategoryPill extends StatelessWidget {
-  const CategoryPill({super.key, required this.category, required this.label, required this.selected, required this.onTap, this.count});
+/// Ticks the diets a recipe fits. Null when the sheet was closed without saving.
+Future<DietsPicked?> pickDiets(BuildContext context, {required List<String> current, required bool picked}) {
+  final chosen = {...current};
+  return openSheet<DietsPicked>(context, (sheet) {
+    final theme = Theme.of(sheet);
+    return StatefulBuilder(
+      builder: (sheet, setSheet) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Diets', style: theme.textTheme.headlineSmall),
+              const SizedBox(height: 4),
+              Text(
+                '${picked ? 'You picked these.' : 'Dishstash worked these out from the ingredients.'} Tap to change them. '
+                'With an allergy, always check the labels yourself.',
+                style: theme.textTheme.bodySmall,
+              ),
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final MapEntry(key: diet, value: name) in dietNames.entries)
+                    PicturePill(
+                      picture: dietPicture(diet),
+                      label: name,
+                      selected: chosen.contains(diet),
+                      onTap: () => setSheet(() => chosen.contains(diet) ? chosen.remove(diet) : chosen.add(diet)),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  if (picked)
+                    Expanded(
+                      child: TextButton(
+                        onPressed: () => Navigator.pop(sheet, const DietsPicked([], byDishstash: true)),
+                        child: const Text('Let Dishstash pick'),
+                      ),
+                    ),
+                  if (picked) const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton(
+                      onPressed: () => Navigator.pop(sheet, DietsPicked(chosen.toList())),
+                      child: const Text('Save'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  });
+}
 
-  final String category;
+class DietsPicked {
+  const DietsPicked(this.diets, {this.byDishstash = false});
+
+  final List<String> diets;
+  final bool byDishstash;
+}
+
+/// A category or a diet as a pill: its picture, its name and, in the list of recipes, how many there are.
+class PicturePill extends StatelessWidget {
+  const PicturePill({super.key, required this.picture, required this.label, required this.selected, required this.onTap, this.count});
+
+  final String picture;
   final String label;
   final bool selected;
   final VoidCallback onTap;
@@ -78,7 +147,7 @@ class CategoryPill extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Image.asset(categoryPicture(category), width: 28, height: 28, excludeFromSemantics: true),
+                Image.asset(picture, width: 28, height: 28, excludeFromSemantics: true),
                 const SizedBox(width: 8),
                 Text(label, style: theme.textTheme.titleSmall?.copyWith(color: ink)),
                 if (count != null) ...[

@@ -36,8 +36,15 @@
 
 </div>
 
-> [!TIP]
-> **Dishstash works best with an AI switched on.** Without one, it reads recipe websites and well-laid-out captions. With one, it also reads messy captions, recipes that are only spoken in the video, pasted text and scanned pages in any language, works out nutrition, translates and finds cheaper swaps. ChatGPT and Gemini also read the steps aloud while you cook. Use free local [Ollama](https://ollama.com) on your own machine, or your own Google Gemini, ChatGPT or Claude key: Settings → Smart import ([how](https://github.com/ICHlMOKU/dishstash/wiki/Smart-import)).
+> [!IMPORTANT]
+> **To get the most out of Dishstash, switch on an AI.** It's what turns messy captions, spoken videos and scanned pages in any language into clean recipes, works out nutrition, sorts recipes by dish and diet, translates, and reads the steps aloud while you cook. Without one, Dishstash only reads recipe websites and tidy captions well.
+>
+> **It doesn't have to cost anything:**
+> - **Google Gemini** has a free tier: a key from [Google AI Studio](https://aistudio.google.com/apikey), no payment, with a limit on how much you use it. On the free tier Google may use what you send to improve its products.
+> - **ChatGPT** or **Claude**: the small, cheap models (GPT mini, Claude Haiku) read recipes really well, for a fraction of a cent each. You don't need the big ones.
+> - **[Ollama](https://ollama.com)** runs on your own machine: free and private, if it's strong enough.
+>
+> Set it up in the app under Settings → Smart import ([which one to pick](https://github.com/ICHlMOKU/dishstash/wiki/Smart-import#which-one-to-pick)).
 
 ## ✨ Features
 
@@ -57,6 +64,7 @@
 | ❤️ **Favourites and notes** | Favourites, how often you cooked it, and your own notes, seen only by you. |
 | 📶 **Without internet** | Recipes and grocery lists open with no signal, and ticks are sent later. |
 | 🏷️ **Categories by themselves** | Each recipe lands in its own kind: rice, kebabs, pizza, breads, sauces, cakes and more. Tap one to see only those; move a recipe with a tap if it's in the wrong one. |
+| 🥑 **Diets by themselves** | Carnivore, keto, low carb, high protein, vegetarian, vegan, gluten free and dairy free, worked out from the ingredients. Combine them with a category: keto sauces, vegan breads. |
 | 🗂️ **Folders** | Sort recipes into folders and share a folder with family: everyone can see and add to it. |
 | 🛒 **Grocery lists** | A recipe's ingredients are sorted into shop aisles and merged with what's already there. Shared lists tick off together. |
 | 📅 **Meal plan** | Plan breakfast, lunch, dinner and snacks for the week, then send the whole week to a grocery list. |
@@ -134,6 +142,7 @@ Choose and order the AIs; manage people, cloud storage and backups from the phon
 1. On your phone, open the [Releases page](https://github.com/ICHlMOKU/dishstash/releases/latest), download `Dishstash-<version>.apk` and tap it. Android asks once to allow installing from your browser.
 2. Open Dishstash, type your server's address and tap **Test**, then **Connect**.
 3. On a new server, make the first account: it becomes the admin. The app asks for the server's **setup code** (below).
+4. Switch on an AI: Settings → **Smart import**. A free Google Gemini key is the quickest way to start.
 
 > [!NOTE]
 > From 1.10.0 the app is signed with its own release key. Coming from an older version, uninstall it once and install the new one; your recipes are on the server and come straight back.

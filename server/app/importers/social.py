@@ -47,10 +47,19 @@ def short_error(exc: BaseException) -> str:
 
 class YtdlpLog:
     """yt-dlp's warnings into the server's log. They were switched off, which hid the one that explains TikTok
-    failing: no browser to impersonate (TikTok answers a plain request without the post)."""
+    failing: no browser to impersonate (TikTok answers a plain request without the post).
+
+    [skipped] is why it passed over a video without calling that an error, which it only says in passing."""
+
+    def __init__(self) -> None:
+        self.skipped = ""
 
     def debug(self, message: str) -> None:
-        pass
+        text = _ANSI.sub("", message)
+        if "the video is longer than" in text:
+            self.skipped = "long"
+        elif "larger than max-filesize" in text:
+            self.skipped = "big"
 
     def info(self, message: str) -> None:
         pass
@@ -144,6 +153,7 @@ def _ytdlp_info(url: str, platform: str) -> dict | None:
         "quiet": True,
         "logger": YtdlpLog(),
         "skip_download": True,
+        "ignore_no_formats_error": True,  # a post of pictures still has its caption
         "noplaylist": True,
         "socket_timeout": 20,
         **ytdlp_identity(platform),
@@ -165,7 +175,9 @@ def _ytdlp_info(url: str, platform: str) -> dict | None:
             log.info("yt-dlp couldn't read %s (%s): %s", url, "signed in" if signed_in else "not signed in", str(exc)[:300])
             _read_problem.set(short_error(exc))
     if info and info.get("_type") == "playlist" and info.get("entries"):
-        first = next((e for e in info["entries"] if e), None)
+        entries = [e for e in info["entries"] if e]
+        # a post with several pictures and a video: the video is what to save, wherever it stands
+        first = next((e for e in entries if e.get("formats") or e.get("duration")), entries[0] if entries else None)
         if first:
             first.setdefault("description", info.get("description"))
             info = first
@@ -223,6 +235,13 @@ def _post_from_media(media: dict, code: str) -> Post:
     if edges and isinstance(edges[0], dict):
         caption = str((edges[0].get("node") or {}).get("text") or "").strip()
     is_video = bool(media.get("is_video"))
+    video_url = str(media.get("video_url") or "") if is_video else ""
+    if not is_video:  # a post with several pictures can have a video among them
+        among = ((media.get("edge_sidecar_to_children") or {}).get("edges")) or []
+        nodes = [edge.get("node") or {} for edge in among if isinstance(edge, dict)]
+        video = next((node for node in nodes if node.get("is_video")), None)
+        if video:
+            is_video, video_url = True, str(video.get("video_url") or "")
     return Post(
         url=f"https://www.instagram.com/p/{code}/",
         platform="instagram",
@@ -230,7 +249,7 @@ def _post_from_media(media: dict, code: str) -> Post:
         author=str((media.get("owner") or {}).get("username") or "").strip(),
         image_url=str(media.get("display_url") or ""),
         is_video=is_video,
-        video_url=str(media.get("video_url") or "") if is_video else "",
+        video_url=video_url,
     )
 
 

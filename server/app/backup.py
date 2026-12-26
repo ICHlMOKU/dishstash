@@ -26,7 +26,7 @@ import zipfile
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import categories, cloud, db, images, limits, quota, settings, store, videos
+from . import categories, cloud, db, diets, images, limits, quota, settings, store, videos
 
 log = logging.getLogger("dishstash.backup")
 
@@ -129,7 +129,9 @@ def _write_export(path: Path, user_id: int, person, rows, with_videos: bool) -> 
             recipes.append({
                 "title": row["title"], "description": row["description"], "source_url": row["source_url"],
                 "source_kind": row["source_kind"],
-                "category": row["category"], "category_from": row["category_from"], "author": row["author"], "servings": row["servings"],
+                "category": row["category"], "category_from": row["category_from"],
+                "diets": diets.valid(row["diets"]), "diets_from": row["diets_from"],
+                "diets_ai": _json(row["diets_ai"], None), "author": row["author"], "servings": row["servings"],
                 "yields_text": row["yields_text"], "prep_minutes": row["prep_minutes"],
                 "cook_minutes": row["cook_minutes"], "total_minutes": row["total_minutes"],
                 "ingredients": _json(row["ingredients"], []), "steps": _json(row["steps"], []),
@@ -257,6 +259,7 @@ def import_file(user_id: int, path: Path) -> dict:
             estimate = recipe.get("nutrition_estimate")
             if isinstance(estimate, dict):
                 db.execute("UPDATE recipes SET nutrition_estimate = ? WHERE id = ?", (json.dumps(estimate), recipe_id))
+                diets.refresh(recipe_id)
             mine = recipe.get("mine")
             if isinstance(mine, dict):
                 note = str(mine.get("my_note") or "")[:4000]

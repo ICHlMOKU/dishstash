@@ -2,12 +2,12 @@ How to set up Dishstash and use every part of it. Dishstash is two pieces: a sma
 
 <img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/main/docs/how-it-works.png" width="420" alt="The app talks to your server; the server fetches recipes, asks your AI, and keeps videos and photos on its disk or in cloud storage">
 
-> **Dishstash works best with an AI switched on.** Without one, it reads recipe websites and well-laid-out captions. With one, it also reads messy captions, recipes that are only spoken in the video, pasted text and scanned pages in any language, works out nutrition, translates and finds cheaper swaps; ChatGPT and Gemini also read the steps aloud. Use free local [Ollama](https://ollama.com) on your own machine, or your own Google Gemini, ChatGPT or Claude key; set it up in the app under Settings → Smart import ([how](Smart-import)).
+> **To get the most out of Dishstash, switch on an AI.** Google Gemini has a free tier, and the small, cheap models of ChatGPT and Claude work really well for a fraction of a cent per recipe ([which one to pick](Smart-import#which-one-to-pick)). Without one, it reads recipe websites and well-laid-out captions. With one, it also reads messy captions, recipes that are only spoken in the video, pasted text and scanned pages in any language, works out nutrition, translates and finds cheaper swaps; ChatGPT and Gemini also read the steps aloud. Use free local [Ollama](https://ollama.com) on your own machine, or your own Google Gemini, ChatGPT or Claude key; set it up in the app under Settings → Smart import ([how](Smart-import)).
 
 1. [Install the server](Install-the-server): Docker Compose, `docker run` or Unraid, and how to reach it away from home.
 2. [Install the app and connect](Install-the-app): the APK, testing your server's address, the first account, adding a friend, updates.
-3. [Save recipes](Save-recipes): sharing from Instagram, TikTok, Facebook, YouTube and websites; pasting, scanning and writing; categories; videos; signing in to Instagram, TikTok and Facebook; languages.
-4. [Smart import and the AIs](Smart-import): Ollama, Gemini, Claude and ChatGPT; keys and the Test button; the order; listening to videos; nutrition; making a recipe cheaper.
+3. [Save recipes](Save-recipes): sharing from Instagram, TikTok, Facebook, YouTube and websites; pasting, scanning and writing; categories and diets; videos; signing in to Instagram, TikTok and Facebook; languages.
+4. [Smart import and the AIs](Smart-import): which one to pick, free or cheap; Ollama, Gemini, Claude and ChatGPT; keys and the Test button; the order; listening to videos; nutrition; making a recipe cheaper.
 5. [Cook](Cook): the recipe page, servings, units (metric or US), ingredient pictures, cooking mode, timers, hands-free, favourites and notes, translating, what can I cook, and using it without internet.
 6. [Groceries, meal plan and folders](Groceries-meal-plan-and-folders): lists, picking ingredients, the week's plan, folders, sharing with family.
 7. [People](People): adding accounts, passwords, invite links, limits, everyone's own AI keys.

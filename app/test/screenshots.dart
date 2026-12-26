@@ -42,15 +42,15 @@ final _shotKey = GlobalKey();
 final Map<String, Uint8List> _pictures = {};
 
 const _recipes = [
-  {'id': 9, 'category': 'kebab', 'title': 'کوبیده مرغ دو رنگ', 'image': '/images/6.jpg', 'source_kind': 'instagram', 'total_minutes': 50, 'has_video': true},
-  {'id': 1, 'category': 'kebab', 'title': 'Joojeh Kabab', 'image': '/images/1.jpg', 'source_kind': 'instagram', 'total_minutes': 45, 'has_video': true},
-  {'id': 2, 'category': 'stew', 'title': 'Ghormeh Sabzi', 'image': '/images/2.jpg', 'source_kind': 'web', 'total_minutes': 200},
-  {'id': 3, 'category': 'chicken', 'title': 'Crispy Garlic Butter Chicken Thighs', 'image': '/images/3.jpg', 'source_kind': 'tiktok', 'total_minutes': 35, 'has_video': true},
-  {'id': 4, 'category': 'pasta', 'title': 'Lemon Butter Spaghetti', 'image': '/images/4.jpg', 'source_kind': 'instagram', 'total_minutes': 20},
-  {'id': 5, 'category': 'rice', 'title': 'Saffron Rice with Tahdig', 'image': '/images/5.jpg', 'source_kind': 'youtube', 'total_minutes': 90},
-  {'id': 6, 'category': 'salad', 'title': 'Shirazi Salad', 'image': '/images/6.jpg', 'source_kind': 'manual', 'total_minutes': 10},
-  {'id': 7, 'category': 'dessert', 'title': 'Banana Bread', 'image': '/images/7.jpg', 'source_kind': 'web', 'total_minutes': 70},
-  {'id': 8, 'category': 'egg', 'title': 'Kuku Sabzi', 'image': '/images/8.jpg', 'source_kind': 'photo', 'total_minutes': 40},
+  {'id': 9, 'diets': ['keto', 'low_carb', 'high_protein', 'gluten_free', 'dairy_free'], 'category': 'kebab', 'title': 'کوبیده مرغ دو رنگ', 'image': '/images/6.jpg', 'source_kind': 'instagram', 'total_minutes': 50, 'has_video': true},
+  {'id': 1, 'diets': ['keto', 'low_carb', 'high_protein', 'gluten_free'], 'category': 'kebab', 'title': 'Joojeh Kabab', 'image': '/images/1.jpg', 'source_kind': 'instagram', 'total_minutes': 45, 'has_video': true},
+  {'id': 2, 'diets': ['high_protein', 'gluten_free', 'dairy_free'], 'category': 'stew', 'title': 'Ghormeh Sabzi', 'image': '/images/2.jpg', 'source_kind': 'web', 'total_minutes': 200},
+  {'id': 3, 'diets': ['carnivore', 'keto', 'low_carb', 'gluten_free'], 'category': 'chicken', 'title': 'Crispy Garlic Butter Chicken Thighs', 'image': '/images/3.jpg', 'source_kind': 'tiktok', 'total_minutes': 35, 'has_video': true},
+  {'id': 4, 'diets': ['vegetarian'], 'category': 'pasta', 'title': 'Lemon Butter Spaghetti', 'image': '/images/4.jpg', 'source_kind': 'instagram', 'total_minutes': 20},
+  {'id': 5, 'diets': ['vegetarian', 'gluten_free'], 'category': 'rice', 'title': 'Saffron Rice with Tahdig', 'image': '/images/5.jpg', 'source_kind': 'youtube', 'total_minutes': 90},
+  {'id': 6, 'diets': ['keto', 'low_carb', 'vegetarian', 'vegan', 'gluten_free', 'dairy_free'], 'category': 'salad', 'title': 'Shirazi Salad', 'image': '/images/6.jpg', 'source_kind': 'manual', 'total_minutes': 10},
+  {'id': 7, 'diets': ['vegetarian'], 'category': 'dessert', 'title': 'Banana Bread', 'image': '/images/7.jpg', 'source_kind': 'web', 'total_minutes': 70},
+  {'id': 8, 'diets': ['vegetarian', 'low_carb'], 'category': 'egg', 'title': 'Kuku Sabzi', 'image': '/images/8.jpg', 'source_kind': 'photo', 'total_minutes': 40},
 ];
 
 final _detail = {
@@ -303,7 +303,7 @@ Map<String, dynamic> _memberView() => {
     };
 
 /// The signed-in person's own marks on recipe 1, as the fake server keeps them.
-final _marks = <String, dynamic>{'category': 'kebab', 'category_from': 'ai', 'favourite': false, 'my_note': '', 'cooked': 0, 'last_cooked': null};
+final _marks = <String, dynamic>{'category': 'kebab', 'category_from': 'ai', 'diets': ['keto', 'low_carb', 'gluten_free'], 'diets_from': 'rules', 'favourite': false, 'my_note': '', 'cooked': 0, 'last_cooked': null};
 
 const _translated = {
   'language': 'fa',
@@ -348,6 +348,10 @@ http.Client _fakeServer() {
     Object? body;
     if (path == '/api/offline') {
       body = {'recipes': <Object>[]};
+    } else if (request.method == 'PUT' && path == '/api/recipes/1/diets') {
+      _marks['diets'] = (jsonDecode(request.body) as Map)['diets'];
+      _marks['diets_from'] = 'you';
+      body = {'diets': _marks['diets'], 'diets_from': 'you'};
     } else if (request.method == 'PUT' && path == '/api/recipes/1/category') {
       _marks['category'] = (jsonDecode(request.body) as Map)['category'];
       _marks['category_from'] = 'you';
@@ -871,15 +875,26 @@ void main() {
     final state = _state();
     await tester.pumpWidget(_app(state, const HomeShell()));
     await _settle(tester);
-    await tester.tap(find.byKey(const ValueKey('category-kebab')));
+    await tester.tap(find.byKey(const ValueKey('pill-kebab')));
     await _settle(tester);
     await _shoot(tester, '01b_category');
     expect(find.text('Joojeh Kabab'), findsOneWidget);
     expect(find.text('Ghormeh Sabzi'), findsNothing);
     expect(find.byKey(const ValueKey('what-can-i-cook')), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('category-kebab')));
+    await tester.tap(find.byKey(const ValueKey('pill-kebab')));
     await _settle(tester);
     expect(find.byKey(const ValueKey('what-can-i-cook')), findsOneWidget, reason: 'tapped again: everything');
+
+    // a diet, and a category within it
+    await tester.tap(find.byKey(const ValueKey('pill-keto')));
+    await _settle(tester);
+    await _shoot(tester, '01c_diet');
+    expect(find.text('Ghormeh Sabzi'), findsNothing);
+    expect(find.byKey(const ValueKey('pill-stew')), findsNothing, reason: 'no keto stews');
+    await tester.tap(find.byKey(const ValueKey('pill-kebab')));
+    await _settle(tester);
+    expect(find.text('Keto · Kebabs'), findsOneWidget);
+    expect(find.text('Joojeh Kabab'), findsOneWidget);
     await _finish(tester, state);
 
     await _prepare(tester);
@@ -895,7 +910,21 @@ void main() {
     await _settle(tester);
     expect(find.text('Kebabs'), findsNothing);
     expect(find.text('Chicken'), findsOneWidget);
-    _marks.addAll({'category': 'kebab', 'category_from': 'ai'});
+    await tester.ensureVisible(find.text('Keto +2'));
+    await _settle(tester);
+    await tester.tap(find.text('Keto +2'));
+    await _settle(tester);
+    await _shoot(tester, '04m_pick_diets');
+    await tester.tap(find.text('Low carb'));
+    await tester.tap(find.text('Gluten free'));
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await _settle(tester);
+    expect(_marks['diets'], ['keto']);
+    expect(find.text('Keto'), findsOneWidget);
+    _marks.addAll({
+      'category': 'kebab', 'category_from': 'ai', 'diets': ['keto', 'low_carb', 'gluten_free'], 'diets_from': 'rules',
+    });
     await _finish(tester, recipeState);
   });
 

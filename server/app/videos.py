@@ -133,6 +133,19 @@ def _format(platform: str) -> str:
     return "/".join([*apart, whole])
 
 
+def _wanted(info: dict, *, incomplete: bool = False) -> str | None:
+    """For yt-dlp: None to save this one, or why not. A video whose length the site doesn't say is let through (seen
+    on Instagram, 27 Dec: those were all skipped as too long); the size limit still holds."""
+    if (info.get("duration") or 0) >= MAX_SECONDS:
+        return TOO_LONG
+    if "formats" in info and not info["formats"] and not info.get("url"):
+        return "a picture, not a video"  # one of several in the same post
+    return None
+
+
+TOO_LONG = f"the video is longer than {MAX_SECONDS // 60} minutes"
+
+
 def download_with_ytdlp(page_url: str, platform: str) -> str | None:
     """Save a post's video with yt-dlp, using the Instagram or TikTok sign-in saved from the app when there is one."""
     try:
@@ -149,13 +162,14 @@ def download_with_ytdlp(page_url: str, platform: str) -> str | None:
         "outtmpl": str(db.VIDEO_DIR / f"{stem}.%(ext)s"),
         "socket_timeout": 20,
         "max_filesize": MAX_BYTES,
-        "match_filter": yt_dlp.utils.match_filter_func(f"duration < {MAX_SECONDS}"),
+        "match_filter": _wanted,
+        "ignore_no_formats_error": True,  # pictures in the same post don't stop its video from being saved
     }
     from .importers.social import YtdlpLog, ytdlp_identity, ytdlp_safety, ytdlp_sign_ins
 
     options.update(ytdlp_identity(platform))
 
-    options["logger"] = YtdlpLog()
+    said = options["logger"] = YtdlpLog()
 
     try:
         options.update(ytdlp_safety(page_url, platform))
@@ -181,9 +195,9 @@ def download_with_ytdlp(page_url: str, platform: str) -> str | None:
             leftover.unlink(missing_ok=True)
     if not files:
         if not _problem.get():
-            # yt-dlp skips a video its limits rule out without an error
-            _problem.set(f"the video is longer than {MAX_SECONDS // 60} minutes or bigger than {MAX_BYTES // 1024 ** 2} MB, "
-                         "or the post gave no video file")
+            _problem.set({"long": TOO_LONG,
+                          "big": f"the video is bigger than {MAX_BYTES // 1024 ** 2} MB"}.get(said.skipped, "the post has no video in it"))
+        log.info("No video saved from %s: %s", page_url, _problem.get())
         return None
     kept = checked(files[0])
     if kept is None:

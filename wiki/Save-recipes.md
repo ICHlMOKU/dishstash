@@ -29,13 +29,41 @@ Every recipe is sorted by itself into the kind of dish it is: Rice, Kebabs, Stew
 
 - **In the wrong one?** Open the recipe, tap its category (the button with the picture) and pick another. What you pick stays, whatever happens to the recipe later. **Let Dishstash pick** in the same place undoes it.
 - **How it decides:** the [AI](Smart-import) that reads a new recipe says what kind of dish it is. Without an AI the title does ("Pizza sauce" is a sauce, "Chicken pasta" is pasta), and if the title doesn't tell, the main ingredient.
-- **Recipes saved before categories** are sorted when the server starts with this version. The ones whose title doesn't tell are shown to your AI, up to 40 at a time, which is one AI use each time.
+- **Recipes saved before categories** are sorted when the server starts with this version. The ones that stay unclear are shown to your AI, up to 20 at a time, which is one AI use each time.
 
 A recipe has one category. For your own groups, such as "Nowruz" or "Mum's", use [folders](Groceries-meal-plan-and-folders#folders): a recipe can be in several.
 
+## Diets
+
+<p>
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/01c_diet.png" width="40%" alt="Only the keto recipes">
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/04m_pick_diets.png" width="40%" alt="Changing a recipe's diets">
+</p>
+
+The second row on the Recipes tab is for diets. A recipe has one category but can fit several diets:
+
+| Diet | What fits |
+| --- | --- |
+| **Carnivore** | only meat, fish, eggs, butter and cheese, with salt and dry spices; no plants |
+| **Keto** | 10 g of carbs or less per serving, without the fiber |
+| **Low carb** | 25 g or less per serving |
+| **High protein** | 30 g of protein or more per serving |
+| **Vegetarian** | no meat, fish or stock made from them |
+| **Vegan** | no animal foods at all |
+| **Gluten free** | no wheat, barley, rye or oats, nor foods made with them, such as soy sauce |
+| **Dairy free** | no milk, butter, cheese, yoghurt or cream |
+
+Tap one to see only those, and tap a category as well to narrow it down: **Keto** and **Sauces & dips** shows your keto sauces.
+
+- **How it decides:** Dishstash knows several hundred foods in English and Persian and checks every ingredient. If a recipe has one it doesn't know, or is in another language, the [AI](Smart-import) is asked.
+- **Nutrition makes it better.** Without it, any sugar, rice or flour rules out keto, whatever the amount. Tap **Nutrition** on a recipe once and the real numbers per serving decide: a teaspoon of sugar in a big stew is still keto. **High protein** only shows after that.
+- **Wrong?** Open the recipe, tap its diets, change them and **Save**. What you pick stays. **Let Dishstash pick** undoes it.
+
+> These are for finding recipes, not a safety check. With an allergy or coeliac disease, always read the labels yourself.
+
 ## Videos
 
-The post's video is saved on your server and plays at the top of the recipe. With **Listen to videos** on (see [Smart import](Smart-import)), what's said in it is written down and read with the caption, which matters for posts that only say the recipe out loud. Videos up to 30 minutes and 150 MB are kept (YouTube in the best quality up to 1080p that fits). When a video can't be saved, the recipe still is, and the import card says why.
+The post's video is saved on your server and plays at the top of the recipe. With **Listen to videos** on (see [Smart import](Smart-import)), what's said in it is written down and read with the caption, which matters for posts that only say the recipe out loud. Videos up to 30 minutes and 150 MB are kept (YouTube in the best quality up to 1080p that fits). A post with pictures and a video saves the video. When a video can't be saved, the recipe still is, and the import card says why.
 
 ## Instagram, TikTok and Facebook sign-in
 

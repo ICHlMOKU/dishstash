@@ -1,6 +1,14 @@
-**Dishstash works best with an AI switched on.** Smart import uses it to turn messy captions, spoken videos, pasted text and scanned pages in any language into clean recipes, to work out nutrition, to translate recipes, and to suggest cheaper ingredients. ChatGPT and Google Gemini also read the steps aloud in [hands-free cooking](Cook#hands-free). Without any AI, Dishstash still reads recipe websites and well-laid-out captions, but recipes that are only spoken in the video, or written loosely, come out incomplete.
+**To get the most out of Dishstash, you need an AI switched on.** It can be free ([which one to pick](#which-one-to-pick)). Smart import uses it to turn messy captions, spoken videos, pasted text and scanned pages in any language into clean recipes, to work out nutrition, to translate recipes, to sort them by [category](Save-recipes#categories) and [diet](Save-recipes#diets), and to suggest cheaper ingredients. ChatGPT and Google Gemini also read the steps aloud in [hands-free cooking](Cook#hands-free). Without any AI, Dishstash still reads recipe websites and well-laid-out captions, but recipes that are only spoken in the video, or written loosely, come out incomplete.
 
 Settings → **Smart import**. The admin sets up the server's AIs here; everyone else chooses whose AI reads their recipes ([below](#your-own-keys)).
+
+## Which one to pick
+
+- **Start with Google Gemini if you don't want to pay.** Its Flash models have a free tier: sign in at [Google AI Studio](https://aistudio.google.com/apikey), make a key and paste it in the app. There is a limit on how much you can ask per minute and per day; when it's reached, Smart import says Gemini is out of quota or busy, and the next AI you switched on takes over. On the free tier Google may use what you send to improve its products. It also reads the steps aloud.
+- **ChatGPT or Claude: take the small, cheap model.** GPT mini and Claude Haiku are really good at reading recipes, for a fraction of a cent each. The big, expensive models aren't worth it here, and Dishstash picks a small one for you when you paste a key. You pay the AI's own company for what you use, and you can set a spending limit in your account there. The one thing that costs more is ChatGPT's voice in hands-free: a few cents the first time a recipe is read aloud.
+- **Ollama** is free and private, but needs a machine with a good graphics card; on a weak one it's slow and misses ingredients.
+
+A good set-up is Gemini on top and a cheap ChatGPT or Claude key below it: free most of the time, and nothing stops when the free limit is reached.
 
 ## Choose your AIs
 
@@ -20,8 +28,6 @@ Each AI has its own card and switch:
 Paste the key (or Ollama's address) and tap **Test**. Green means it answered: it's saved and switched on. Keys stay on your server; the app only ever shows their last four characters. Tap the model name to pick another model.
 
 **Several at once:** the top card that is on is asked first; if it fails, the next one takes over. Drag a card by its handle (⠿) to change the order.
-
-The small, cheap models (Gemini Flash, GPT mini, Claude Haiku) are good at reading recipes; each import costs a fraction of a cent.
 
 ## Who may use your AI
 

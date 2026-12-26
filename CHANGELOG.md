@@ -3,6 +3,21 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.16.0] - 2026-12-27
+
+### Added
+- **Diets, by themselves.** Every recipe says which diets it fits: carnivore, keto, low carb, high protein, vegetarian,
+  vegan, gluten free, dairy free. They have their own row on the Recipes tab and work together with the categories, so
+  Keto and Sauces shows your keto sauces. Recipes you already saved get theirs too.
+- They come from the ingredients, and from the nutrition numbers once you've asked for those. Tap the diets on a recipe
+  to change them; what you pick stays.
+
+### Fixed
+- **Instagram videos** were left out when Instagram didn't say how long they are: the server took them for longer than
+  30 minutes. They're saved now.
+- A post with pictures and a video saves the video, wherever it stands among the pictures.
+- A recipe saved without its video says which it was: too long, too big, or no video in the post.
+
 ## [1.15.0] - 2026-12-27
 
 ### Added

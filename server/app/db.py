@@ -246,6 +246,10 @@ def init() -> None:
         c.execute("ALTER TABLE recipes ADD COLUMN category TEXT NOT NULL DEFAULT ''")
     if "category_from" not in columns:
         c.execute("ALTER TABLE recipes ADD COLUMN category_from TEXT NOT NULL DEFAULT ''")
+    # which diets it fits (a list), what that rests on, and what the AI said about it (empty: not asked)
+    for column, kind in (("diets", "TEXT NOT NULL DEFAULT '[]'"), ("diets_from", "TEXT NOT NULL DEFAULT ''"), ("diets_ai", "TEXT")):
+        if column not in columns:
+            c.execute(f"ALTER TABLE recipes ADD COLUMN {column} {kind}")
     # per-person limits the admin sets (empty: no limit)
     user_columns = [row[1] for row in c.execute("PRAGMA table_info(users)")]
     if "ai_daily_limit" not in user_columns:

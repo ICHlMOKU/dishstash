@@ -22,7 +22,7 @@ On your Android phone, open the [Releases page](https://github.com/ICHlMOKU/dish
 
 To switch servers later: Settings → **Use a different server**.
 
-**Next, switch on an AI.** Dishstash works best with one: Settings → **Smart import** (see [Smart import and the AIs](Smart-import)). Without one, it reads recipe websites and well-laid-out captions only.
+**Next, switch on an AI.** You need one to get the most out of Dishstash, and a Google Gemini key is free: Settings → **Smart import** ([which one to pick](Smart-import#which-one-to-pick)). Without one, it reads recipe websites and well-laid-out captions only.
 
 **Plain http or https:** the app uses https unless the address is on your home network (such as `192.168.…`, `10.…` or a name without dots). It never uses plain http for an address on the internet, and under the Test result it warns when the connection isn't encrypted.
 

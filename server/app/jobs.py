@@ -8,7 +8,7 @@ import secrets
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from . import ai_providers, categories, db, images, logins, quota, store, videos
+from . import ai_providers, categories, db, diets, images, logins, quota, store, videos
 from .importers import ImportFailed, pipeline
 
 log = logging.getLogger("dishstash.jobs")
@@ -81,6 +81,7 @@ def _what_came_out(recipe, took: float) -> str:
         f"{len(json.loads(recipe['steps'] or '[]'))} steps",
         f"serves {recipe['servings']}" if recipe["servings"] else "no servings given",
         f"category {categories.NAMES.get(recipe['category'], 'none')}",
+        f"fits {diets.words(recipe['diets'])}" if diets.valid(recipe["diets"]) else "",
         "photo kept" if recipe["image"] else "no photo",
         f"{took:.1f} s in all",
     ) if part)
@@ -100,7 +101,7 @@ def _run(job_id: str, user_id: int, kind: str, payload, folder_id: int | None) -
     if row["status"] == "failed":
         log.warning("Import for %s failed: %s\n%s · after %.1f s", who, row["message"], str(label)[:200], time.monotonic() - started)
     elif row["recipe_id"]:
-        recipe = db.one("SELECT title, video, image, ingredients, steps, servings, category FROM recipes WHERE id = ?", (row["recipe_id"],))
+        recipe = db.one("SELECT title, video, image, ingredients, steps, servings, category, diets FROM recipes WHERE id = ?", (row["recipe_id"],))
         if recipe and row["message"] == "You already saved this one.":
             log.info("%s already had \"%s\" (recipe %s)", who, recipe["title"], row["recipe_id"])
         elif recipe:
@@ -156,10 +157,10 @@ def _work(job_id: str, user_id: int, kind: str, payload, folder_id: int | None) 
             videos.delete(recipe.get("video"))
             raise
         _add_to_folder(folder_id, recipe_id, user_id)
-        categories.ask_about(recipe_id)
+        asked = categories.ask_about(recipe_id)
         for whose in logins.used_shared():
             quota.note(f"Read with {whose}.")
-        if quota.ai_was_used():
+        if quota.ai_was_used() or asked:
             quota.count_ai(user_id)
         # "Read without AI: today's AI limit is used up." and the like, shown on the import card
         _set(job_id, status="done", recipe_id=recipe_id, message=quota.notes())

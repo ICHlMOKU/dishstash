@@ -7,6 +7,7 @@ import '../native.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../util/categories.dart';
+import '../util/diets.dart';
 import '../util/foreground.dart';
 import '../util/format.dart';
 import '../util/ingredient_icons.dart';
@@ -364,6 +365,12 @@ class _RecipeScreenState extends State<RecipeScreen> {
                           picture: categoryPicture(recipe.category),
                           label: categoryNames[recipe.category]!,
                           onTap: actions.chooseCategory,
+                        ),
+                      if (recipe.canEdit && recipe.diets != null)
+                        _ActionPill(
+                          picture: dietPicture(recipe.diets!.isEmpty ? 'low_carb' : recipe.diets!.first),
+                          label: dietsLabel(recipe.diets!),
+                          onTap: actions.chooseDiets,
                         ),
                       _ActionPill(icon: Icons.calendar_month_outlined, label: 'Plan it', onTap: actions.addToPlan),
                       _ActionPill(icon: Icons.folder_outlined, label: 'Folder', onTap: actions.chooseFolders),

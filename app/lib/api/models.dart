@@ -2,6 +2,7 @@
 library;
 
 import '../util/categories.dart';
+import '../util/diets.dart';
 
 String _str(dynamic value) => value is String ? value : (value?.toString() ?? '');
 
@@ -72,6 +73,12 @@ String _category(Object? value) {
   return category.isEmpty || categoryNames.containsKey(category) ? category : 'other';
 }
 
+/// The diets this app knows, in its own order.
+List<String> _diets(Object? value) => [
+      for (final diet in dietNames.keys)
+        if (value is List && value.contains(diet)) diet,
+    ];
+
 class RecipeSummary {
   RecipeSummary({
     required this.id,
@@ -86,6 +93,7 @@ class RecipeSummary {
     this.favourite = false,
     this.cooked = 0,
     this.category = '',
+    this.diets = const [],
   });
 
   factory RecipeSummary.fromJson(Map<String, dynamic> json) => RecipeSummary(
@@ -101,6 +109,7 @@ class RecipeSummary {
         favourite: _bool(json['favourite']),
         cooked: _int(json['cooked']),
         category: _category(json['category']),
+        diets: _diets(json['diets']),
       );
 
   final int id;
@@ -119,6 +128,9 @@ class RecipeSummary {
 
   /// The kind of dish: "rice", "sauce"… (util/categories.dart). Empty from a server that doesn't sort yet.
   final String category;
+
+  /// The diets it fits: "keto", "vegan"… (util/diets.dart).
+  final List<String> diets;
 }
 
 /// A recipe that uses something you have at home, and what it still needs.
@@ -175,6 +187,8 @@ class Recipe {
     this.translations = const [],
     this.category = '',
     this.categoryPicked = false,
+    this.diets,
+    this.dietsPicked = false,
   });
 
   factory Recipe.fromJson(Map<String, dynamic> json) {
@@ -216,6 +230,8 @@ class Recipe {
       translations: [for (final code in (json['translations'] as List? ?? const [])) _str(code)],
       category: _category(json['category']),
       categoryPicked: _str(json['category_from']) == 'you',
+      diets: json['diets'] is List ? _diets(json['diets']) : null,
+      dietsPicked: _str(json['diets_from']) == 'you',
     );
   }
 
@@ -289,11 +305,17 @@ class Recipe {
         translations: translations,
         category: category,
         categoryPicked: categoryPicked,
+        diets: diets,
+        dietsPicked: dietsPicked,
       );
 
   /// The kind of dish, and whether the owner picked it rather than the server.
   final String category;
   final bool categoryPicked;
+
+  /// The diets it fits, and whether the owner picked them. Null from a server that doesn't work them out yet.
+  final List<String>? diets;
+  final bool dietsPicked;
 
   final int id;
   final String title;

@@ -13,7 +13,7 @@ import re
 import threading
 import unicodedata
 
-from . import ai_providers, db, quota
+from . import ai_providers, db, diets, quota
 
 log = logging.getLogger("dishstash.categories")
 
@@ -179,41 +179,52 @@ SCHEMA = {
     "type": "object",
     "properties": {"recipes": {"type": "array", "items": {
         "type": "object",
-        "properties": {"number": {"type": "integer"}, "category": FIELD},
-        "required": ["number", "category"],
+        "properties": {"number": {"type": "integer"}, "category": FIELD, "diets": diets.FIELD},
+        "required": ["number", "category", "diets"],
     }}},
     "required": ["recipes"],
 }
-ai_providers.purpose(SCHEMA, "sorting recipes into categories")
+ai_providers.purpose(SCHEMA, "sorting recipes into categories and diets")
 
-PROMPT = """Sort these recipes by the kind of dish. The titles can be in any language. For each number give one category:
-{guide}
+PROMPT = """Sort these recipes by the kind of dish, and say which diets each one fits. They can be in any language. For \
+each number give:
+{category}
+{diets}
 
 RECIPES:
 {recipes}
 """
-AT_ONCE = 40
+AT_ONCE = 20
+_UNCLEAR = "(category_from = 'guess' OR diets_from = 'unclear')"
 
 
 def ask(rows) -> int:
-    """Asks the AI about these recipes and keeps its answers. How many were sorted."""
+    """Asks the AI about these recipes and keeps its answers. How many it answered."""
     from . import ai  # which itself asks for a category with every new recipe
 
     lines = []
     for number, row in enumerate(rows, start=1):
-        foods = ", ".join(str(i.get("text", ""))[:40] for i in json.loads(row["ingredients"] or "[]")[:6])
+        foods = "; ".join(str(i.get("text", ""))[:70] for i in json.loads(row["ingredients"] or "[]")[:40])
         lines.append(f"{number}. {row['title'][:120]} ({foods})")
-    data = ai._chat(PROMPT.format(guide=GUIDE, recipes="\n".join(lines)), SCHEMA, timeout=180.0)
+    data = ai._chat(PROMPT.format(category=RULE, diets=diets.RULE, recipes="\n".join(lines)), SCHEMA, timeout=180.0)
     done = 0
     for item in data.get("recipes") or []:
         try:
-            number, kind = int(item.get("number")), item.get("category")
+            number, kind, fits = int(item.get("number")), item.get("category"), item.get("diets")
         except (TypeError, ValueError, AttributeError):
             continue
-        if 1 <= number <= len(rows) and kind in NAMES:
-            # only while it is still a guess: the person may have picked one meanwhile
-            done += db.execute("UPDATE recipes SET category = ?, category_from = 'ai' WHERE id = ? AND category_from = 'guess'",
-                               (kind, rows[number - 1]["id"])).rowcount
+        if not 1 <= number <= len(rows):
+            continue
+        recipe_id, changed = rows[number - 1]["id"], 0
+        # only what is still unclear: the person may have picked meanwhile, or changed the ingredients
+        if kind in NAMES:
+            changed += db.execute("UPDATE recipes SET category = ?, category_from = 'ai' WHERE id = ? AND category_from = 'guess'",
+                                  (kind, recipe_id)).rowcount
+        if isinstance(fits, list):
+            changed += db.execute("UPDATE recipes SET diets_ai = ? WHERE id = ? AND diets_from = 'unclear' AND ingredients = ?",
+                                  (json.dumps(diets.valid(fits)), recipe_id, rows[number - 1]["ingredients"])).rowcount
+            diets.refresh(recipe_id)
+        done += bool(changed)
     return done
 
 
@@ -225,43 +236,61 @@ def sort_saved() -> None:
         db.execute("UPDATE recipes SET category = ?, category_from = ? WHERE id = ? AND category = ''", (kind, how, row["id"]))
     if rows:
         log.info("Sorted %s saved recipes into categories by their titles", len(rows))
-    for owner in db.all_rows("SELECT DISTINCT owner_id FROM recipes WHERE category_from = 'guess'"):
+    unsorted = db.all_rows("SELECT id FROM recipes WHERE diets_from = ''")
+    for row in unsorted:
+        diets.refresh(row["id"])
+    if unsorted:
+        log.info("Worked out which diets %s saved recipes fit from their ingredients", len(unsorted))
+    for owner in db.all_rows(f"SELECT DISTINCT owner_id FROM recipes WHERE {_UNCLEAR}"):
         _ask_for(owner["owner_id"])
 
 
-def ask_about(recipe_id: int) -> None:
-    """A recipe just saved whose title and ingredients left it unclear: the AI has a look, when there is one."""
-    row = db.one("SELECT id, title, ingredients FROM recipes WHERE id = ? AND category_from = 'guess'", (recipe_id,))
+def ask_about(recipe_id: int) -> bool:
+    """A recipe just saved that its title and ingredients left unclear: the AI has a look, when there is one."""
+    row = db.one(f"SELECT id, title, ingredients FROM recipes WHERE id = ? AND {_UNCLEAR}", (recipe_id,))
     if row is None or not ai_providers.active() or not quota.ai_ok():
-        return
+        return False
     try:
         ask([row])
     except ai_providers.AIUnavailable as exc:
-        log.warning("Couldn't ask an AI what kind of dish recipe %s is: %s", recipe_id, exc)
+        log.warning("Couldn't ask an AI about the category and diets of recipe %s: %s", recipe_id, exc)
+        return False
+    return True
 
 
 def _ask_for(user_id: int) -> None:
     with ai_providers.acting_for(user_id):
         while ai_providers.active() and quota.ai_refusal(user_id) is None:
-            rows = db.all_rows("SELECT id, title, ingredients FROM recipes WHERE owner_id = ? AND category_from = 'guess' "
+            rows = db.all_rows(f"SELECT id, title, ingredients FROM recipes WHERE owner_id = ? AND {_UNCLEAR} "
                                "ORDER BY id LIMIT ?", (user_id, AT_ONCE))
             if not rows:
                 return
             try:
                 done = ask(rows)
             except ai_providers.AIUnavailable as exc:
-                log.warning("Couldn't ask an AI about %s unclear recipes; they keep a guess for now: %s", len(rows), exc)
+                log.warning("Couldn't ask an AI about %s unclear recipes; they stay as they are for now: %s", len(rows), exc)
                 return
             quota.count_ai(user_id)
-            log.info("The AI sorted %s unclear recipes into categories", done)
+            log.info("The AI sorted %s of %s unclear recipes into categories and diets", done, len(rows))
             if not done:
                 return
 
 
-def start() -> None:
+_asking = threading.Lock()
+
+
+def start(user_id: int | None = None) -> None:
+    """Sorts in the background: everything there is, or only what one person just wrote or changed."""
+    if user_id is not None and not db.one(f"SELECT 1 FROM recipes WHERE owner_id = ? AND {_UNCLEAR}", (user_id,)):
+        return
+
     def run():
         try:
-            sort_saved()
+            with _asking:  # one at a time, so no recipe is asked about twice
+                if user_id is None:
+                    sort_saved()
+                else:
+                    _ask_for(user_id)
         except Exception:  # sorting must never keep the server from working
             log.exception("Sorting the saved recipes failed")
         finally:

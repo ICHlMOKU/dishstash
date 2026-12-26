@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import logging
 
-from . import ai_providers, categories, parts
+from . import ai_providers, categories, diets, parts
 from .ai_providers import MAX_ANSWER_TOKENS, AIUnavailable  # noqa: F401  (used by other modules and tests)
 
 log = logging.getLogger("dishstash.ai")
@@ -36,9 +36,10 @@ RECIPE_SCHEMA = {
         "steps": {"type": "array", "items": {"type": "string"}},
         "notes": {"type": "string"},
         "category": categories.FIELD,
+        "diets": diets.FIELD,
         "is_recipe": {"type": "boolean"},
     },
-    "required": ["title", "description", "servings", "prep_minutes", "cook_minutes", "ingredients", "steps", "notes", "category", "is_recipe"],
+    "required": ["title", "description", "servings", "prep_minutes", "cook_minutes", "ingredients", "steps", "notes", "category", "diets", "is_recipe"],
 }
 
 SWAP_SCHEMA = {
@@ -69,9 +70,10 @@ META_SCHEMA = {
         "prep_minutes": {"type": "integer"},
         "cook_minutes": {"type": "integer"},
         "category": categories.FIELD,
+        "diets": diets.FIELD,
         "is_recipe": {"type": "boolean"},
     },
-    "required": ["title", "description", "servings", "prep_minutes", "cook_minutes", "category", "is_recipe"],
+    "required": ["title", "description", "servings", "prep_minutes", "cook_minutes", "category", "diets", "is_recipe"],
 }
 
 PART_SCHEMA = {
@@ -231,6 +233,7 @@ def _shape(meta: dict, ingredients: list[dict], steps: list[dict], notes: str) -
         "title": str(meta.get("title") or "").strip() or "Untitled recipe",
         "description": str(meta.get("description") or "").strip(),
         "category": meta.get("category"),
+        "diets": meta.get("diets") if isinstance(meta.get("diets"), list) else None,
         "servings": servings,
         "yields_text": f"Serves {servings}" if servings else "",
         "prep_minutes": prep,
@@ -244,7 +247,7 @@ def _shape(meta: dict, ingredients: list[dict], steps: list[dict], notes: str) -
 
 def _structure_parts(text: str, found: list[parts.Part], hint_line: str, language: str) -> dict | None:
     """A post with several parts: each part is read on its own, so a small model can't leave one out."""
-    meta = _chat(META_PROMPT.format(text=text, hint=hint_line, language=language, category=categories.RULE), META_SCHEMA, timeout=120.0)
+    meta = _chat(META_PROMPT.format(text=text, hint=hint_line, language=language, category=f"{categories.RULE}\n{diets.RULE}"), META_SCHEMA, timeout=120.0)
     ingredients: list[dict] = []
     steps: list[dict] = []
     notes: list[str] = []
@@ -280,7 +283,7 @@ def structure_recipe(text: str, hint: str = "") -> dict | None:
         log.info("Reading %s parts one at a time: %s", len(found), ", ".join(p.name for p in found))
         return _structure_parts(text, found, hint_line, language)
 
-    data = _chat(RECIPE_PROMPT.format(text=text, hint=hint_line, language=language, category=categories.RULE), RECIPE_SCHEMA)
+    data = _chat(RECIPE_PROMPT.format(text=text, hint=hint_line, language=language, category=f"{categories.RULE}\n{diets.RULE}"), RECIPE_SCHEMA)
     if not data.get("is_recipe", True):
         return None
     ingredients = []
