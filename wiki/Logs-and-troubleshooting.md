@@ -1,15 +1,34 @@
 ## Logs
 
-Settings → **Logs**:
+Settings → **Logs**, newest first. The first line of each entry says what happened; the small lines under it are the details.
 
-- **Server** (admin only): one line for everything anyone changes, with their name ("Alex deleted recipe 12", "Sam added a person"); every import, who it was for, how the post was read, whether the AI read it and whether its video was kept, and why one failed; which AI answered, whose key it was and how fast; sign-ins and failed sign-ins; limits used up and AI turned off for someone; videos and photos moved to or deleted from cloud storage, and the cloud filling up; and every request that failed, with the reason.
-- **This phone**: one line for everything you change from this phone ("Edited recipe 7", "Units: Metric", "Connected cloud storage"), every request to the server that failed and why, every change of network (Wi-Fi or mobile data, signal, adblocker, DNS), and crashes. The same problem repeating (a screen retrying while the server can't be reached) is one line with a count.
+<p>
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/12_logs.png" width="40%" alt="The server log">
+</p>
 
-Reading isn't logged, and what you type is never logged.
+**Above the log** is what it's from. Server: its version and how long it has been running, how many recipes, videos and people it has, the AIs that are on, where videos are kept, the versions of the helper programs, and free disk space. This phone: the app's version, the phone and its Android version, the server's address and version, your account, and the network. These lines go along when you copy or share the log.
 
-**Problems** shows only warnings and errors. **Copy** or **Share** sends the log, for example to whoever helps you. Keys, passwords and sign-in cookies are always replaced with `[hidden]`.
+**Server** (admin only):
 
-The server also writes its log to `/data/logs/dishstash.log`, and Docker shows it (`docker logs dishstash`, or the log icon on Unraid).
+- **Everything anyone changes**, with who, which recipe, folder or list by name, from which phone, and how long it took.
+- **Every import, step by step**: the link, how the post was read, the caption's length, the video's size and what was said in it, which AI read it, and what came out (ingredients, steps, servings, seconds in all), or why it failed.
+- **Every AI answer**: which AI and model, whose key, what it was asked for (reading a recipe, translating, weighing ingredients…), how long it took and how many tokens it used. When one fails, why, and which is asked next.
+- **Nutrition**: the numbers, and which ingredients weren't found in the food table.
+- **Steps read aloud**: the step's first words, for whom, and whether it was new or the kept copy.
+- **Requests that failed**, with who asked and the server's reason, and answers that took longer than 4 seconds.
+- Sign-ins and failed sign-ins, limits used up, cloud storage moves and warnings, backups.
+
+**This phone**:
+
+- What you do: recipes and folders you open, tabs, changes, imports and how they ended, with how fast the server answered.
+- **Cooking**: which step, each step read aloud and in which voice, every command hands-free heard and what it took it for, short things it heard and didn't understand, and each timer (when it was set, for how long, when it was up, when you stopped it).
+- Requests that failed and why, every change of network (Wi-Fi or mobile data, signal, adblocker, DNS), and crashes. The same problem repeating is one line with a count.
+
+What you type, such as notes, searches and passwords, isn't logged. The server's log does name recipes, folders and imported links, also other people's: the admin can read those there.
+
+**Problems** shows only warnings and errors. **Copy** or **Share** sends the log, for example to whoever helps you. Keys, passwords and sign-in cookies are always replaced with `[hidden]`; names, links and your server's address are not, so look it over before posting it in public.
+
+The phone keeps its last 1,000 lines. The server writes its log to `/data/logs/dishstash.log` too, and Docker shows it (`docker logs dishstash`, or the log icon on Unraid).
 
 ## Common problems
 
@@ -19,7 +38,10 @@ The server also writes its log to `/data/logs/dishstash.log`, and Docker shows i
 | An Instagram post saves without its video | Sign in to Instagram in Settings → Smart import. |
 | A recipe came out with missing ingredients | Switch on an AI ([Smart import](Smart-import)), or edit the recipe. If the caption was plain and still read wrong, send the server log and the post's link. |
 | Smart import says no AI answered | Settings → Smart import → **Test** on each card. A red card says why (wrong key, out of quota, Ollama not reachable). |
-| Instagram, TikTok or Facebook stop working | Keep `UPDATE_YTDLP` on and restart the container: the downloader updates on every start. |
+| Instagram, TikTok, YouTube or Facebook stop working | Keep `UPDATE_YTDLP` on and restart the container: the downloader updates on every start. |
+| Hands-free doesn't react | Settings → Logs → This phone shows what it heard. Turn the volume down a little so its voice doesn't cover yours ([Hands-free](Cook#hands-free)). |
+| Hands-free reads with a robot voice | No AI with a voice answered: switch on ChatGPT or Google Gemini in Smart import. The server's log says why one failed. |
+| A timer doesn't ring | Allow notifications for Dishstash in the phone's settings. |
 | Videos fill the disk | Map `/videos` to a disk or share with room. |
 | "Read without AI: today's AI limit is used up" | The person's daily AI uses are gone ([People → Limits](People#limits)); it starts again at midnight. |
 | "Read without AI: the admin turned off their AI for you" | Turn **Can use my AI** back on for them in People, or they add their own keys ([Smart import](Smart-import#your-own-keys)). |

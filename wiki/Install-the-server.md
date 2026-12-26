@@ -30,12 +30,13 @@ Use the template in [`unraid/dishstash.xml`](https://github.com/ICHlMOKU/dishsta
 | Setting | What it's for |
 | --- | --- |
 | Port `8484` | The app connects here. |
-| `/data` | Recipes, photos and settings. **Back this folder up.** |
+| `/data` | Recipes, photos, settings, backups, logs and the steps read aloud. **Back this folder up.** |
 | `/videos` | Saved videos. Without it, videos go inside `/data`. |
 | `PUID`, `PGID` | Who owns the files. Defaults `99`/`100`; on most Linux machines `1000`/`1000`. |
-| `TZ` | Your time zone, for the meal plan's days. |
+| `TZ` | Your time zone, for the meal plan's days, the daily AI limits and the nightly backup. |
 | `OLLAMA_URL`, `OLLAMA_MODEL` | Optional. Ollama can also be set up in the app (see [Smart import](Smart-import)). |
-| `UPDATE_YTDLP` | Updates the video downloader on every start so Instagram, TikTok and Facebook keep working. Default `true`. |
+| `UPDATE_YTDLP` | Updates the video downloader on every start so Instagram, TikTok, YouTube and Facebook keep working. Default `true`. |
+| `DISHSTASH_AUTO_BACKUP` | `false` turns the nightly [backup](Backups) off. Default on. |
 | `DISHSTASH_SETUP_CODE` | Optional. The code the app asks for when it makes the first account. Empty: the server makes one (below). |
 | `TRUSTED_PROXIES` | Optional. Which proxies may say who is really connecting, for sign-in limits. Default: this machine and the local network (`127.0.0.1`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), which covers Cloudflare's tunnel and Nginx Proxy Manager. |
 
@@ -62,4 +63,4 @@ Then use the domain in the app: away from home always with https. The app only a
 - **docker run:** `docker pull ghcr.io/ichlmoku/dishstash:latest`, then remove and start the container again with the same command.
 - **Unraid:** Docker tab → the Dishstash icon → Update (or "Check for updates").
 
-Your data stays in `/data` and `/videos` through updates. The app's version and the server's version move together; see the [CHANGELOG](https://github.com/ICHlMOKU/dishstash/blob/main/CHANGELOG.md).
+Your data stays in `/data` and `/videos` through updates. The app's version and the server's version move together, so update both: a new feature often needs the two. See the [CHANGELOG](https://github.com/ICHlMOKU/dishstash/blob/main/CHANGELOG.md) for what changed.

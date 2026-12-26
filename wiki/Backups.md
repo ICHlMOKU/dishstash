@@ -2,13 +2,17 @@ Your recipes live on your server, so deleting the app or changing phones loses n
 
 ## Export my recipes (everyone)
 
-Settings → **Export my recipes**: one file (`dishstash-recipes-<date>.zip`) with all your recipes, their photos, your folders, your grocery lists and your settings. Switch on **Include videos** for the saved videos too (a much bigger file). The phone's browser downloads it; keep it somewhere safe, such as Google Drive.
+Settings → **Export my recipes**: one file (`dishstash-recipes-<date>.zip`) with all your recipes, their photos, your favourites, notes and cooked counts, your folders, your grocery lists and your settings. Switch on **Include videos** for the saved videos too (a much bigger file). The phone's browser downloads it; keep it somewhere safe, such as Google Drive.
 
 Settings → **Import recipes** loads such a file back, on this server or another one: the browser opens a page, you pick the file, and it says what was added. Recipes you already have (the same link, or the same title and ingredients) are skipped, so importing twice doesn't double anything. Folders and grocery lists with the same name are merged.
 
 The download and upload links work once, within 15 minutes; tap the button again for a new one. An import file can be up to 8 GB, the server needs room for it, and videos in it count toward your storage limit; a "video" in it that isn't really one is left out.
 
 ## Server backups (admin)
+
+<p>
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/16_backups.png" width="40%" alt="Backups">
+</p>
 
 Settings → **Backups**.
 

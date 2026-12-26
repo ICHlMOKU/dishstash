@@ -1,17 +1,21 @@
-**Dishstash works best with an AI switched on.** Smart import uses it to turn messy captions, spoken videos, pasted text and scanned pages in any language into clean recipes, to work out nutrition, and to suggest cheaper ingredients. Without any AI, Dishstash still reads recipe websites and well-laid-out captions, but recipes that are only spoken in the video, or written loosely, come out incomplete.
+**Dishstash works best with an AI switched on.** Smart import uses it to turn messy captions, spoken videos, pasted text and scanned pages in any language into clean recipes, to work out nutrition, to translate recipes, and to suggest cheaper ingredients. ChatGPT and Google Gemini also read the steps aloud in [hands-free cooking](Cook#hands-free). Without any AI, Dishstash still reads recipe websites and well-laid-out captions, but recipes that are only spoken in the video, or written loosely, come out incomplete.
 
 Settings → **Smart import**. The admin sets up the server's AIs here; everyone else chooses whose AI reads their recipes ([below](#your-own-keys)).
 
 ## Choose your AIs
 
+<p>
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/11_smart_import.png" width="40%" alt="Smart import">
+</p>
+
 Each AI has its own card and switch:
 
-| AI | What you need |
-| --- | --- |
-| **Ollama** | Ollama running on a machine at home, and its address, e.g. `http://192.168.1.20:11434`. Free, private. |
-| **Google Gemini** | An API key from Google AI Studio. |
-| **ChatGPT** | An API key from platform.openai.com. |
-| **Claude** | An API key from console.anthropic.com. |
+| AI | What you need | Reads steps aloud |
+| --- | --- | --- |
+| **Ollama** | Ollama running on a machine at home, and its address, e.g. `http://192.168.1.20:11434`. Free, private. | No |
+| **Google Gemini** | An API key from Google AI Studio. | Yes |
+| **ChatGPT** | An API key from platform.openai.com. | Yes |
+| **Claude** | An API key from console.anthropic.com. | No |
 
 Paste the key (or Ollama's address) and tap **Test**. Green means it answered: it's saved and switched on. Keys stay on your server; the app only ever shows their last four characters. Tap the model name to pick another model.
 

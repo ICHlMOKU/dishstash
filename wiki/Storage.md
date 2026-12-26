@@ -3,6 +3,11 @@ Recipe videos and photos are kept on your server. They can be kept in **cloud st
 - **The server's storage** (admin): Settings → **Storage**. Backblaze B2, Cloudflare R2 or another S3 service, or a Google Drive, Dropbox or OneDrive account. It holds everyone's videos and photos, and the server's backups.
 - **My storage** (everyone): Settings → **My storage**. A person's own Google Drive, Dropbox or OneDrive, for their own recipes' videos and photos. It comes first for their recipes, and what is in it doesn't count toward the storage limit the admin set for them.
 
+<p>
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/14b_storage_connected.png" width="40%" alt="The server's storage">
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/14e_my_storage_connected.png" width="40%" alt="My storage">
+</p>
+
 ## Which storage
 
 | Storage | Free | After that |

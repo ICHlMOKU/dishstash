@@ -310,7 +310,7 @@ class _CookScreenState extends State<CookScreen> {
   /// Reads [text] aloud, listening all the while.
   Future<void> _say(String text) async {
     final turn = ++_turn;
-    bool gone() => !mounted || !_handsFree || turn != _turn;
+    bool gone() => !_handsFree || turn != _turn;
     final what = '$_where, ${text.length} characters';
     if (_speaking) _quietSince = DateTime.now();
     unawaited(Native.quiet());
@@ -324,7 +324,7 @@ class _CookScreenState extends State<CookScreen> {
     final fetching = Stopwatch()..start();
     // a new recipe's first step takes a few seconds; after that the next one is fetched while this one is read
     final sound = await voice?.fetch(text).timeout(const Duration(seconds: 15), onTimeout: () => null);
-    if (gone()) return;
+    if (!mounted || gone()) return;
     if (voice != null) {
       if (_page < _pageCount - 1) unawaited(voice.fetch(_pageAloud(_page + 1)));
       if (widget.language == 'en' || _persian) unawaited(voice.fetch(_howLong)); // so "timer" is answered at once
@@ -340,12 +340,12 @@ class _CookScreenState extends State<CookScreen> {
       details: '$what · ${sound == null ? (voice == null ? 'no AI on the server' : 'no AI voice after $waited') : '${sound.length ~/ 1024} KB, ready after $waited'}',
     );
     var how = sound == null ? 'error' : await Native.play(sound);
-    if (gone()) return;
+    if (!mounted || gone()) return;
     if (how == 'error') {
       if (sound != null) AppLog.warning("The AI voice's sound wouldn't play, using the phone's own", details: what);
       how = await Native.speak(text, widget.language);
     }
-    if (gone()) return;
+    if (!mounted || gone()) return;
     if (how == 'no-voice' && !_toldNoVoice) {
       _toldNoVoice = true;
       final language = recipeLanguages[widget.language] ?? widget.language;

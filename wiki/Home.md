@@ -1,6 +1,8 @@
 How to set up Dishstash and use every part of it. Dishstash is two pieces: a small **server** that runs in Docker on a machine you keep on, and the **Android app** that talks to it. Your recipes, photos and videos live on your server (or the photos and videos in your own cloud storage).
 
-> **Dishstash works best with an AI switched on.** Without one, it reads recipe websites and well-laid-out captions. With one, it also reads messy captions, recipes that are only spoken in the video, pasted text and scanned pages in any language, works out nutrition and finds cheaper swaps. Use free local [Ollama](https://ollama.com) on your own machine, or your own Google Gemini, ChatGPT or Claude key; set it up in the app under Settings → Smart import ([how](Smart-import)).
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/main/docs/how-it-works.png" width="420" alt="The app talks to your server; the server fetches recipes, asks your AI, and keeps videos and photos on its disk or in cloud storage">
+
+> **Dishstash works best with an AI switched on.** Without one, it reads recipe websites and well-laid-out captions. With one, it also reads messy captions, recipes that are only spoken in the video, pasted text and scanned pages in any language, works out nutrition, translates and finds cheaper swaps; ChatGPT and Gemini also read the steps aloud. Use free local [Ollama](https://ollama.com) on your own machine, or your own Google Gemini, ChatGPT or Claude key; set it up in the app under Settings → Smart import ([how](Smart-import)).
 
 1. [Install the server](Install-the-server): Docker Compose, `docker run` or Unraid, and how to reach it away from home.
 2. [Install the app and connect](Install-the-app): the APK, testing your server's address, the first account, adding a friend, updates.
@@ -11,6 +13,6 @@ How to set up Dishstash and use every part of it. Dishstash is two pieces: a sma
 7. [People](People): adding accounts, passwords, invite links, limits, everyone's own AI keys.
 8. [Storage](Storage): keeping videos and photos in Backblaze B2, Cloudflare R2, Google Drive, Dropbox or OneDrive, for the server or in each person's own account.
 9. [Backups](Backups): exporting and importing your recipes, the server's nightly backups, restoring, a dead disk.
-10. [Logs and troubleshooting](Logs-and-troubleshooting): where to look when something goes wrong, and what the messages mean.
+10. [Logs and troubleshooting](Logs-and-troubleshooting): what the server and the phone did, where to look when something goes wrong, and what the messages mean.
 
 What changed in each version: [CHANGELOG](https://github.com/ICHlMOKU/dishstash/blob/main/CHANGELOG.md).

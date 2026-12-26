@@ -1,0 +1,26 @@
+<html><head><style>
+@font-face{font-family:J;src:url(../app/assets/fonts/PlusJakartaSans-Medium.ttf);font-weight:500}
+@font-face{font-family:J;src:url(../app/assets/fonts/PlusJakartaSans-Bold.ttf);font-weight:700}
+@font-face{font-family:B;src:url(../app/assets/fonts/BricolageGrotesque-ExtraBold.ttf)}
+*{box-sizing:border-box;margin:0}
+body{width:800px;background:#0F1E1B;color:#F3EEE4;font:500 23px/1.38 J;padding:36px}
+.box{background:#1A2C28;border:2px solid #2C433E;border-radius:22px;padding:24px 28px}
+h2{font:800 34px/1.15 B;margin-bottom:10px}
+p{color:#C4CFC8}
+.server{background:#E39B12;border-color:#E39B12;color:#1E1608}.server p{color:#33260c}
+.link{height:86px;margin-left:70px;border-left:4px solid #E39B12;padding:0 0 0 24px;display:flex;align-items:center;color:#F0A824;font-weight:700;font-size:21px}
+.branches{margin-left:70px;border-left:4px solid #E39B12;padding-top:34px}
+.b{position:relative;padding-left:44px;margin-bottom:26px}
+.b:before{content:"";position:absolute;left:0;top:44px;width:44px;height:4px;background:#E39B12}
+.b:last-child{margin-bottom:0}
+.b:last-child:after{content:"";position:absolute;left:-4px;top:48px;bottom:0;width:4px;background:#0F1E1B}
+b{color:#F3EEE4;font-weight:700}
+</style></head><body>
+<div class="box"><h2>The app on your phone</h2><p>Keeps a copy of your recipes and lists for when there's no signal. Rings the timers and listens for "next".</p></div>
+<div class="link">Your own https address, or your home network</div>
+<div class="box server"><h2>Your Dishstash server</h2><p>One Docker container at home. Fetches posts, writes down what's said in videos, works out nutrition from its built-in USDA table, and backs itself up every night.</p></div>
+<div class="branches">
+<div class="b"><div class="box"><h2>Where recipes come from</h2><p>Instagram, TikTok, YouTube, Facebook, Pinterest and any recipe website</p></div></div>
+<div class="b"><div class="box"><h2>AI, if you switch one on</h2><p><b>Ollama</b> at home, or <b>Gemini</b>, <b>ChatGPT</b> or <b>Claude</b> with your key: reads recipes, translates, weighs ingredients. ChatGPT and Gemini also read steps aloud.</p></div></div>
+<div class="b"><div class="box"><h2>Where videos and photos live</h2><p>On the server's disk, or in <b>Backblaze B2</b>, <b>Cloudflare R2</b>, other S3 storage, <b>Google Drive</b>, <b>Dropbox</b> or <b>OneDrive</b>. Each person can use their own drive.</p></div></div>
+</div></body></html>

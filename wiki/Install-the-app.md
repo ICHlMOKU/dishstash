@@ -4,6 +4,10 @@ On your Android phone, open the [Releases page](https://github.com/ICHlMOKU/dish
 
 ## Connect to your server
 
+<p>
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/00_connect_test.png" width="40%" alt="Testing the server address">
+</p>
+
 1. Open Dishstash and type your server's address: a domain such as `recipes.yourdomain.com`, or a home address such as `192.168.1.20:8484`. A domain gets `https://` in front by itself, a home address gets `http://`.
 2. Tap **Test**. Green means Dishstash answered, and shows its version. Red says what's wrong:
    - *Can't find …*: the name doesn't exist yet or is misspelled, or the phone is offline.
@@ -26,7 +30,7 @@ To switch servers later: Settings → **Use a different server**.
 
 ## Update the app
 
-Download the newer APK from the Releases page and install it over the old one. Your recipes are on the server, so nothing is lost. Settings → **About Dishstash** shows the app's and the server's versions, and **What's new** lists every version and what changed in it.
+Download the newer APK from the Releases page and install it over the old one, and update the [server](Install-the-server#updating) too. Your recipes are on the server, so nothing is lost. Settings → **About Dishstash** shows the app's and the server's versions, and **What's new** lists every version and what changed in it.
 
 **Once, when you first install 1.10.0 or later:** the app is signed with its own release key instead of the old one, so Android won't install it over an older version ("App not installed"). Uninstall the old Dishstash, install the new one, connect and sign in: everything comes back from the server. After that, updates install over each other again.
 

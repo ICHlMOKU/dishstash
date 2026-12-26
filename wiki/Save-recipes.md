@@ -1,12 +1,17 @@
 ## From another app
 
-In Instagram, TikTok, Facebook, YouTube, Pinterest or Chrome, tap **Share → Dishstash**. The recipe is read on your server in the background; a card on the Recipes tab shows its progress, and the recipe opens when it's done.
+In Instagram, TikTok, Facebook, YouTube, Pinterest or your browser, tap **Share → Dishstash**. The recipe is read on your server in the background; a card on the Recipes tab shows its progress, and the recipe opens when it's done.
 
 ## Inside Dishstash
 
+<p>
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/01_recipes.png" width="40%" alt="The recipe list">
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/02_add_recipe.png" width="40%" alt="Adding a recipe">
+</p>
+
 Tap the **+** in the middle of the bottom bar:
 
-- **Paste a link**: Instagram, TikTok, YouTube, Pinterest or any recipe website.
+- **Paste a link**: Instagram, TikTok, YouTube, Facebook, Pinterest or any recipe website.
 - **Paste recipe text**: from a message, a note or a caption.
 - **Scan with the camera** or **Scan from your photos**: a cookbook page or a recipe card.
 - **A new recipe**: write it yourself.
@@ -15,7 +20,7 @@ Any recipe can be edited afterwards (⋮ → Edit recipe).
 
 ## Videos
 
-The post's video is saved on your server and plays at the top of the recipe. With **Listen to videos** on (see [Smart import](Smart-import)), what's said in it is written down and read with the caption, which matters for posts that only say the recipe out loud.
+The post's video is saved on your server and plays at the top of the recipe. With **Listen to videos** on (see [Smart import](Smart-import)), what's said in it is written down and read with the caption, which matters for posts that only say the recipe out loud. Videos up to 30 minutes and 150 MB are kept (YouTube in the best quality up to 1080p that fits). When a video can't be saved, the recipe still is, and the import card says why.
 
 ## Instagram, TikTok and Facebook sign-in
 
@@ -29,3 +34,5 @@ Most public posts work without signing in. Instagram often needs a sign-in to ha
 
 - **With an AI switched on**, a recipe in any language is read, and written back in that language.
 - **Without AI**, the basic reader knows ingredient, method and tips headings, measures and servings in English, Persian, Spanish, French, German, Italian, Portuguese, Turkish and Arabic. Persian spoons such as ق‌غ and ق‌چ are understood. In other languages it reads the lines with amounts as ingredients and the rest as the method.
+
+Any saved recipe can be read in another language: see [Translate](Cook#read-a-recipe-in-another-language).

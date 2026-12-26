@@ -1,6 +1,12 @@
 ## The recipe page
 
-The photo or video, the source (tap to open the original), times, then three tabs: **Ingredients**, **Steps** and **Notes** (with nutrition).
+<p>
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/03_recipe.png" width="32%" alt="A recipe">
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/04_recipe_ingredients.png" width="32%" alt="Ingredients">
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/04e_recipe_nutrition.png" width="32%" alt="Nutrition">
+</p>
+
+The photo or video, the source (tap to open the original), times, then three tabs: **Ingredients**, **Steps** and **Notes**. The calories open the nutrition card.
 
 - **Servings:** − and + scale every amount, in the ingredients and in the steps ("Brown 5 pounds of beef" becomes 10 pounds at twice the servings). Only weights and volumes in the steps change: "cut into 4 pieces" and "cook for 10 minutes" stay as written.
 - **Grocery list:** **Add all** sends every ingredient; tap ingredients to tick only some, then **Add N to groceries**.
@@ -20,26 +26,38 @@ Weights and liquids convert directly. Cups and spoons of common ingredients (flo
 
 **Start cooking** shows one step at a time in big type and keeps the screen on. The first page lists the ingredients to get out; **Ingredients** at the top shows them again at any step.
 
+<p>
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/05_cooking_mode.png" width="32%" alt="Cooking mode">
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/05b_cooking_timer.png" width="32%" alt="A timer running, hands-free on">
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/05c_pick_timer.png" width="32%" alt="Picking any time">
+</p>
+
 ### Timers
 
-When a step has a time in it ("simmer for 20 minutes", "۲۰ دقیقه"), a **Start 20 min** button appears under it, in the **Steps** tab and in cooking mode. Cooking mode also always has **Set a timer** (or **Other time**), for any time you like. The timer rings like an alarm, also with Dishstash closed or the phone locked, until you tap **Stop**. For "10 to 12 minutes" it runs for 10, so you look in time. Several can run at once; they show at the bottom of the app.
+When a step has a time in it ("simmer for 20 minutes", "۲۰ دقیقه"), a **Start 20 min** button appears under it, in the **Steps** tab and in cooking mode, also when the time is written in words ("twenty-five minutes"). Cooking mode also always has **Set a timer** (or **Other time**), for any time you like. The timer rings like an alarm, also with Dishstash closed or the phone locked, until you tap **Stop**. For "10 to 12 minutes" it runs for 10, so you look in time. Several can run at once; they show at the bottom of the app.
 
 The first timer asks to show notifications. If you say no, your phone's own Clock app runs the timer instead.
 
 ### Hands-free
 
-Tap the **microphone** at the top. Dishstash reads each step aloud, then listens. Say:
+Tap the **microphone** at the top. Dishstash reads each step aloud and listens all the while, so you can speak at any moment, also in the middle of a step: it stops reading and does it. Say:
 
 | Say | It does |
 | --- | --- |
 | **next** / بعدی | the next step |
 | **back** / قبلی | the step before |
 | **repeat** / دوباره | reads it again |
-| **timer** / تایمر | starts the step's timer |
+| **timer** / تایمر | starts the step's timer; on a step without a time it asks "How many minutes?" and you answer with a number |
+| **timer ten minutes** / تایمر ده دقیقه | starts that timer straight away |
+| **stop the timer** / تایمر را خاموش کن | stops the timer that ends first, or the one that is ringing |
 | **ingredients** / مواد | reads the ingredients |
 | **stop** / بس | turns hands-free off |
 
-Only the command on its own counts, so talking in the kitchen doesn't turn the page. The listening is your phone's own: which languages it understands depends on the phone, and some phones beep when they start listening. Nothing you say is recorded or sent to your server.
+It says the time of a timer back, so you notice if it misheard. Only the command on its own counts, so talking in the kitchen doesn't turn the page. While a step is being read, a word that is in that step itself doesn't count, because the phone hears its own voice too: say it again when it's quiet, or tap.
+
+The listening is your phone's own: which languages it understands depends on the phone, and some phones beep when they start listening. What you say is never sent to your server. The phone's own log ([Logs](Logs-and-troubleshooting)) notes the commands it heard and anything up to three words that it didn't understand, to find out why a command didn't work; a conversation isn't written down.
+
+**It doesn't hear you?** Turn the phone toward you and the volume down a little, so its own voice doesn't cover yours. Settings → Logs → **This phone** shows what it heard.
 
 **The voice** is an AI's when ChatGPT or Google Gemini is switched on in [Smart import](Smart-import) (the first of the two in your order). It reads in the recipe's language, Persian included. Reading a whole recipe counts as one AI use, and each step is kept on the server, so cooking it again costs nothing. ChatGPT's voice costs a few cents per recipe the first time; Gemini's is free on its free tier. ChatGPT's reading is checked against the step, so a wrong number is never read out. Claude and Ollama have no voice: with only those, or without a connection, your phone reads with the best voice it has. (Better ones can be added in Android's settings under Text-to-speech output.)
 
@@ -53,9 +71,18 @@ These are yours alone, also on recipes in a shared folder, and they are part of 
 
 ## Read a recipe in another language
 
+<p>
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/04h_translate.png" width="40%" alt="Choosing a language">
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/04i_recipe_translated.png" width="40%" alt="The recipe in Persian">
+</p>
+
 **Translate** on the recipe page (it needs an [AI](Smart-import)) puts the whole recipe in English, Persian, Arabic, Turkish, Spanish or another of 18 languages. The recipe itself doesn't change: the translation is kept beside it and opens at once the next time. Servings, units, cooking mode and the grocery list all follow the language you're reading. If the recipe is edited, it is translated again when you ask. A translation is one AI use.
 
 ## What can I cook?
+
+<p>
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/19_what_can_i_cook.png" width="40%" alt="What can I cook?">
+</p>
 
 The button at the top of the Recipes tab. Type what you have (**chicken, rice, onions**, in English or Persian), and your recipes are listed with the fewest missing ingredients first. The basket button puts only what's missing on your grocery list. Salt, pepper, oil and water are taken as always at home. It uses no AI.
 
