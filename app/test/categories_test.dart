@@ -4,7 +4,7 @@ import 'package:dishstash/api/models.dart';
 import 'package:dishstash/util/categories.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-RecipeSummary _recipe(String? category) => RecipeSummary.fromJson({'id': 1, 'title': 'x', if (category != null) 'category': category});
+RecipeSummary _recipe(String? category) => RecipeSummary.fromJson({'id': 1, 'title': 'x', 'category': ?category});
 
 void main() {
   test('the fullest category first, "Other" last', () {
