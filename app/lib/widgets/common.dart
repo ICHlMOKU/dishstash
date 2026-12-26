@@ -5,6 +5,7 @@ import '../api/models.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../util/format.dart';
+import '../util/kept_image.dart';
 
 /// A photo from the server, with a calm sage block while it loads or when there is none.
 class NetImage extends StatelessWidget {
