@@ -7,6 +7,7 @@ import '../native.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../util/format.dart';
+import '../widgets/category_sheet.dart';
 import '../widgets/common.dart';
 import '../widgets/plan_day_picker.dart';
 import 'recipe_edit_screen.dart';
@@ -188,6 +189,19 @@ class RecipeActions {
     await openSheet<void>(context, (_) => _FolderPicker(recipe: recipe));
     await onReload();
     state.recipesChanged();
+  }
+
+  Future<void> chooseCategory() async {
+    final state = _state;
+    final category = await pickCategory(context, current: recipe.category, picked: recipe.categoryPicked);
+    if (category == null || (category == recipe.category && recipe.categoryPicked)) return;
+    try {
+      await state.api.put('/api/recipes/${recipe.id}/category', {'category': category});
+      await onReload();
+      state.recipesChanged();
+    } catch (e) {
+      if (context.mounted) showError(context, e);
+    }
   }
 
   Future<void> makeCheaper() async {

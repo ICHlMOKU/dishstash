@@ -5,7 +5,9 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
+import '../util/categories.dart';
 import '../util/format.dart';
+import '../widgets/category_sheet.dart';
 import '../widgets/common.dart';
 import '../widgets/import_jobs.dart';
 import 'add_sheet.dart';
@@ -35,6 +37,9 @@ class _RecipesTabState extends State<RecipesTab> {
   List<RecipeSummary>? _recipes;
   String _sort = 'new';
   String _filter = 'all';
+
+  /// The kind of dish shown, or null for all of them.
+  String? _category;
   int _loadedVersion = -1;
   String? _error;
 
@@ -141,10 +146,14 @@ class _RecipesTabState extends State<RecipesTab> {
     final theme = Theme.of(context);
     final all = _recipes;
     final searching = _search.text.trim().isNotEmpty;
-    final filters = all == null ? const <_Filter>[] : _filters(all);
+    final categories = all == null ? const <(String, int)>[] : categoriesOf(all);
+    // still loading, or a search without any: the choice waits
+    final category = categories.any((c) => c.$1 == _category) ? _category : null;
+    final inCategory = category == null ? all : all?.where((recipe) => recipe.category == category).toList();
+    final filters = inCategory == null ? const <_Filter>[] : _filters(inCategory);
     if (!filters.any((filter) => filter.id == _filter)) _filter = 'all';
-    final shown = all?.where(_matches).toList();
-    final newest = !searching && _filter == 'all' && _sort == 'new' && all != null && all.length >= _newestRowFrom
+    final shown = inCategory?.where(_matches).toList();
+    final newest = !searching && category == null && _filter == 'all' && _sort == 'new' && all != null && all.length >= _newestRowFrom
         ? all.take(8).toList()
         : const <RecipeSummary>[];
     return RefreshIndicator(
@@ -189,6 +198,14 @@ class _RecipesTabState extends State<RecipesTab> {
               ),
             ),
           ),
+          if (categories.length > 1)
+            SliverToBoxAdapter(
+              child: _CategoryRow(
+                categories: categories,
+                selected: category,
+                onSelect: (picked) => setState(() => _category = picked == category ? null : picked),
+              ),
+            ),
           if (filters.length > 1)
             SliverToBoxAdapter(
               child: _FilterRow(
@@ -198,7 +215,7 @@ class _RecipesTabState extends State<RecipesTab> {
               ),
             ),
           const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.only(top: 8), child: ImportJobsStrip())),
-          if (!searching && all != null && all.isNotEmpty)
+          if (!searching && category == null && all != null && all.isNotEmpty)
             SliverToBoxAdapter(
               child: _FridgeTile(
                 onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const FridgeScreen())),
@@ -239,7 +256,7 @@ class _RecipesTabState extends State<RecipesTab> {
             ],
             SliverToBoxAdapter(
               child: _SectionHeader(
-                title: searching ? 'Found' : (newest.isNotEmpty ? 'All recipes' : 'Your recipes'),
+                title: category != null ? categoryNames[category]! : searching ? 'Found' : (newest.isNotEmpty ? 'All recipes' : 'Your recipes'),
                 count: shown.length,
               ),
             ),
@@ -356,6 +373,40 @@ class _SearchBar extends StatelessWidget {
               child: Icon(Icons.swap_vert_rounded, color: scheme.onSurface),
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The kinds of dishes you have, scrolling sideways. Tap one to see only those, tap it again for all.
+class _CategoryRow extends StatelessWidget {
+  const _CategoryRow({required this.categories, required this.selected, required this.onSelect});
+
+  final List<(String, int)> categories;
+  final String? selected;
+  final ValueChanged<String> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      key: const ValueKey('categories'),
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      child: Row(
+        children: [
+          for (final (category, count) in categories)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: CategoryPill(
+                key: ValueKey('category-$category'),
+                category: category,
+                label: categoryNames[category]!,
+                count: count,
+                selected: category == selected,
+                onTap: () => onSelect(category),
+              ),
+            ),
         ],
       ),
     );

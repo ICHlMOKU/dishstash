@@ -241,6 +241,11 @@ def init() -> None:
     # and those made before nutrition was worked out get its column
     if "nutrition_estimate" not in columns:
         c.execute("ALTER TABLE recipes ADD COLUMN nutrition_estimate TEXT")
+    # what kind of dish it is, and who said so: the title, the AI, a guess, or the person ("you")
+    if "category" not in columns:
+        c.execute("ALTER TABLE recipes ADD COLUMN category TEXT NOT NULL DEFAULT ''")
+    if "category_from" not in columns:
+        c.execute("ALTER TABLE recipes ADD COLUMN category_from TEXT NOT NULL DEFAULT ''")
     # per-person limits the admin sets (empty: no limit)
     user_columns = [row[1] for row in c.execute("PRAGMA table_info(users)")]
     if "ai_daily_limit" not in user_columns:

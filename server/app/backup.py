@@ -26,7 +26,7 @@ import zipfile
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import cloud, db, images, limits, quota, settings, store, videos
+from . import categories, cloud, db, images, limits, quota, settings, store, videos
 
 log = logging.getLogger("dishstash.backup")
 
@@ -128,7 +128,8 @@ def _write_export(path: Path, user_id: int, person, rows, with_videos: bool) -> 
             counts["videos"] += bool(video)
             recipes.append({
                 "title": row["title"], "description": row["description"], "source_url": row["source_url"],
-                "source_kind": row["source_kind"], "author": row["author"], "servings": row["servings"],
+                "source_kind": row["source_kind"],
+                "category": row["category"], "category_from": row["category_from"], "author": row["author"], "servings": row["servings"],
                 "yields_text": row["yields_text"], "prep_minutes": row["prep_minutes"],
                 "cook_minutes": row["cook_minutes"], "total_minutes": row["total_minutes"],
                 "ingredients": _json(row["ingredients"], []), "steps": _json(row["steps"], []),
@@ -485,6 +486,7 @@ def restore(path: Path) -> None:
                        "ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value "
                        "WHERE user_settings.value = ''", (user_id, key, value))
     log.warning("Restored the database from %s; everyone signs in again", path.name)
+    categories.start()  # a backup from before categories has none
 
 
 def save_upload(path: Path) -> Path:

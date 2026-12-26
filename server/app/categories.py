@@ -1,0 +1,270 @@
+"""Which kind of dish a recipe is (rice, kebab, pizza, sauce, bread…), worked out by itself.
+
+The AI that reads a new recipe says it too. Without an AI the title decides ("Pizza sauce" is a sauce, "Chicken pasta"
+is pasta, "کباب کوبیده با برنج" is a kebab), then, if the title gives nothing away, the main ingredient. Recipes the
+title didn't settle are shown to the AI later, many at once, when there is one. What a person picks always stays.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import threading
+import unicodedata
+
+from . import ai_providers, db, quota
+
+log = logging.getLogger("dishstash.categories")
+
+# In the order the AI reads them; the app has their names and pictures too.
+NAMES = {
+    "rice": "Rice", "kebab": "Kebabs", "stew": "Stews & curries", "soup": "Soups", "pizza": "Pizza",
+    "pasta": "Pasta & noodles", "burger": "Burgers & sandwiches", "bread": "Breads", "sauce": "Sauces & dips",
+    "salad": "Salads", "chicken": "Chicken", "meat": "Meat", "seafood": "Fish & seafood", "egg": "Eggs & breakfast",
+    "vegetable": "Vegetables", "snack": "Starters & snacks", "dessert": "Cakes & sweets", "drink": "Drinks",
+    "pickle": "Pickles & jams", "other": "Other",
+}
+
+GUIDE = """rice: rice dishes (polo, tahchin, pilaf, biryani, risotto, fried rice)
+kebab: kebabs and anything grilled on skewers (koobideh, joojeh, souvlaki, doner, shawarma)
+stew: stews and curries (khoresh, ghormeh sabzi, gheymeh, butter chicken, goulash)
+soup: soups, ash, broth
+pizza: pizza, its dough too
+pasta: pasta, noodles, lasagne
+burger: burgers, sandwiches, wraps, tacos
+bread: breads, flatbreads, buns, savoury dough
+sauce: a recipe FOR a sauce, dip, dressing, marinade or spice mix, not a dish that has a sauce on it
+salad: salads
+chicken: chicken or turkey dishes that fit none of the above
+meat: beef, lamb, sausage, meatballs, cutlets that fit none of the above
+seafood: fish and seafood
+egg: eggs, omelettes, kuku, pancakes, breakfast
+vegetable: vegetable and bean dishes
+snack: starters, snacks, fried bites, pastries that aren't sweet
+dessert: cakes, biscuits, sweets, ice cream, sweet breads such as banana bread
+drink: drinks, smoothies, syrups to drink
+pickle: pickles, torshi, jams, preserves
+other: nothing above fits"""
+
+FIELD = {"type": "string", "enum": list(NAMES)}  # added to what the AI fills in for a new recipe
+RULE = "- category: the kind of dish, one of:\n" + "\n".join(f"  {line}" for line in GUIDE.splitlines())
+
+# Titles -----------------------------------------------------------------------------------------------------------
+
+_LETTERS = str.maketrans({"ي": "ی", "ى": "ی", "ك": "ک", "ة": "ه", "أ": "ا", "إ": "ا", "\u200c": " ", "\u200f": " ", "’": "'"})
+
+
+def _plain(text: str) -> str:
+    text = unicodedata.normalize("NFC", text).translate(_LETTERS).lower()
+    # Arabic vowel marks, and accents: gâteau and gateau are one word
+    text = "".join(c for c in unicodedata.normalize("NFD", text) if not unicodedata.combining(c) or c == "\u0653")
+    text = unicodedata.normalize("NFC", text)
+    return re.sub(r"\s+", " ", re.sub(r"[^\w\s']", " ", text)).strip()
+
+
+def _find(words: str) -> re.Pattern:
+    """Whole words only, with their plurals: "rice" isn't in "price"."""
+    options = "|".join(re.escape(_plain(w)) for w in words.split(","))
+    return re.compile(rf"(?<!\w)(?:{options})(?:s|es|ی| ی| ها| های|ها|های)?(?!\w)")
+
+
+# Looked for in this order in the title. The first few lines are names that would otherwise be taken for another kind.
+_TITLES = [(kind, _find(words)) for kind, words in [
+    ("dessert", "banana bread,zucchini bread,pumpkin bread,gingerbread,shortbread,rice pudding,sticky rice,fairy bread,bread pudding,"
+                "ice cream,cream puff,cinnamon roll,cinnamon bun,rice krispie,sweet pizza,apple pie,pumpkin pie,cheesecake,"
+                "شیر برنج,شله زرد,نان خامه ای,نون خامه ای,نان برنجی,نان نخودچی,نون برنجی,پای سیب,ژله"),
+    ("chicken", "garlic butter chicken,lemon butter chicken,chicken pie,chicken pot pie,turkey pie,poulet roti"),
+    ("stew", "تاس کباب"),
+    ("bread", "yorkshire pudding,english muffin,potato bread,coffee bread"),
+    ("seafood", "fish cake,crab cake,fishcake,fish finger,fish and chips,fish pie,tuna steak"),
+    ("snack", "rice cake,sausage roll,spring roll,egg roll,rice paper roll,summer roll,garlic knot,potato cake,hash brown,pizza roll,"
+              "pizza pocket,meat pie,samosa,sambousek,sambusa,borek,burek,empanada,pakora,arancini,nacho,popcorn,"
+              "سمبوسه,پیراشکی,بورک"),
+    ("meat", "beef pie,steak pie,steak and kidney pie,black pudding,shepherd's pie,shepherds pie,cottage pie,meatloaf,meat loaf,rice stuffed,salisbury steak"),
+    ("egg", "french toast,egg muffin,breakfast burrito,pancake,crepe,waffle,egg salad"),
+    ("vegetable", "stuffed pepper,stuffed capsicum,cabbage roll,cauliflower rice,cauliflower steak,دلمه"),
+    ("pickle", "pickle,pickled,jam,marmalade,chutney,kimchi,sauerkraut,preserve,relish,torshi,ترشی,مربا,شوری,خیارشور,خیار شور,"
+               "لیته,مارمالاد,confiture,mermelada"),
+    ("drink", "smoothie,juice,lemonade,cocktail,mocktail,milkshake,shake,latte,iced tea,iced coffee,hot chocolate,lassi,doogh,"
+              "sharbat,sekanjabin,شربت,اسموتی,دمنوش,آبمیوه,میلک شیک,دوغ,سکنجبین,لیموناد,نوشیدنی"),
+    ("burger", "burger,cheeseburger,hamburger,sandwich,toastie,sub,wrap,taco,burrito,quesadilla,panini,hot dog,bagel,"
+               "banh mi,sloppy joe,همبرگر,برگر,ساندویچ,هات داگ,تاکو,بوریتو"),
+    ("sauce", "sauce,dip,dressing,marinade,gravy,pesto,hummus,houmous,guacamole,mayonnaise,mayo,aioli,ketchup,salsa,tzatziki,"
+              "vinaigrette,seasoning,spice mix,spice rub,rub,toum,tahini,chimichurri,ganoush,baba ganoush,mast o khiar,"
+              "سس,دیپ,حمص,پستو,مایونز,کچاپ,ماست و خیار,ماست خیار,ماست موسیر,ادویه,چاشنی,sosse,soße,salsas"),
+    ("salad", "salad,slaw,coleslaw,tabbouleh,tabouli,fattoush,سالاد,ensalada,salade,salat,insalata,salata,سلطه"),
+    ("soup", "soup,broth,chowder,bisque,ramen,pho,laksa,ash reshteh,aash,ash e,abgoosht,dizi,haleem,halim,minestrone,gazpacho,"
+             "سوپ,آش,حلیم,آبگوشت,دیزی,اشکنه,sopa,soupe,suppe,zuppa,corba,شوربه"),
+    ("pizza", "pizza,calzone,پیتزا,پیزا"),
+    ("pasta", "pasta,spaghetti,lasagna,lasagne,macaroni,mac and cheese,mac n cheese,noodle,fettuccine,fettuccini,linguine,penne,"
+              "rigatoni,gnocchi,ravioli,tortellini,carbonara,alfredo,bolognese,pad thai,chow mein,lo mein,orzo,ziti,tagliatelle,"
+              "ماکارونی,پاستا,اسپاگتی,لازانیا,نودل,رشته پلویی,پنه,nudeln,معکرونه"),
+    ("kebab", "kebab,kabab,kabob,kebob,koobideh,kubideh,joojeh,jujeh,barg,chenjeh,shashlik,souvlaki,satay,skewer,doner,shawarma,"
+              "gyros,adana,kofta kebab,yakitori,brochette,shish,کباب,کوبیده,جوجه,چنجه,شیشلیک,کنجه,دنر,شاورما,کبابی"),
+    ("stew", "stew,curry,casserole,goulash,tagine,ghormeh sabzi,ghormeh,gheymeh,fesenjan,fesenjoon,khoresh,khoresht,korma,"
+             "tikka masala,butter chicken,vindaloo,rendang,chili con carne,chilli con carne,stroganoff,massaman,dal,dhal,daal,"
+             "bourguignon,خورش,خورشت,قورمه سبزی,قرمه سبزی,قیمه,فسنجان,فسنجون,مسما,کاری,بیف استروگانف,تاس کباب,guiso,ragout,eintopf"),
+    ("rice", "rice,pilaf,pilau,polo,polow,biryani,risotto,paella,tahchin,tahdig,kateh,jollof,nasi goreng,congee,onigiri,sushi,"
+             "پلو,چلو,برنج,کته,ته چین,ته دیگ,دمی,استانبولی,ریزوتو,بریانی,باقالی پلو,arroz,riz,reis,riso"),
+    ("dessert", "cake,cupcake,cookie,biscuit,brownie,blondie,tart,pie,pudding,muffin,donut,doughnut,macaron,macaroon,fudge,truffle,"
+                "tiramisu,baklava,halva,custard,mousse,gelato,sorbet,crumble,cobbler,pavlova,trifle,scone,eclair,churro,"
+                "chocolate,dessert,sweets,candy,caramel,granola bar,energy ball,bliss ball,panna cotta,creme brulee,sholeh zard,"
+                "کیک,شیرینی,دسر,حلوا,بستنی,کوکی,باقلوا,مسقطی,رولت,تارت,براونی,تیرامیسو,کرم کارامل,شکلات,زولبیا,بامیه,کاپ کیک,"
+                "قطاب,سوهان,فرنی,پودینگ,ترافل,پنکیک شکلاتی,gateau,kuchen,torta,pastel,postre,tarta,tarte,dolce"),
+    ("bread", "bread,flatbread,naan,pita,focaccia,baguette,ciabatta,sourdough,bun,roll,brioche,tortilla,roti,chapati,barbari,"
+              "sangak,lavash,bagels,pretzel,dough,loaf,croissant,نان,نون,بربری,سنگک,لواش,تافتون,خمیر,باگت,کماج,pain,brot,pane,خبز"),
+    ("egg", "omelette,omelet,frittata,kuku,kookoo,shakshuka,scrambled egg,egg,quiche,porridge,oatmeal,oats,granola,breakfast,"
+            "کوکو,املت,نیمرو,تخم مرغ,شکشوکه,نرگسی,خاگینه,پنکیک,صبحانه,جو دوسر"),
+    ("seafood", "fish,salmon,tuna,cod,barramundi,snapper,trout,prawn,shrimp,crab,lobster,squid,calamari,octopus,mussel,scallop,"
+                "oyster,seafood,sardine,mackerel,ماهی,میگو,سالمون,قزل آلا,تن ماهی,خرچنگ,pescado,poisson,fisch,pesce,سمک"),
+    ("snack", "nugget,fries,chips,wedges,croquette,cutlet bites,dumpling,gyoza,dim sum,falafel,bites,cracker,"
+              "فلافل,ناگت,سیب زمینی سرخ کرده,چیپس,فینگر فود"),
+    ("chicken", "chicken,wings,turkey,duck,schnitzel,مرغ,بوقلمون,اردک,اکبر جوجه,شنیسل,pollo,poulet,huhn,hahnchen,دجاج,tavuk"),
+    ("meat", "beef,lamb,steak,pork,veal,brisket,ribs,rib,roast beef,meatball,mince,sausage,bacon,ham,tongue,shank,goat,kofta,kofte,"
+             "koofteh,kotlet,cutlet,shami,liver,گوشت,ماهیچه,کوفته,کتلت,شامی,زبان,جگر,استیک,سوسیس,گردن,دنده,راسته,فیله,بریان,"
+             "کله پاچه,carne,viande,fleisch,لحم"),
+    ("vegetable", "vegetable,veggie,eggplant,aubergine,mushroom,broccoli,cauliflower,potato,potatoes,spinach,bean,lentil,chickpea,"
+                  "tofu,zucchini,cabbage,carrot,corn,asparagus,pumpkin,brussels sprout,ratatouille,mirza ghasemi,kashk e bademjan,"
+                  "kashke bademjan,بادمجان,میرزا قاسمی,قارچ,سیب زمینی,لوبیا,عدسی,عدس,کدو,سبزیجات,اسفناج,گل کلم,کلم,خوراک سبزیجات,بلال"),
+    ("drink", "coffee,espresso,tea,قهوه,چای"),
+]]
+
+# "Steak with mushroom sauce" is about the steak: what comes after these is on the side.
+_SIDE = re.compile(r"(?<!\w)(?:with|in|on|over|served|topped|and a side of|without|for|"
+                   r"با|همراه|در|بدون|برای|mit|con|avec|au|aux|all)(?!\w)")
+
+
+def _in_words(text: str) -> str | None:
+    return next((kind for kind, words in _TITLES if words.search(text)), None)
+
+
+def from_title(title: str) -> str | None:
+    text = _plain(title)
+    main = _SIDE.split(text, maxsplit=1)[0].strip()
+    return (_in_words(main) if main else None) or _in_words(text)
+
+
+_MAIN_FOODS = ("pasta", "rice", "seafood", "chicken", "meat", "egg", "vegetable")
+
+
+def from_ingredients(ingredients: list[dict]) -> str | None:
+    """The first main food among the ingredients: recipes list what they are about first."""
+    lines = [_plain(str(item.get("text", ""))) for item in ingredients[:12] if isinstance(item, dict)]
+    # stock, sauce and oil are named after foods the dish isn't about
+    lines = [line for line in lines if not re.search(r"(?<!\w)(?:stock|broth|sauce|oil|powder|flour|vinegar|noodle soup|عصاره|روغن|پودر|سس|آرد)(?!\w)", line)]
+    for wanted in (("pasta", "seafood", "chicken", "meat"), ("rice", "egg", "vegetable")):
+        for line in lines:
+            for kind, words in _TITLES:
+                if kind in wanted and kind in _MAIN_FOODS and words.search(line):
+                    return kind
+    return None
+
+
+def work_out(title: str, ingredients: list[dict], said: str | None = None) -> tuple[str, str]:
+    """The category and what it rests on: "ai" (what the AI said), "title", or "guess"."""
+    if said in NAMES and said != "other":
+        return said, "ai"
+    found = from_title(title)
+    if found:
+        return found, "title"
+    if said in NAMES:
+        return said, "ai"
+    return from_ingredients(ingredients) or "other", "guess"
+
+
+# Asking the AI about recipes that are already saved ---------------------------------------------------------------
+
+SCHEMA = {
+    "type": "object",
+    "properties": {"recipes": {"type": "array", "items": {
+        "type": "object",
+        "properties": {"number": {"type": "integer"}, "category": FIELD},
+        "required": ["number", "category"],
+    }}},
+    "required": ["recipes"],
+}
+ai_providers.purpose(SCHEMA, "sorting recipes into categories")
+
+PROMPT = """Sort these recipes by the kind of dish. The titles can be in any language. For each number give one category:
+{guide}
+
+RECIPES:
+{recipes}
+"""
+AT_ONCE = 40
+
+
+def ask(rows) -> int:
+    """Asks the AI about these recipes and keeps its answers. How many were sorted."""
+    from . import ai  # which itself asks for a category with every new recipe
+
+    lines = []
+    for number, row in enumerate(rows, start=1):
+        foods = ", ".join(str(i.get("text", ""))[:40] for i in json.loads(row["ingredients"] or "[]")[:6])
+        lines.append(f"{number}. {row['title'][:120]} ({foods})")
+    data = ai._chat(PROMPT.format(guide=GUIDE, recipes="\n".join(lines)), SCHEMA, timeout=180.0)
+    done = 0
+    for item in data.get("recipes") or []:
+        try:
+            number, kind = int(item.get("number")), item.get("category")
+        except (TypeError, ValueError, AttributeError):
+            continue
+        if 1 <= number <= len(rows) and kind in NAMES:
+            # only while it is still a guess: the person may have picked one meanwhile
+            done += db.execute("UPDATE recipes SET category = ?, category_from = 'ai' WHERE id = ? AND category_from = 'guess'",
+                               (kind, rows[number - 1]["id"])).rowcount
+    return done
+
+
+def sort_saved() -> None:
+    """At start: every recipe without a category gets one, and the unclear ones are shown to their owner's AI."""
+    rows = db.all_rows("SELECT id, title, ingredients FROM recipes WHERE category = ''")
+    for row in rows:
+        kind, how = work_out(row["title"], json.loads(row["ingredients"] or "[]"))
+        db.execute("UPDATE recipes SET category = ?, category_from = ? WHERE id = ? AND category = ''", (kind, how, row["id"]))
+    if rows:
+        log.info("Sorted %s saved recipes into categories by their titles", len(rows))
+    for owner in db.all_rows("SELECT DISTINCT owner_id FROM recipes WHERE category_from = 'guess'"):
+        _ask_for(owner["owner_id"])
+
+
+def ask_about(recipe_id: int) -> None:
+    """A recipe just saved whose title and ingredients left it unclear: the AI has a look, when there is one."""
+    row = db.one("SELECT id, title, ingredients FROM recipes WHERE id = ? AND category_from = 'guess'", (recipe_id,))
+    if row is None or not ai_providers.active() or not quota.ai_ok():
+        return
+    try:
+        ask([row])
+    except ai_providers.AIUnavailable as exc:
+        log.warning("Couldn't ask an AI what kind of dish recipe %s is: %s", recipe_id, exc)
+
+
+def _ask_for(user_id: int) -> None:
+    with ai_providers.acting_for(user_id):
+        while ai_providers.active() and quota.ai_refusal(user_id) is None:
+            rows = db.all_rows("SELECT id, title, ingredients FROM recipes WHERE owner_id = ? AND category_from = 'guess' "
+                               "ORDER BY id LIMIT ?", (user_id, AT_ONCE))
+            if not rows:
+                return
+            try:
+                done = ask(rows)
+            except ai_providers.AIUnavailable as exc:
+                log.warning("Couldn't ask an AI about %s unclear recipes; they keep a guess for now: %s", len(rows), exc)
+                return
+            quota.count_ai(user_id)
+            log.info("The AI sorted %s unclear recipes into categories", done)
+            if not done:
+                return
+
+
+def start() -> None:
+    def run():
+        try:
+            sort_saved()
+        except Exception:  # sorting must never keep the server from working
+            log.exception("Sorting the saved recipes failed")
+        finally:
+            db.reset_connection()
+
+    threading.Thread(target=run, name="categories", daemon=True).start()

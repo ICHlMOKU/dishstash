@@ -6,7 +6,7 @@ import json
 
 from fastapi import HTTPException
 
-from . import cloud, db, images, media, translate, videos
+from . import categories, cloud, db, images, media, translate, videos
 
 
 def _json(value, default):
@@ -45,6 +45,7 @@ def recipe_summary(row, mark: dict | None = None) -> dict:
         "title": row["title"],
         "image": image_url(row["image"]),
         "source_kind": row["source_kind"],
+        "category": row["category"],
         "total_minutes": row["total_minutes"],
         "has_video": bool(row["video"]),
         "owner_id": row["owner_id"],
@@ -70,6 +71,8 @@ def recipe_full(row, user_id: int) -> dict:
         "video": videos.url(row["video"]),
         "source_url": row["source_url"],
         "source_kind": row["source_kind"],
+        "category": row["category"],
+        "category_from": row["category_from"],
         "author": row["author"],
         "servings": row["servings"],
         "yields_text": row["yields_text"],
@@ -171,12 +174,16 @@ def recipe_values(data: dict) -> dict:
 def insert_recipe(user_id: int, data: dict, image: str | None = None) -> int:
     values = recipe_values(data)
     stamp = db.now()
+    kind, how = data.get("category"), data.get("category_from")
+    if kind not in categories.NAMES or how not in ("you", "title", "guess"):
+        kind, how = categories.work_out(values["title"], json.loads(values["ingredients"]), kind)
     cursor = db.execute(
         "INSERT INTO recipes (owner_id, title, description, image, video, source_url, source_kind, author, servings, "
-        "yields_text, prep_minutes, cook_minutes, total_minutes, ingredients, steps, nutrition, notes, created_at, updated_at) "
+        "yields_text, prep_minutes, cook_minutes, total_minutes, ingredients, steps, nutrition, notes, category, category_from, created_at, updated_at) "
         "VALUES (:owner, :title, :description, :image, :video, :source_url, :source_kind, :author, :servings, :yields_text, "
-        ":prep_minutes, :cook_minutes, :total_minutes, :ingredients, :steps, :nutrition, :notes, :stamp, :stamp)",
-        {**values, "owner": user_id, "image": image, "video": data.get("video") or None, "stamp": stamp},
+        ":prep_minutes, :cook_minutes, :total_minutes, :ingredients, :steps, :nutrition, :notes, :category, :category_from, :stamp, :stamp)",
+        {**values, "owner": user_id, "image": image, "video": data.get("video") or None, "stamp": stamp,
+         "category": kind, "category_from": how},
     )
     cloud.queue("images", image, user_id)
     cloud.queue("videos", data.get("video"), user_id)
@@ -185,6 +192,7 @@ def insert_recipe(user_id: int, data: dict, image: str | None = None) -> int:
 
 def update_recipe(recipe_id: int, data: dict) -> None:
     values = recipe_values(data)
+    before = db.one("SELECT title FROM recipes WHERE id = ?", (recipe_id,)) or {"title": values["title"]}
     db.execute(
         "UPDATE recipes SET title=:title, description=:description, source_url=:source_url, source_kind=:source_kind, "
         "author=:author, servings=:servings, yields_text=:yields_text, prep_minutes=:prep_minutes, cook_minutes=:cook_minutes, "
@@ -194,6 +202,11 @@ def update_recipe(recipe_id: int, data: dict) -> None:
         "updated_at=:stamp WHERE id=:id",
         {**values, "stamp": db.now(), "id": recipe_id},
     )
+    # a new title can make it another kind of dish, unless the person picked the category
+    row = db.one("SELECT category_from FROM recipes WHERE id = ?", (recipe_id,))
+    found = categories.from_title(values["title"])
+    if row and row["category_from"] != "you" and found and values["title"] != before["title"]:
+        db.execute("UPDATE recipes SET category = ?, category_from = 'title' WHERE id = ?", (found, recipe_id))
 
 
 def delete_recipe(recipe_id: int) -> None:

@@ -34,6 +34,7 @@ _ACTIONS: list[tuple[str, str, str | None]] = [
     ("POST", r"/api/recipes/(\d+)/image", "changed the photo of recipe {0}"),
     ("DELETE", r"/api/recipes/(\d+)/image", "removed the photo of recipe {0}"),
     ("DELETE", r"/api/recipes/(\d+)/video", "removed the video of recipe {0}"),
+    ("PUT", r"/api/recipes/(\d+)/category", None),
     ("PUT", r"/api/recipes/(\d+)/mark", "changed their favourite or note on recipe {0}"),
     ("POST", r"/api/recipes/(\d+)/cooked", "cooked recipe {0}"),
     ("DELETE", r"/api/recipes/(\d+)/cooked", "took back cooking recipe {0}"),

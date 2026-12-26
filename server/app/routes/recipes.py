@@ -12,7 +12,7 @@ from fastapi import APIRouter, Body, Depends, File, HTTPException, Request, Resp
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
-from .. import ai, ai_providers, auth, cloud, db, fridge, images, nutrition, quota, speech, store, translate, videos
+from .. import ai, ai_providers, auth, categories, cloud, db, fridge, images, nutrition, quota, speech, store, translate, videos
 
 router = APIRouter(prefix="/api")
 log = logging.getLogger("dishstash.recipes")
@@ -44,7 +44,7 @@ def list_recipes(q: str = "", sort: str = "new", scope: str = "mine", user=Depen
 
 def _tag(row, mark: dict) -> str:
     """Changes whenever what the phone keeps of this recipe would."""
-    parts = [row["updated_at"], row["image"], row["video"], row["nutrition_estimate"], row["share_token"], sorted(mark.items(), key=str)]
+    parts = [row["updated_at"], row["image"], row["video"], row["nutrition_estimate"], row["share_token"], row["category"], sorted(mark.items(), key=str)]
     return hashlib.sha256(json.dumps(parts, default=str).encode()).hexdigest()[:16]
 
 
@@ -92,7 +92,8 @@ def cookable(body: AtHome, user=Depends(auth.current_user)):
 
 @router.post("/recipes")
 def create_recipe(data: dict = Body(...), user=Depends(auth.current_user)):
-    data = {**data, "source_kind": data.get("source_kind") or "manual"}
+    data = {**data, "source_kind": data.get("source_kind") or "manual",
+            "category_from": "you" if data.get("category") in categories.NAMES else ""}
     recipe_id = store.insert_recipe(user["id"], data)
     folder_id = data.get("folder_id")
     if folder_id and store.folder_role(int(folder_id), user["id"]):
@@ -163,6 +164,25 @@ def remove_image(recipe_id: int, user=Depends(auth.current_user)):
     if row["image"] and not db.one("SELECT 1 FROM recipes WHERE image = ?", (row["image"],)):
         images.delete(row["image"])
     return {"ok": True}
+
+
+class Kind(BaseModel):
+    category: str  # empty: worked out again
+
+
+@router.put("/recipes/{recipe_id}/category")
+def set_category(recipe_id: int, body: Kind, user=Depends(auth.current_user)):
+    """The kind of dish the person says it is, which nothing changes afterwards; empty gives it back to the server."""
+    row = store.get_own_recipe(recipe_id, user["id"])
+    kind, how = body.category, "you"
+    if not kind:
+        kind, how = categories.work_out(row["title"], json.loads(row["ingredients"] or "[]"))
+    if kind not in categories.NAMES:
+        raise HTTPException(400, "Dishstash doesn't have that category.")
+    db.execute("UPDATE recipes SET category = ?, category_from = ? WHERE id = ?", (kind, how, recipe_id))
+    log.info("%s put recipe %s \"%s\" in %s (it was in %s)", user["display_name"], recipe_id, row["title"],
+             categories.NAMES[kind], categories.NAMES.get(row["category"], "none"))
+    return {"category": kind, "category_from": how}
 
 
 class Mark(BaseModel):

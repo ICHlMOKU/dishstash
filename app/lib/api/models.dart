@@ -1,6 +1,8 @@
 /// Data that comes back from the Dishstash server.
 library;
 
+import '../util/categories.dart';
+
 String _str(dynamic value) => value is String ? value : (value?.toString() ?? '');
 
 String? _strOrNull(dynamic value) {
@@ -64,6 +66,12 @@ class Line {
   Map<String, dynamic> toJson() => {'text': text, 'group': group};
 }
 
+/// A category this app knows; a newer server's own is "other".
+String _category(Object? value) {
+  final category = _str(value);
+  return category.isEmpty || categoryNames.containsKey(category) ? category : 'other';
+}
+
 class RecipeSummary {
   RecipeSummary({
     required this.id,
@@ -77,6 +85,7 @@ class RecipeSummary {
     this.canRemove = false,
     this.favourite = false,
     this.cooked = 0,
+    this.category = '',
   });
 
   factory RecipeSummary.fromJson(Map<String, dynamic> json) => RecipeSummary(
@@ -91,6 +100,7 @@ class RecipeSummary {
         canRemove: _bool(json['can_remove']),
         favourite: _bool(json['favourite']),
         cooked: _int(json['cooked']),
+        category: _category(json['category']),
       );
 
   final int id;
@@ -106,6 +116,9 @@ class RecipeSummary {
   /// Yours alone, like [cooked]: how many times you said you cooked it.
   final bool favourite;
   final int cooked;
+
+  /// The kind of dish: "rice", "sauce"… (util/categories.dart). Empty from a server that doesn't sort yet.
+  final String category;
 }
 
 /// A recipe that uses something you have at home, and what it still needs.
@@ -160,6 +173,8 @@ class Recipe {
     this.cooked = 0,
     this.lastCooked,
     this.translations = const [],
+    this.category = '',
+    this.categoryPicked = false,
   });
 
   factory Recipe.fromJson(Map<String, dynamic> json) {
@@ -199,6 +214,8 @@ class Recipe {
       cooked: _int(json['cooked']),
       lastCooked: DateTime.tryParse(_str(json['last_cooked']))?.toLocal(),
       translations: [for (final code in (json['translations'] as List? ?? const [])) _str(code)],
+      category: _category(json['category']),
+      categoryPicked: _str(json['category_from']) == 'you',
     );
   }
 
@@ -270,7 +287,13 @@ class Recipe {
         cooked: cooked,
         lastCooked: lastCooked,
         translations: translations,
+        category: category,
+        categoryPicked: categoryPicked,
       );
+
+  /// The kind of dish, and whether the owner picked it rather than the server.
+  final String category;
+  final bool categoryPicked;
 
   final int id;
   final String title;

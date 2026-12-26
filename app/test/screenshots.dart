@@ -42,15 +42,15 @@ final _shotKey = GlobalKey();
 final Map<String, Uint8List> _pictures = {};
 
 const _recipes = [
-  {'id': 9, 'title': 'کوبیده مرغ دو رنگ', 'image': '/images/6.jpg', 'source_kind': 'instagram', 'total_minutes': 50, 'has_video': true},
-  {'id': 1, 'title': 'Joojeh Kabab', 'image': '/images/1.jpg', 'source_kind': 'instagram', 'total_minutes': 45, 'has_video': true},
-  {'id': 2, 'title': 'Ghormeh Sabzi', 'image': '/images/2.jpg', 'source_kind': 'web', 'total_minutes': 200},
-  {'id': 3, 'title': 'Crispy Garlic Butter Chicken Thighs', 'image': '/images/3.jpg', 'source_kind': 'tiktok', 'total_minutes': 35, 'has_video': true},
-  {'id': 4, 'title': 'Lemon Butter Spaghetti', 'image': '/images/4.jpg', 'source_kind': 'instagram', 'total_minutes': 20},
-  {'id': 5, 'title': 'Saffron Rice with Tahdig', 'image': '/images/5.jpg', 'source_kind': 'youtube', 'total_minutes': 90},
-  {'id': 6, 'title': 'Shirazi Salad', 'image': '/images/6.jpg', 'source_kind': 'manual', 'total_minutes': 10},
-  {'id': 7, 'title': 'Banana Bread', 'image': '/images/7.jpg', 'source_kind': 'web', 'total_minutes': 70},
-  {'id': 8, 'title': 'Kuku Sabzi', 'image': '/images/8.jpg', 'source_kind': 'photo', 'total_minutes': 40},
+  {'id': 9, 'category': 'kebab', 'title': 'کوبیده مرغ دو رنگ', 'image': '/images/6.jpg', 'source_kind': 'instagram', 'total_minutes': 50, 'has_video': true},
+  {'id': 1, 'category': 'kebab', 'title': 'Joojeh Kabab', 'image': '/images/1.jpg', 'source_kind': 'instagram', 'total_minutes': 45, 'has_video': true},
+  {'id': 2, 'category': 'stew', 'title': 'Ghormeh Sabzi', 'image': '/images/2.jpg', 'source_kind': 'web', 'total_minutes': 200},
+  {'id': 3, 'category': 'chicken', 'title': 'Crispy Garlic Butter Chicken Thighs', 'image': '/images/3.jpg', 'source_kind': 'tiktok', 'total_minutes': 35, 'has_video': true},
+  {'id': 4, 'category': 'pasta', 'title': 'Lemon Butter Spaghetti', 'image': '/images/4.jpg', 'source_kind': 'instagram', 'total_minutes': 20},
+  {'id': 5, 'category': 'rice', 'title': 'Saffron Rice with Tahdig', 'image': '/images/5.jpg', 'source_kind': 'youtube', 'total_minutes': 90},
+  {'id': 6, 'category': 'salad', 'title': 'Shirazi Salad', 'image': '/images/6.jpg', 'source_kind': 'manual', 'total_minutes': 10},
+  {'id': 7, 'category': 'dessert', 'title': 'Banana Bread', 'image': '/images/7.jpg', 'source_kind': 'web', 'total_minutes': 70},
+  {'id': 8, 'category': 'egg', 'title': 'Kuku Sabzi', 'image': '/images/8.jpg', 'source_kind': 'photo', 'total_minutes': 40},
 ];
 
 final _detail = {
@@ -303,7 +303,7 @@ Map<String, dynamic> _memberView() => {
     };
 
 /// The signed-in person's own marks on recipe 1, as the fake server keeps them.
-final _marks = <String, dynamic>{'favourite': false, 'my_note': '', 'cooked': 0, 'last_cooked': null};
+final _marks = <String, dynamic>{'category': 'kebab', 'category_from': 'ai', 'favourite': false, 'my_note': '', 'cooked': 0, 'last_cooked': null};
 
 const _translated = {
   'language': 'fa',
@@ -348,6 +348,10 @@ http.Client _fakeServer() {
     Object? body;
     if (path == '/api/offline') {
       body = {'recipes': <Object>[]};
+    } else if (request.method == 'PUT' && path == '/api/recipes/1/category') {
+      _marks['category'] = (jsonDecode(request.body) as Map)['category'];
+      _marks['category_from'] = 'you';
+      body = {'category': _marks['category'], 'category_from': 'you'};
     } else if (request.method == 'PUT' && path == '/api/recipes/1/mark') {
       final sent = Map<String, dynamic>.from(jsonDecode(request.body) as Map);
       if (sent.containsKey('favourite')) _marks['favourite'] = sent['favourite'];
@@ -860,6 +864,39 @@ void main() {
     }
     await _shoot(tester, '05_cooking_mode');
     await _finish(tester, cookState);
+  });
+
+  testWidgets('categories: tap one to see only those, and move a recipe that landed in the wrong one', (tester) async {
+    await _prepare(tester);
+    final state = _state();
+    await tester.pumpWidget(_app(state, const HomeShell()));
+    await _settle(tester);
+    await tester.tap(find.byKey(const ValueKey('category-kebab')));
+    await _settle(tester);
+    await _shoot(tester, '01b_category');
+    expect(find.text('Joojeh Kabab'), findsOneWidget);
+    expect(find.text('Ghormeh Sabzi'), findsNothing);
+    expect(find.byKey(const ValueKey('what-can-i-cook')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('category-kebab')));
+    await _settle(tester);
+    expect(find.byKey(const ValueKey('what-can-i-cook')), findsOneWidget, reason: 'tapped again: everything');
+    await _finish(tester, state);
+
+    await _prepare(tester);
+    final recipeState = _state();
+    await tester.pumpWidget(_app(recipeState, const RecipeScreen(recipeId: 1)));
+    await _settle(tester);
+    await tester.ensureVisible(find.text('Kebabs'));
+    await _settle(tester);
+    await tester.tap(find.text('Kebabs'));
+    await _settle(tester);
+    await _shoot(tester, '04l_pick_category');
+    await tester.tap(find.text('Chicken'));
+    await _settle(tester);
+    expect(find.text('Kebabs'), findsNothing);
+    expect(find.text('Chicken'), findsOneWidget);
+    _marks.addAll({'category': 'kebab', 'category_from': 'ai'});
+    await _finish(tester, recipeState);
   });
 
   testWidgets('favourite, own note, cooked it and a translation on the recipe page', (tester) async {

@@ -18,6 +18,21 @@ Tap the **+** in the middle of the bottom bar:
 
 Any recipe can be edited afterwards (⋮ → Edit recipe).
 
+## Categories
+
+<p>
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/01b_category.png" width="40%" alt="Only the kebabs">
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/04l_pick_category.png" width="40%" alt="Picking another category">
+</p>
+
+Every recipe is sorted by itself into the kind of dish it is: Rice, Kebabs, Stews & curries, Soups, Pizza, Pasta & noodles, Burgers & sandwiches, Breads, Sauces & dips, Salads, Chicken, Meat, Fish & seafood, Eggs & breakfast, Vegetables, Starters & snacks, Cakes & sweets, Drinks, Pickles & jams, or Other. The row at the top of the Recipes tab shows the ones you have, the fullest first. Tap one to see only those, and tap it again for everything. Search and the round buttons (Videos, Quick…) work inside a category too.
+
+- **In the wrong one?** Open the recipe, tap its category (the button with the picture) and pick another. What you pick stays, whatever happens to the recipe later. **Let Dishstash pick** in the same place undoes it.
+- **How it decides:** the [AI](Smart-import) that reads a new recipe says what kind of dish it is. Without an AI the title does ("Pizza sauce" is a sauce, "Chicken pasta" is pasta), and if the title doesn't tell, the main ingredient.
+- **Recipes saved before categories** are sorted when the server starts with this version. The ones whose title doesn't tell are shown to your AI, up to 40 at a time, which is one AI use each time.
+
+A recipe has one category. For your own groups, such as "Nowruz" or "Mum's", use [folders](Groceries-meal-plan-and-folders#folders): a recipe can be in several.
+
 ## Videos
 
 The post's video is saved on your server and plays at the top of the recipe. With **Listen to videos** on (see [Smart import](Smart-import)), what's said in it is written down and read with the caption, which matters for posts that only say the recipe out loud. Videos up to 30 minutes and 150 MB are kept (YouTube in the best quality up to 1080p that fits). When a video can't be saved, the recipe still is, and the import card says why.

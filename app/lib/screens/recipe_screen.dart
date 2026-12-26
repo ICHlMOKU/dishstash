@@ -6,6 +6,7 @@ import '../api/models.dart';
 import '../native.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
+import '../util/categories.dart';
 import '../util/foreground.dart';
 import '../util/format.dart';
 import '../util/ingredient_icons.dart';
@@ -358,6 +359,12 @@ class _RecipeScreenState extends State<RecipeScreen> {
                     spacing: 8,
                     runSpacing: 8,
                     children: [
+                      if (recipe.canEdit && recipe.category.isNotEmpty)
+                        _ActionPill(
+                          picture: categoryPicture(recipe.category),
+                          label: categoryNames[recipe.category]!,
+                          onTap: actions.chooseCategory,
+                        ),
                       _ActionPill(icon: Icons.calendar_month_outlined, label: 'Plan it', onTap: actions.addToPlan),
                       _ActionPill(icon: Icons.folder_outlined, label: 'Folder', onTap: actions.chooseFolders),
                       _ActionPill(

@@ -201,9 +201,11 @@ class _Facts extends StatelessWidget {
 }
 
 class _ActionPill extends StatelessWidget {
-  const _ActionPill({required this.icon, required this.label, required this.onTap});
+  const _ActionPill({this.icon, this.picture, required this.label, required this.onTap});
 
-  final IconData icon;
+  /// One of the two goes in front of the label.
+  final IconData? icon;
+  final String? picture;
   final String label;
   final VoidCallback onTap;
 
@@ -222,7 +224,9 @@ class _ActionPill extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 18, color: scheme.onSurface),
+              picture != null
+                  ? Image.asset(picture!, width: 20, height: 20, excludeFromSemantics: true)
+                  : Icon(icon, size: 18, color: scheme.onSurface),
               const SizedBox(width: 7),
               Text(label, style: theme.textTheme.titleSmall),
             ],

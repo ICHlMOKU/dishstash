@@ -3,6 +3,15 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.15.0] - 2026-12-27
+
+### Added
+- **Categories, by themselves.** Every recipe is sorted into the kind of dish it is: rice, kebabs, stews, pizza, breads,
+  sauces, cakes and more, 20 in all. They're a row at the top of the Recipes tab with how many each has; tap one to see
+  only those. Recipes you already saved are sorted too. The AI that reads a new recipe picks its category; without an AI
+  the title does, in English, Persian and several other languages.
+- The category is on the recipe page: tap it to pick another. What you pick stays.
+
 ## [1.14.2] - 2026-12-27
 
 ### Fixed
