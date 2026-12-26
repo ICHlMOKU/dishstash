@@ -6,7 +6,7 @@ import json
 
 from fastapi import HTTPException
 
-from . import cloud, db, images, media, videos
+from . import cloud, db, images, media, translate, videos
 
 
 def _json(value, default):
@@ -21,7 +21,25 @@ def image_url(name: str | None) -> str | None:
     return media.url("images", name)
 
 
-def recipe_summary(row) -> dict:
+def marks(user_id: int) -> dict[int, dict]:
+    """This person's favourites, and how often they cooked each recipe."""
+    found: dict[int, dict] = {}
+    for r in db.all_rows("SELECT recipe_id FROM recipe_marks WHERE user_id = ? AND favourite = 1", (user_id,)):
+        found[r["recipe_id"]] = {"favourite": True, "cooked": 0}
+    for r in db.all_rows("SELECT recipe_id, COUNT(*) AS n FROM recipe_cooked WHERE user_id = ? GROUP BY recipe_id", (user_id,)):
+        found.setdefault(r["recipe_id"], {"favourite": False})["cooked"] = r["n"]
+    return found
+
+
+def my_marks(recipe_id: int, user_id: int) -> dict:
+    mark = db.one("SELECT favourite, note FROM recipe_marks WHERE user_id = ? AND recipe_id = ?", (user_id, recipe_id))
+    cooked = db.one("SELECT COUNT(*) AS n, MAX(cooked_at) AS last FROM recipe_cooked WHERE user_id = ? AND recipe_id = ?",
+                    (user_id, recipe_id))
+    return {"favourite": bool(mark and mark["favourite"]), "my_note": mark["note"] if mark else "",
+            "cooked": cooked["n"], "last_cooked": cooked["last"]}
+
+
+def recipe_summary(row, mark: dict | None = None) -> dict:
     return {
         "id": row["id"],
         "title": row["title"],
@@ -31,6 +49,8 @@ def recipe_summary(row) -> dict:
         "has_video": bool(row["video"]),
         "owner_id": row["owner_id"],
         "created_at": row["created_at"],
+        "favourite": bool(mark and mark["favourite"]),
+        "cooked": mark["cooked"] if mark else 0,
     }
 
 
@@ -66,6 +86,8 @@ def recipe_full(row, user_id: int) -> dict:
         "owner_name": owner["display_name"] if owner else "",
         "can_edit": row["owner_id"] == user_id,
         "folders": [{"id": f["id"], "name": f["name"]} for f in folders],
+        "translations": translate.languages(row),
+        **my_marks(row["id"], user_id),
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
     }

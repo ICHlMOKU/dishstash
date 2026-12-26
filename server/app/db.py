@@ -150,6 +150,29 @@ CREATE TABLE IF NOT EXISTS user_settings (
     value TEXT NOT NULL,
     PRIMARY KEY (user_id, key)
 );
+-- what each person thinks of a recipe: theirs alone, also for recipes in a shared folder
+CREATE TABLE IF NOT EXISTS recipe_marks (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    recipe_id INTEGER NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+    favourite INTEGER NOT NULL DEFAULT 0,
+    note TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (user_id, recipe_id)
+);
+CREATE TABLE IF NOT EXISTS recipe_cooked (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    recipe_id INTEGER NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+    cooked_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS recipe_cooked_who ON recipe_cooked(user_id, recipe_id);
+CREATE TABLE IF NOT EXISTS recipe_translations (
+    recipe_id INTEGER NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+    language TEXT NOT NULL,
+    data TEXT NOT NULL,
+    made_from TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (recipe_id, language)
+);
 CREATE TABLE IF NOT EXISTS ai_usage (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     day TEXT NOT NULL,

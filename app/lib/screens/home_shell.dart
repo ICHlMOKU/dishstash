@@ -9,6 +9,8 @@ import '../theme.dart';
 import '../util/app_log.dart';
 import '../util/format.dart';
 import '../widgets/common.dart';
+import '../widgets/offline_bar.dart';
+import '../widgets/timers_bar.dart';
 import 'add_sheet.dart';
 import 'folders_tab.dart';
 import 'groceries_tab.dart';
@@ -58,6 +60,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       _checkClipboard();
       final app = AppScope.read(context);
       unawaited(app.loadJobs());
+      unawaited(app.keepRecipes());
     }
   }
 
@@ -126,6 +129,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       bottomNavigationBar: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          const TimersBar(),
+          OfflineBar(kept: AppScope.of(context).kept),
           if (_copiedLink != null) _CopiedLinkBar(url: _copiedLink!, onImport: _importCopied, onDismiss: () => setState(() => _copiedLink = null)),
           _Dock(
             tab: _tab,

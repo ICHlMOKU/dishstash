@@ -30,6 +30,12 @@ final List<(String, RegExp, String)> _actions = [
     ('POST', r'/api/recipes/(\d+)/image', 'Changed the photo of recipe {0}'),
     ('DELETE', r'/api/recipes/(\d+)/image', 'Removed the photo of recipe {0}'),
     ('DELETE', r'/api/recipes/(\d+)/video', 'Removed the video of recipe {0}'),
+    ('POST', r'/api/offline', ''), // fetching the phone's own copy
+    ('POST', r'/api/recipes/cookable', "Looked for recipes to cook with what's at home"),
+    ('PUT', r'/api/recipes/(\d+)/mark', 'Changed the favourite or note on recipe {0}'),
+    ('POST', r'/api/recipes/(\d+)/cooked', 'Cooked recipe {0}'),
+    ('DELETE', r'/api/recipes/(\d+)/cooked', 'Took back cooking recipe {0}'),
+    ('POST', r'/api/recipes/(\d+)/translate', 'Read recipe {0} in another language'),
     ('POST', r'/api/recipes/(\d+)/nutrition', 'Asked for nutrition for recipe {0}'),
     ('POST', r'/api/recipes/(\d+)/cheaper', 'Asked for cheaper swaps for recipe {0}'),
     ('POST', r'/api/recipes/(\d+)/cheaper/apply', 'Applied cheaper swaps to recipe {0}'),

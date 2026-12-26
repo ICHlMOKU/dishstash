@@ -3,6 +3,20 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.14.0] - 2026-12-27
+
+### Added
+- **Works without internet.** Your recipes and grocery lists are kept on the phone and open with no signal or with the
+  server off. Ticks you make on a list are sent when you're back online.
+- **Timers in cooking mode.** A step with a time in it gets a Start button; the timer rings with the app closed too.
+- **Hands-free cooking.** The microphone in cooking mode reads each step aloud and listens for "next", "back",
+  "repeat", "timer", "ingredients" and "stop", in English and Persian.
+- **What can I cook?** on the Recipes tab: type what's at home and see which recipes fit, fewest missing first. One
+  tap puts what's missing on your grocery list.
+- **Translate** on a recipe: read it in English, Persian or 16 other languages. The original stays as it is.
+- **Favourites, "I cooked it" and your own note** on every recipe, seen only by you, with a Favourites button and a
+  Most cooked order on the Recipes tab.
+
 ## [1.13.7] - 2026-12-27
 
 ### Fixed

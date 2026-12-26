@@ -10,6 +10,7 @@ import 'package:dishstash/screens/about_screen.dart';
 import 'package:dishstash/screens/backups_screen.dart';
 import 'package:dishstash/screens/connect_screen.dart';
 import 'package:dishstash/screens/cook_screen.dart';
+import 'package:dishstash/screens/fridge_screen.dart';
 import 'package:dishstash/screens/home_shell.dart';
 import 'package:dishstash/screens/logs_screen.dart';
 import 'package:dishstash/screens/my_storage_screen.dart';
@@ -22,7 +23,9 @@ import 'package:dishstash/screens/storage_screen.dart';
 import 'package:dishstash/state/app_state.dart';
 import 'package:dishstash/theme.dart';
 import 'package:dishstash/util/app_log.dart';
+import 'package:dishstash/util/cook_timers.dart';
 import 'package:dishstash/util/format.dart';
+import 'package:dishstash/util/kept.dart';
 import 'package:dishstash/util/network_check.dart';
 import 'package:dishstash/util/units.dart';
 import 'package:dishstash/widgets/common.dart';
@@ -297,6 +300,34 @@ Map<String, dynamic> _memberView() => {
       ],
     };
 
+/// The signed-in person's own marks on recipe 1, as the fake server keeps them.
+final _marks = <String, dynamic>{'favourite': false, 'my_note': '', 'cooked': 0, 'last_cooked': null};
+
+const _translated = {
+  'language': 'fa',
+  'title': 'جوجه کباب',
+  'description': 'سیخ‌های مرغ با زعفران و لیمو، کبابی روی آتش و همراه با برنج کره‌ای.',
+  'notes': 'سیخ‌های چوبی را ۳۰ دقیقه خیس کنید تا نسوزند.',
+  'ingredients': [
+    {'text': '۸۰۰ گرم سینه مرغ، نگینی', 'group': 'مواد مزه‌دار کردن'},
+    {'text': '۱ عدد پیاز بزرگ، رنده شده', 'group': 'مواد مزه‌دار کردن'},
+    {'text': '½ پیمانه ماست یونانی', 'group': 'مواد مزه‌دار کردن'},
+    {'text': '¼ قاشق چای‌خوری زعفران ساییده', 'group': 'مواد مزه‌دار کردن'},
+    {'text': '۲ قاشق غذاخوری آبلیمو', 'group': 'مواد مزه‌دار کردن'},
+    {'text': '۲ قاشق غذاخوری کره آب‌شده', 'group': 'برای پایان کار'},
+    {'text': '۱ قاشق چای‌خوری سماق', 'group': 'برای پایان کار'},
+  ],
+  'steps': [
+    {'text': 'پیاز، ماست، آب زعفران و آبلیمو را در کاسه‌ای بزرگ مخلوط کنید.', 'group': null},
+    {'text': 'مرغ را اضافه کنید و یک شب در یخچال بگذارید.', 'group': null},
+    {'text': 'به سیخ بکشید و ۱۰ تا ۱۲ دقیقه کباب کنید.', 'group': null},
+    {'text': 'کره بمالید و سماق بپاشید.', 'group': null},
+  ],
+};
+
+/// The fake server can't be reached.
+bool _down = false;
+
 /// Every request the fake server answered, as 'GET /api/lists/1'.
 final _asked = <String>[];
 
@@ -308,8 +339,32 @@ http.Client _fakeServer() {
       // what the phone says when a name can't be found
       throw http.ClientException("Failed host lookup: 'nothing.example.com'", request.url);
     }
+    if (_down) throw http.ClientException('Connection refused', request.url);
     Object? body;
-    if (path == '/api/health') {
+    if (path == '/api/offline') {
+      body = {'recipes': <Object>[]};
+    } else if (request.method == 'PUT' && path == '/api/recipes/1/mark') {
+      final sent = Map<String, dynamic>.from(jsonDecode(request.body) as Map);
+      if (sent.containsKey('favourite')) _marks['favourite'] = sent['favourite'];
+      if (sent.containsKey('note')) _marks['my_note'] = sent['note'];
+      body = _marks;
+    } else if (path == '/api/recipes/1/cooked') {
+      _marks['cooked'] = (_marks['cooked'] as int) + (request.method == 'POST' ? 1 : -1);
+      _marks['last_cooked'] = '2026-12-26T08:00:00Z';
+      body = _marks;
+    } else if (path == '/api/recipes/1/translate') {
+      body = _translated;
+    } else if (path == '/api/recipes/cookable') {
+      body = {
+        'recipes': [
+          {..._recipes[3], 'have': 4, 'total': 4, 'missing': <String>[], 'missing_indexes': <int>[]},
+          {..._recipes[1], 'have': 3, 'total': 5, 'missing': ['Greek yoghurt', 'sumac'], 'missing_indexes': [2, 6]},
+          {..._recipes[5], 'have': 1, 'total': 4, 'missing': ['saffron', 'butter', 'yoghurt'], 'missing_indexes': [1, 2, 3]},
+        ],
+      };
+    } else if (request.method == 'PUT' && path.startsWith('/api/lists/1/items/')) {
+      body = {'ok': true};
+    } else if (path == '/api/health') {
       body = {'app': 'dishstash', 'version': '1.5.0-b2f6aee'};
     } else if (request.method == 'PUT' && path == '/api/settings/ai-order') {
       final order = List<String>.from((jsonDecode(request.body) as Map)['order'] as List);
@@ -398,7 +453,7 @@ http.Client _fakeServer() {
     } else if (path == '/api/recipes/9') {
       body = _persian;
     } else if (path.startsWith('/api/recipes/')) {
-      body = _detail;
+      body = {..._detail, ..._marks};
     } else if (request.method == 'POST' && path == '/api/imports') {
       body = _busyJob;
     } else if (path == '/api/imports') {
@@ -793,6 +848,140 @@ void main() {
     }
     await _shoot(tester, '05_cooking_mode');
     await _finish(tester, cookState);
+  });
+
+  testWidgets('favourite, own note, cooked it and a translation on the recipe page', (tester) async {
+    await _prepare(tester);
+    final state = _state();
+    await tester.pumpWidget(_app(state, const RecipeScreen(recipeId: 1)));
+    await _settle(tester);
+    await tester.tap(find.byKey(const ValueKey('favourite')));
+    await _settle(tester);
+    expect(find.byIcon(Icons.favorite_rounded), findsOneWidget);
+    await tester.ensureVisible(find.text('I cooked it'));
+    await _settle(tester);
+    await tester.tap(find.text('I cooked it'));
+    await _settle(tester);
+    expect(find.text('Cooked once'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Translate'));
+    await _settle(tester);
+    await tester.tap(find.text('Translate'));
+    await _shoot(tester, '04h_translate');
+    await tester.tap(find.text('فارسی'));
+    await _settle(tester);
+    expect(find.text('جوجه کباب'), findsOneWidget);
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -300));
+    await _shoot(tester, '04i_recipe_translated');
+
+    await tester.ensureVisible(find.text('Notes'));
+    await _settle(tester);
+    await tester.tap(find.text('Notes'));
+    await _settle(tester);
+    await tester.ensureVisible(find.byKey(const ValueKey('my-note')));
+    await _settle(tester);
+    await tester.tap(find.byKey(const ValueKey('my-note')));
+    await _settle(tester);
+    await tester.enterText(find.byType(TextField).last, 'Double the saffron next time.');
+    await tester.tap(find.text('Save'));
+    await _settle(tester);
+    expect(_marks['my_note'], 'Double the saffron next time.');
+    await _shoot(tester, '04j_my_note');
+    _marks.addAll({'favourite': false, 'my_note': '', 'cooked': 0, 'last_cooked': null});
+    await _finish(tester, state);
+  });
+
+  testWidgets("what can I cook: the recipes that use what's at home", (tester) async {
+    await _prepare(tester);
+    final state = _state();
+    await tester.pumpWidget(_app(state, const FridgeScreen()));
+    await _settle(tester);
+    await tester.enterText(find.byKey(const ValueKey('at-home')), 'chicken, garlic and rice');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await _settle(tester);
+    expect(find.byType(InputChip), findsNWidgets(3));
+    expect(find.text('You have everything'), findsOneWidget);
+    expect(find.text('Missing 2: Greek yoghurt, sumac'), findsOneWidget);
+    await _shoot(tester, '19_what_can_i_cook');
+    _groceryAdds.clear();
+    await tester.tap(find.byIcon(Icons.add_shopping_cart_outlined).first);
+    await _settle(tester);
+    expect(_groceryAdds.single['indexes'], [2, 6]);
+    await _finish(tester, state);
+  });
+
+  testWidgets('no connection: recipes and the list stay, a tick waits and is sent later', (tester) async {
+    await _prepare(tester);
+    var time = DateTime(2026, 12, 27, 12);
+    Kept.now = () => time;
+    final state = _state();
+    await tester.pumpWidget(_app(state, const HomeShell()));
+    await _settle(tester);
+    await tester.tap(_tab('Groceries'));
+    await _settle(tester);
+    _down = true;
+    time = time.add(const Duration(minutes: 1));
+    await tester.pump(const Duration(seconds: 9));
+    await _settle(tester);
+    expect(find.byKey(const ValueKey('offline-bar')), findsOneWidget);
+    _asked.clear();
+    await tester.tap(find.byIcon(Icons.radio_button_unchecked).first);
+    await _settle(tester);
+    expect(state.kept.waiting.value, 1);
+    await _shoot(tester, '20_offline_groceries');
+    _down = false;
+    time = time.add(const Duration(minutes: 1));
+    await tester.pump(const Duration(seconds: 9));
+    await _settle(tester);
+    expect(find.byKey(const ValueKey('offline-bar')), findsNothing);
+    expect(state.kept.waiting.value, 0);
+    expect(_asked.where((r) => r.startsWith('PUT /api/lists/1/items/')), hasLength(1));
+    Kept.now = DateTime.now;
+    await _finish(tester, state);
+  });
+
+  testWidgets('cooking: a timer from the step, and hands-free turns the page on "next"', (tester) async {
+    await _prepare(tester);
+    final calls = <String>[];
+    const channel = MethodChannel('dishstash/native');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call.method == 'speak' ? 'speak ${(call.arguments as Map)['text']}' : call.method);
+      return switch (call.method) { 'startTimer' => 'ok', 'mayListen' => true, 'speak' => 'done', _ => null };
+    });
+    Future<void> hear(String said) async {
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          'dishstash/native', const StandardMethodCodec().encodeMethodCall(MethodCall('heard', said)), (_) {});
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    final state = _state();
+    await tester.pumpWidget(_app(state, CookScreen(recipe: Recipe.fromJson(Map<String, dynamic>.from(_detail)), factor: 1)));
+    await tester.tap(find.byKey(const ValueKey('hands-free')));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(calls, containsAllInOrder(['mayListen', startsWith('speak Joojeh Kabab'), 'listen']));
+    await hear('next');
+    await hear('put the next tray in');
+    expect(find.text('Step 1 of 4'), findsOneWidget);
+    await hear('next');
+    await hear('next step please');
+    expect(find.text('Step 3 of 4'), findsOneWidget);
+    expect(calls.where((c) => c.startsWith('speak Thread onto skewers')), hasLength(1));
+    await tester.tap(find.text('Start 10 min'));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(calls, contains('startTimer'));
+    expect(CookTimers.instance.timers, hasLength(1));
+    await _shoot(tester, '05b_cooking_timer');
+    await hear('stop');
+    expect(calls.last, 'hush');
+    await tester.tap(find.text('Stop'));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(calls, contains('cancelTimer'));
+    expect(CookTimers.instance.timers, isEmpty);
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
+    await _finish(tester, state);
   });
 
   testWidgets('smart import: one card per AI, dragged into a new order', (tester) async {

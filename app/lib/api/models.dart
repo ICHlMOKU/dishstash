@@ -75,6 +75,8 @@ class RecipeSummary {
     this.ownerId = 0,
     this.addedByName = '',
     this.canRemove = false,
+    this.favourite = false,
+    this.cooked = 0,
   });
 
   factory RecipeSummary.fromJson(Map<String, dynamic> json) => RecipeSummary(
@@ -87,6 +89,8 @@ class RecipeSummary {
         ownerId: _int(json['owner_id']),
         addedByName: _str(json['added_by_name']),
         canRemove: _bool(json['can_remove']),
+        favourite: _bool(json['favourite']),
+        cooked: _int(json['cooked']),
       );
 
   final int id;
@@ -98,6 +102,25 @@ class RecipeSummary {
   final int ownerId;
   final String addedByName;
   final bool canRemove;
+
+  /// Yours alone, like [cooked]: how many times you said you cooked it.
+  final bool favourite;
+  final int cooked;
+}
+
+/// A recipe that uses something you have at home, and what it still needs.
+class Cookable {
+  Cookable(this.recipe, this.missing, this.missingIndexes);
+
+  factory Cookable.fromJson(Map<String, dynamic> json) => Cookable(
+        RecipeSummary.fromJson(json),
+        [for (final name in (json['missing'] as List? ?? const [])) _str(name)],
+        [for (final index in (json['missing_indexes'] as List? ?? const [])) _int(index)],
+      );
+
+  final RecipeSummary recipe;
+  final List<String> missing;
+  final List<int> missingIndexes;
 }
 
 class FolderRef {
@@ -132,6 +155,11 @@ class Recipe {
     this.ownerName = '',
     this.canEdit = false,
     this.folders = const [],
+    this.favourite = false,
+    this.myNote = '',
+    this.cooked = 0,
+    this.lastCooked,
+    this.translations = const [],
   });
 
   factory Recipe.fromJson(Map<String, dynamic> json) {
@@ -166,8 +194,83 @@ class Recipe {
       ownerName: _str(json['owner_name']),
       canEdit: _bool(json['can_edit']),
       folders: _maps(json['folders']).map((f) => FolderRef(_int(f['id']), _str(f['name']))).toList(),
+      favourite: _bool(json['favourite']),
+      myNote: _str(json['my_note']),
+      cooked: _int(json['cooked']),
+      lastCooked: DateTime.tryParse(_str(json['last_cooked']))?.toLocal(),
+      translations: [for (final code in (json['translations'] as List? ?? const [])) _str(code)],
     );
   }
+
+  /// The same recipe with your own marks as the server just answered them.
+  Recipe withMarks(Map<String, dynamic> marks) => _copy(
+        favourite: _bool(marks['favourite']),
+        myNote: _str(marks['my_note']),
+        cooked: _int(marks['cooked']),
+        lastCooked: DateTime.tryParse(_str(marks['last_cooked']))?.toLocal(),
+      );
+
+  /// The recipe in another language, as the server's translation says it. The lines keep their order, so each
+  /// one's weight from the nutrition estimate moves along to its translation.
+  Recipe inLanguage(Map<String, dynamic> told) {
+    final lines = _maps(told['ingredients']).map(Line.fromJson).toList();
+    final words = {for (var i = 0; i < ingredients.length && i < lines.length; i++) ingredients[i].text: lines[i].text};
+    return _copy(
+      title: _str(told['title']),
+      description: _str(told['description']),
+      notes: _str(told['notes']),
+      ingredients: lines,
+      steps: _maps(told['steps']).map(Line.fromJson).toList(),
+      nutritionEstimate: nutritionEstimate?.withWords(words),
+      favourite: favourite,
+      myNote: myNote,
+      cooked: cooked,
+      lastCooked: lastCooked,
+    );
+  }
+
+  Recipe _copy({
+    String? title,
+    String? description,
+    String? notes,
+    List<Line>? ingredients,
+    List<Line>? steps,
+    NutritionEstimate? nutritionEstimate,
+    required bool favourite,
+    required String myNote,
+    required int cooked,
+    required DateTime? lastCooked,
+  }) =>
+      Recipe(
+        id: id,
+        title: title ?? this.title,
+        description: description ?? this.description,
+        image: image,
+        video: video,
+        sourceUrl: sourceUrl,
+        sourceKind: sourceKind,
+        author: author,
+        servings: servings,
+        yieldsText: yieldsText,
+        prepMinutes: prepMinutes,
+        cookMinutes: cookMinutes,
+        totalMinutes: totalMinutes,
+        ingredients: ingredients ?? this.ingredients,
+        steps: steps ?? this.steps,
+        nutrition: nutrition,
+        nutritionEstimate: nutritionEstimate ?? this.nutritionEstimate,
+        notes: notes ?? this.notes,
+        shareToken: shareToken,
+        ownerId: ownerId,
+        ownerName: ownerName,
+        canEdit: canEdit,
+        folders: folders,
+        favourite: favourite,
+        myNote: myNote,
+        cooked: cooked,
+        lastCooked: lastCooked,
+        translations: translations,
+      );
 
   final int id;
   final String title;
@@ -196,6 +299,15 @@ class Recipe {
   final String ownerName;
   final bool canEdit;
   final List<FolderRef> folders;
+
+  /// Your own marks on the recipe: nobody else sees them.
+  final bool favourite;
+  final String myNote;
+  final int cooked;
+  final DateTime? lastCooked;
+
+  /// Languages it was already translated into ("fa"), which open without asking the AI.
+  final List<String> translations;
 }
 
 class ImportJob {
@@ -605,6 +717,23 @@ class NutritionEstimate {
       source: source,
     );
   }
+
+  /// The same estimate with each ingredient line in other words (its translation).
+  NutritionEstimate withWords(Map<String, String> words) => NutritionEstimate(
+        kcal: kcal,
+        protein: protein,
+        fat: fat,
+        carbs: carbs,
+        fiber: fiber,
+        sugar: sugar,
+        sodium: sodium,
+        servings: servings,
+        dailyPercent: dailyPercent,
+        matched: matched,
+        total: total,
+        items: [for (final item in items) NutritionItem(words[item.text] ?? item.text, item.food, item.grams, item.kcal)],
+        source: source,
+      );
 
   /// Calories in the whole recipe: every serving together.
   double get wholeKcal => kcal * (servings < 1 ? 1 : servings);

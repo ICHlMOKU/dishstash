@@ -12,6 +12,7 @@ import 'screens/new_password_screen.dart';
 import 'state/app_state.dart';
 import 'theme.dart';
 import 'util/app_log.dart';
+import 'util/cook_timers.dart';
 import 'util/network_watch.dart';
 
 final navigatorKey = GlobalKey<NavigatorState>();
@@ -49,6 +50,7 @@ Future<void> _start(AppState state) async {
   AppLog.info('Dishstash $appVersion started');
   NetworkWatch.start();
   Api.deviceName = await Native.deviceName() ?? '';
+  unawaited(CookTimers.instance.load());
   await state.load();
   final first = await Native.takeShare();
   if (first != null && first.trim().isNotEmpty) state.receive(first);

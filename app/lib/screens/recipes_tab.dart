@@ -9,6 +9,7 @@ import '../util/format.dart';
 import '../widgets/common.dart';
 import '../widgets/import_jobs.dart';
 import 'add_sheet.dart';
+import 'fridge_screen.dart';
 import 'recipe_screen.dart';
 import 'settings_screen.dart';
 
@@ -37,7 +38,7 @@ class _RecipesTabState extends State<RecipesTab> {
   int _loadedVersion = -1;
   String? _error;
 
-  static const _sorts = {'new': 'Newest', 'old': 'Oldest', 'az': 'A to Z', 'quick': 'Quickest'};
+  static const _sorts = {'new': 'Newest', 'old': 'Oldest', 'az': 'A to Z', 'quick': 'Quickest', 'cooked': 'Most cooked'};
 
   /// How many recipes you need before the newest ones get their own row at the top.
   static const _newestRowFrom = 6;
@@ -98,6 +99,9 @@ class _RecipesTabState extends State<RecipesTab> {
   /// The quick filters that fit at least one recipe: all, videos, quick ones, and each place they came from.
   List<_Filter> _filters(List<RecipeSummary> recipes) {
     final filters = <_Filter>[const _Filter('all', 'All', Icons.apps_rounded)];
+    if (recipes.any((recipe) => recipe.favourite)) {
+      filters.add(const _Filter('favourite', 'Favourites', Icons.favorite_rounded));
+    }
     if (recipes.any((recipe) => recipe.hasVideo)) {
       filters.add(const _Filter('video', 'Videos', Icons.play_arrow_rounded));
     }
@@ -120,6 +124,8 @@ class _RecipesTabState extends State<RecipesTab> {
     switch (_filter) {
       case 'all':
         return true;
+      case 'favourite':
+        return recipe.favourite;
       case 'video':
         return recipe.hasVideo;
       case 'quick':
@@ -192,6 +198,12 @@ class _RecipesTabState extends State<RecipesTab> {
               ),
             ),
           const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.only(top: 8), child: ImportJobsStrip())),
+          if (!searching && all != null && all.isNotEmpty)
+            SliverToBoxAdapter(
+              child: _FridgeTile(
+                onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const FridgeScreen())),
+              ),
+            ),
           if (_error != null && all == null)
             SliverFillRemaining(
               hasScrollBody: false,
@@ -234,6 +246,44 @@ class _RecipesTabState extends State<RecipesTab> {
             RecipeGrid(recipes: shown, onTap: _open, bottomPadding: 32),
           ],
         ],
+      ),
+    );
+  }
+}
+
+/// Opens "What can I cook?".
+class _FridgeTile extends StatelessWidget {
+  const _FridgeTile({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      child: Material(
+        key: const ValueKey('what-can-i-cook'),
+        color: scheme.primaryContainer,
+        borderRadius: BorderRadius.circular(18),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Row(
+              children: [
+                Icon(Icons.kitchen_outlined, color: scheme.onPrimaryContainer),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text("What can I cook with what's at home?", style: theme.textTheme.titleSmall?.copyWith(color: scheme.onPrimaryContainer)),
+                ),
+                Icon(Icons.chevron_right_rounded, color: scheme.onPrimaryContainer),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

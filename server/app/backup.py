@@ -134,6 +134,11 @@ def _write_export(path: Path, user_id: int, person, rows, with_videos: bool) -> 
                 "ingredients": _json(row["ingredients"], []), "steps": _json(row["steps"], []),
                 "nutrition": _json(row["nutrition"], {}), "nutrition_estimate": _json(row["nutrition_estimate"], None),
                 "notes": row["notes"], "created_at": row["created_at"], "image": photo, "video": video,
+                "mine": {
+                    **{k: v for k, v in store.my_marks(row["id"], user_id).items() if k in ("favourite", "my_note")},
+                    "cooked_at": [r["cooked_at"] for r in db.all_rows(
+                        "SELECT cooked_at FROM recipe_cooked WHERE user_id = ? AND recipe_id = ? ORDER BY id", (user_id, row["id"]))],
+                },
             })
         folders = []
         for folder in db.all_rows("SELECT id, name FROM folders WHERE owner_id = ? ORDER BY id", (user_id,)):
@@ -251,6 +256,16 @@ def import_file(user_id: int, path: Path) -> dict:
             estimate = recipe.get("nutrition_estimate")
             if isinstance(estimate, dict):
                 db.execute("UPDATE recipes SET nutrition_estimate = ? WHERE id = ?", (json.dumps(estimate), recipe_id))
+            mine = recipe.get("mine")
+            if isinstance(mine, dict):
+                note = str(mine.get("my_note") or "")[:4000]
+                if mine.get("favourite") is True or note:
+                    db.execute("INSERT INTO recipe_marks (user_id, recipe_id, favourite, note) VALUES (?, ?, ?, ?)",
+                               (user_id, recipe_id, int(mine.get("favourite") is True), note))
+                times = mine.get("cooked_at") if isinstance(mine.get("cooked_at"), list) else []
+                for when in times[:1000]:
+                    db.execute("INSERT INTO recipe_cooked (user_id, recipe_id, cooked_at) VALUES (?, ?, ?)",
+                               (user_id, recipe_id, str(when)[:20]))
             id_of[index] = recipe_id
             by_link[values["source_url"]] = recipe_id
             by_text[(values["title"], values["ingredients"])] = recipe_id

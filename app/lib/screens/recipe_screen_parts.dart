@@ -485,3 +485,52 @@ class _NutritionGrid extends StatelessWidget {
     );
   }
 }
+
+/// Your own note on the recipe, above everything else in Notes. Only you see it.
+class _MyNote extends StatelessWidget {
+  const _MyNote({required this.note, required this.onTap});
+
+  final String note;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Material(
+      key: const ValueKey('my-note'),
+      color: scheme.primaryContainer,
+      borderRadius: BorderRadius.circular(20),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.edit_note_rounded, color: scheme.onPrimaryContainer),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      note.isEmpty ? 'Add your own note' : 'Your note',
+                      style: theme.textTheme.titleSmall?.copyWith(color: scheme.onPrimaryContainer),
+                    ),
+                    const SizedBox(height: 2),
+                    if (note.isEmpty)
+                      Text('Like "less salt next time". Only you see it.', style: theme.textTheme.bodySmall?.copyWith(color: scheme.onPrimaryContainer))
+                    else
+                      _FullWidthText(note, style: theme.textTheme.bodyLarge?.copyWith(color: scheme.onPrimaryContainer)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

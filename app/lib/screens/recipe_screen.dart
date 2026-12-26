@@ -14,6 +14,7 @@ import '../util/step_amounts.dart';
 import '../util/units.dart';
 import '../widgets/common.dart';
 import '../widgets/nutrition_card.dart';
+import '../widgets/translate_sheet.dart';
 import 'cook_screen.dart';
 import 'recipe_actions.dart';
 import 'video_screen.dart';
@@ -32,6 +33,10 @@ class RecipeScreen extends StatefulWidget {
 
 class _RecipeScreenState extends State<RecipeScreen> {
   Recipe? _recipe;
+
+  /// The translation being read, and its language; null for the recipe as written.
+  Map<String, dynamic>? _told;
+  String? _language;
   String? _error;
   int? _servings;
   double _multiplier = 1;
@@ -101,6 +106,11 @@ class _RecipeScreenState extends State<RecipeScreen> {
       if (!mounted) return;
       final recipe = Recipe.fromJson(Map<String, dynamic>.from(data as Map));
       setState(() {
+        // edited since it was translated: back to the original, which has the change
+        if (_language != null && !recipe.translations.contains(_language)) {
+          _language = null;
+          _told = null;
+        }
         _recipe = recipe;
         _servings ??= recipe.servings;
         _error = null;
@@ -134,15 +144,124 @@ class _RecipeScreenState extends State<RecipeScreen> {
     });
   }
 
+  Future<void> _mark(Future<dynamic> Function(String path) ask) async {
+    final recipe = _recipe;
+    if (recipe == null) return;
+    final state = AppScope.read(context);
+    try {
+      final marks = await ask('/api/recipes/${recipe.id}') as Map;
+      if (!mounted) return;
+      setState(() => _recipe = _recipe?.withMarks(Map<String, dynamic>.from(marks)));
+      state.recipesChanged();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  Future<void> _favourite() async {
+    final on = !(_recipe?.favourite ?? false);
+    final api = AppScope.read(context).api;
+    await _mark((path) => api.put('$path/mark', {'favourite': on}));
+  }
+
+  Future<void> _editNote() async {
+    final note = await askText(
+      context,
+      title: 'Your note',
+      action: 'Save',
+      initial: _recipe?.myNote ?? '',
+      hint: 'Less salt next time',
+      maxLines: 6,
+      allowEmpty: true,
+    );
+    if (note == null || !mounted) return;
+    final api = AppScope.read(context).api;
+    await _mark((path) => api.put('$path/mark', {'note': note}));
+  }
+
+  Future<void> _cookedIt() async {
+    final api = AppScope.read(context).api;
+    await _mark((path) => api.post('$path/cooked'));
+  }
+
+  /// First time: counted straight away. After that: when it was last, once more, or take the last one back.
+  Future<void> _cooked() async {
+    final recipe = _recipe;
+    if (recipe == null) return;
+    if (recipe.cooked == 0) {
+      await _cookedIt();
+      return;
+    }
+    final picked = await openSheet<String>(context, (sheet) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 2),
+                child: Text(cookedTimes(recipe.cooked), style: Theme.of(sheet).textTheme.headlineSmall),
+              ),
+              if (recipe.lastCooked != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                  child: Text('Last time: ${dayLabel(recipe.lastCooked!)}', style: Theme.of(sheet).textTheme.bodySmall),
+                ),
+              SheetOption(icon: Icons.add_rounded, label: 'I cooked it again', onTap: () => Navigator.pop(sheet, 'again')),
+              SheetOption(icon: Icons.undo_rounded, label: 'Take the last one back', onTap: () => Navigator.pop(sheet, 'undo')),
+              const SizedBox(height: 12),
+            ],
+          ),
+        ));
+    if (picked == null || !mounted) return;
+    if (picked == 'again') {
+      await _cookedIt();
+    } else {
+      final api = AppScope.read(context).api;
+      await _mark((path) => api.delete('$path/cooked'));
+    }
+  }
+
+  Future<void> _translate() async {
+    final recipe = _recipe;
+    if (recipe == null) return;
+    final picked = await pickTranslation(context, recipe, _language);
+    if (picked == null || !mounted) return;
+    final (language, told) = picked;
+    setState(() {
+      _language = told == null ? null : language;
+      _told = told;
+    });
+    // the recipe now lists this language as ready
+    if (told != null && !recipe.translations.contains(language)) await _load();
+  }
+
+  Future<void> _cook(Recipe shown) async {
+    final finished = await Navigator.of(context).push<bool>(MaterialPageRoute(
+      builder: (_) => CookScreen(recipe: shown, factor: _factor, language: _language ?? languageOf(shown)),
+    ));
+    if (finished != true || !mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: const Text('Did you cook it?'),
+        behavior: SnackBarBehavior.floating,
+        action: SnackBarAction(label: 'I cooked it', onPressed: _cookedIt),
+      ));
+  }
+
   void _replace(Recipe recipe) {
-    setState(() => _recipe = recipe);
+    setState(() {
+      _recipe = recipe;
+      _told = null; // its words changed, so the translation no longer fits
+      _language = null;
+    });
     AppScope.read(context).recipesChanged();
   }
 
   @override
   Widget build(BuildContext context) {
-    final recipe = _recipe;
-    if (recipe == null) {
+    final original = _recipe;
+    if (original == null) {
       return Scaffold(
         appBar: AppBar(),
         body: Center(
@@ -160,13 +279,14 @@ class _RecipeScreenState extends State<RecipeScreen> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final state = AppScope.of(context);
-    final actions = RecipeActions(context: context, recipe: recipe, onChanged: _replace, onReload: _load);
+    // what is read: the translation when one is picked. What is changed is always the recipe itself.
+    final recipe = _told == null ? original : original.inLanguage(_told!);
+    final actions = RecipeActions(context: context, recipe: original, onChanged: _replace, onReload: _load, language: _language);
     final estimate = recipe.nutritionEstimate;
     // the nutrition for what is being cooked: the servings picked, or the whole recipe times the multiplier
     final cooking = estimate?.forCooking(factor: _factor, servings: recipe.servings != null ? _servings : null);
-    final hasNotes = recipe.notes.isNotEmpty || recipe.nutrition.isNotEmpty || estimate != null || recipe.folders.isNotEmpty || !recipe.canEdit;
-    final sections = ['Ingredients', 'Steps', if (hasNotes) 'Notes'];
-    final section = _section < sections.length ? _section : 0;
+    const sections = ['Ingredients', 'Steps', 'Notes'];
+    final section = _section;
     final hasPicture = recipe.image != null || recipe.video != null;
     final canCook = recipe.steps.isNotEmpty || recipe.ingredients.isNotEmpty;
     final List<Widget> sectionBody;
@@ -191,6 +311,15 @@ class _RecipeScreenState extends State<RecipeScreen> {
             actionsIconTheme: const IconThemeData(color: Colors.white),
             leading: const _RoundButton(child: BackButton()),
             actions: [
+              _RoundButton(
+                child: IconButton(
+                  key: const ValueKey('favourite'),
+                  tooltip: recipe.favourite ? 'Take out of favourites' : 'Favourite',
+                  icon: Icon(recipe.favourite ? Icons.favorite_rounded : Icons.favorite_border_rounded),
+                  color: recipe.favourite ? const Color(0xFFFF8A80) : Colors.white,
+                  onPressed: _favourite,
+                ),
+              ),
               _RoundButton(child: IconButton(tooltip: 'Share', icon: const Icon(Icons.ios_share), onPressed: actions.share)),
               _RoundButton(child: actions.moreMenu()),
               const SizedBox(width: 8),
@@ -229,6 +358,17 @@ class _RecipeScreenState extends State<RecipeScreen> {
                     children: [
                       _ActionPill(icon: Icons.calendar_month_outlined, label: 'Plan it', onTap: actions.addToPlan),
                       _ActionPill(icon: Icons.folder_outlined, label: 'Folder', onTap: actions.chooseFolders),
+                      _ActionPill(
+                        icon: Icons.outdoor_grill_outlined,
+                        label: recipe.cooked == 0 ? 'I cooked it' : cookedTimes(recipe.cooked),
+                        onTap: _cooked,
+                      ),
+                      if (state.aiEnabled || recipe.translations.isNotEmpty)
+                        _ActionPill(
+                          icon: Icons.translate_rounded,
+                          label: _language == null ? 'Translate' : recipeLanguages[_language]!,
+                          onTap: _translate,
+                        ),
                       if (state.aiEnabled) _ActionPill(icon: Icons.savings_outlined, label: 'Make it cheaper', onTap: actions.makeCheaper),
                       if (estimate != null || state.aiEnabled)
                         _ActionPill(
@@ -265,11 +405,7 @@ class _RecipeScreenState extends State<RecipeScreen> {
           if (added && mounted) setState(_picked.clear);
         },
         onClearPicks: () => setState(_picked.clear),
-        onCook: canCook
-            ? () => Navigator.of(context).push(MaterialPageRoute<void>(
-                  builder: (_) => CookScreen(recipe: recipe, factor: _factor),
-                ))
-            : null,
+        onCook: canCook ? () => _cook(recipe) : null,
       ),
     );
   }
@@ -433,6 +569,8 @@ class _RecipeScreenState extends State<RecipeScreen> {
     final scheme = theme.colorScheme;
     final estimate = recipe.nutritionEstimate;
     return [
+      _MyNote(note: recipe.myNote, onTap: _editNote),
+      const SizedBox(height: 22),
       if (estimate != null) ...[
         NutritionCard(estimate: estimate.forCooking(factor: _factor, servings: recipe.servings != null ? _servings : null)),
         const SizedBox(height: 22),

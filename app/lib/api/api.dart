@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 
 import '../util/actions.dart';
 import '../util/app_log.dart';
+import '../util/kept.dart';
 import '../util/network_check.dart';
 
 /// An error with a message that can be shown to the person as-is.
@@ -20,6 +21,9 @@ class ApiException implements Exception {
   /// answered on that port), "offline", "timeout", "secure" (the https connection failed) or "unreachable".
   /// Empty when the server answered.
   final String reason;
+
+  /// Nobody answered, or only the tunnel in front of a server that is off: not something the server decided.
+  bool get unreachable => reason.isNotEmpty || (status >= 502 && status <= 504) || (status >= 520 && status <= 530);
 
   @override
   String toString() => message;
@@ -35,11 +39,14 @@ class UploadFile {
 
 /// Talks to the Dishstash server on Unraid.
 class Api {
-  Api(this.baseUrl, this.token, {http.Client? client}) : _client = client ?? http.Client();
+  Api(this.baseUrl, this.token, {http.Client? client, this.kept}) : _client = client ?? http.Client();
 
   final String baseUrl;
   final String? token;
   final http.Client _client;
+
+  /// The phone's own copy, which answers when the server can't be reached. Null for a server not signed in to yet.
+  final Kept? kept;
 
   static const _timeout = Duration(seconds: 40);
 
@@ -94,16 +101,32 @@ class Api {
     return uri.replace(queryParameters: query);
   }
 
-  Future<dynamic> get(String path, {Map<String, String>? query, Duration timeout = _timeout}) {
-    return _send('GET $path', () => _client.get(_uri(path, query), headers: _headers), timeout: timeout);
+  Future<dynamic> get(String path, {Map<String, String>? query, Duration timeout = _timeout}) async {
+    final kept = this.kept;
+    if (kept != null && kept.justFailed) {
+      final copy = kept.answer(path, query);
+      if (copy != null) return copy;
+    }
+    try {
+      // with a copy to show, nobody waits 40 seconds in a shop with a bad signal
+      final patience = kept?.answer(path, query) != null ? const Duration(seconds: 8) : timeout;
+      final data = await _send('GET $path', () => _client.get(_uri(path, query), headers: _headers), timeout: patience);
+      kept?.remember(path, query, data);
+      return data;
+    } on ApiException catch (e) {
+      final copy = e.unreachable ? kept?.answer(path, query) : null;
+      if (copy != null) return copy;
+      rethrow;
+    }
   }
 
-  Future<dynamic> post(String path, [Object? body]) {
+  /// [timeout] is longer for the few things an AI on a small machine takes minutes over.
+  Future<dynamic> post(String path, [Object? body, Duration timeout = _timeout]) {
     return _send('POST $path', () => _client.post(
           _uri(path),
           headers: {..._headers, 'Content-Type': 'application/json'},
           body: jsonEncode(body ?? <String, dynamic>{}),
-        ));
+        ), timeout: timeout);
   }
 
   Future<dynamic> put(String path, [Object? body]) {
@@ -153,6 +176,23 @@ class Api {
 
   /// Sends one request; [what] ("GET /api/recipes") names it in the phone's log when it fails.
   Future<dynamic> _send(String what, Future<http.Response> Function() call, {Duration timeout = _timeout}) async {
+    try {
+      final data = await _exchange(what, call, timeout);
+      kept?.reached();
+      return data;
+    } on ApiException catch (e) {
+      if (e.reason == 'timeout' && !what.startsWith('GET')) {
+        // an AI taking its time isn't a lost connection
+      } else if (e.unreachable) {
+        kept?.failed();
+      } else {
+        kept?.reached();
+      }
+      rethrow;
+    }
+  }
+
+  Future<dynamic> _exchange(String what, Future<http.Response> Function() call, Duration timeout) async {
     http.Response response;
     try {
       response = await call().timeout(timeout);

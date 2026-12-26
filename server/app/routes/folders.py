@@ -86,8 +86,9 @@ def get_folder(folder_id: int, user=Depends(auth.current_user)):
     people = [{"id": folder["owner_id"], "display_name": folder["owner_name"], "username": folder["owner_username"], "is_owner": True}]
     people += [{"id": m["id"], "display_name": m["display_name"], "username": m["username"], "is_owner": False} for m in members]
     items = []
+    marks = store.marks(user["id"])
     for r in recipes:
-        summary = store.recipe_summary(r)
+        summary = store.recipe_summary(r, marks.get(r["id"]))
         summary["added_by_name"] = r["added_by_name"] or ""
         summary["can_remove"] = role == "owner" or r["added_by"] == user["id"] or r["owner_id"] == user["id"]
         items.append(summary)

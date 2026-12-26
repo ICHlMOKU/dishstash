@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 
+import hashlib
 import json
 import secrets
 
@@ -11,7 +12,7 @@ from fastapi import APIRouter, Body, Depends, File, HTTPException, Request, Uplo
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
-from .. import ai, ai_providers, auth, cloud, db, images, nutrition, quota, store, videos
+from .. import ai, ai_providers, auth, cloud, db, fridge, images, nutrition, quota, store, translate, videos
 
 router = APIRouter(prefix="/api")
 log = logging.getLogger("dishstash.recipes")
@@ -31,10 +32,62 @@ def list_recipes(q: str = "", sort: str = "new", scope: str = "mine", user=Depen
         "new": "r.created_at DESC",
         "old": "r.created_at ASC",
         "az": "r.title COLLATE NOCASE ASC",
+        "cooked": "(SELECT COUNT(*) FROM recipe_cooked c WHERE c.recipe_id = r.id AND c.user_id = :uid) DESC, r.created_at DESC",
         "quick": "CASE WHEN r.total_minutes IS NULL THEN 1 ELSE 0 END, r.total_minutes ASC",
     }.get(sort, "r.created_at DESC")
     rows = db.all_rows(f"SELECT r.* FROM recipes r WHERE {' AND '.join(where)} ORDER BY {order} LIMIT 2000", params)
-    return [store.recipe_summary(r) for r in rows]
+    marks = store.marks(user["id"])
+    return [store.recipe_summary(r, marks.get(r["id"])) for r in rows]
+
+
+# the phone's own copy, for when there is no internet --------------------------------------------------------------
+
+def _tag(row, mark: dict) -> str:
+    """Changes whenever what the phone keeps of this recipe would."""
+    parts = [row["updated_at"], row["image"], row["video"], row["nutrition_estimate"], row["share_token"], sorted(mark.items(), key=str)]
+    return hashlib.sha256(json.dumps(parts, default=str).encode()).hexdigest()[:16]
+
+
+def _kept_rows(user_id: int):
+    return db.all_rows(f"SELECT r.* FROM recipes r WHERE {store.visible_recipe_sql()} ORDER BY r.created_at DESC LIMIT 2000",
+                       {"uid": user_id})
+
+
+@router.get("/offline")
+def offline_index(user=Depends(auth.current_user)):
+    """Every recipe this person can open, with a tag that changes when it does: the phone asks only for those."""
+    return {"recipes": [{"id": r["id"], "tag": _tag(r, store.my_marks(r["id"], user["id"]))} for r in _kept_rows(user["id"])]}
+
+
+class OfflineWants(BaseModel):
+    ids: list[int]
+
+
+@router.post("/offline")
+def offline_recipes(body: OfflineWants, user=Depends(auth.current_user)):
+    wanted = set(body.ids[:100])
+    return {"recipes": [{**store.recipe_full(r, user["id"]), "tag": _tag(r, store.my_marks(r["id"], user["id"]))}
+                        for r in _kept_rows(user["id"]) if r["id"] in wanted]}
+
+
+# what can I cook? --------------------------------------------------------------------------------------------------
+
+class AtHome(BaseModel):
+    have: list[str]
+
+
+@router.post("/recipes/cookable")
+def cookable(body: AtHome, user=Depends(auth.current_user)):
+    """The recipes that use what's at home, fewest missing ingredients first."""
+    if not fridge.split(body.have):
+        raise HTTPException(400, "Type what you have at home first, like chicken, rice and onions.")
+    marks = store.marks(user["id"])
+    found = fridge.cookable(_kept_rows(user["id"]), body.have)
+    return {"recipes": [
+        {**store.recipe_summary(f["row"], marks.get(f["row"]["id"])), "have": f["have"], "total": f["total"],
+         "missing": f["missing"], "missing_indexes": f["missing_indexes"]}
+        for f in found[:100]
+    ]}
 
 
 @router.post("/recipes")
@@ -110,6 +163,80 @@ def remove_image(recipe_id: int, user=Depends(auth.current_user)):
     if row["image"] and not db.one("SELECT 1 FROM recipes WHERE image = ?", (row["image"],)):
         images.delete(row["image"])
     return {"ok": True}
+
+
+class Mark(BaseModel):
+    favourite: bool | None = None
+    note: str | None = None
+
+
+@router.put("/recipes/{recipe_id}/mark")
+def mark(recipe_id: int, body: Mark, user=Depends(auth.current_user)):
+    """A favourite, and this person's own note. Nobody else sees either."""
+    store.get_visible_recipe(recipe_id, user["id"])
+    db.execute("INSERT OR IGNORE INTO recipe_marks (user_id, recipe_id) VALUES (?, ?)", (user["id"], recipe_id))
+    if body.favourite is not None:
+        db.execute("UPDATE recipe_marks SET favourite = ? WHERE user_id = ? AND recipe_id = ?",
+                   (int(body.favourite), user["id"], recipe_id))
+    if body.note is not None:
+        db.execute("UPDATE recipe_marks SET note = ? WHERE user_id = ? AND recipe_id = ?",
+                   (body.note.strip()[:4000], user["id"], recipe_id))
+    return store.my_marks(recipe_id, user["id"])
+
+
+@router.post("/recipes/{recipe_id}/cooked")
+def cooked(recipe_id: int, user=Depends(auth.current_user)):
+    store.get_visible_recipe(recipe_id, user["id"])
+    db.execute("INSERT INTO recipe_cooked (user_id, recipe_id, cooked_at) VALUES (?, ?, ?)", (user["id"], recipe_id, db.now()))
+    return store.my_marks(recipe_id, user["id"])
+
+
+@router.delete("/recipes/{recipe_id}/cooked")
+def not_cooked(recipe_id: int, user=Depends(auth.current_user)):
+    """Takes back the last "I cooked this"."""
+    store.get_visible_recipe(recipe_id, user["id"])
+    db.execute("DELETE FROM recipe_cooked WHERE id = (SELECT MAX(id) FROM recipe_cooked WHERE user_id = ? AND recipe_id = ?)",
+               (user["id"], recipe_id))
+    return store.my_marks(recipe_id, user["id"])
+
+
+@router.get("/languages")
+def languages(user=Depends(auth.current_user)):
+    return {"languages": translate.LANGUAGES}
+
+
+class Into(BaseModel):
+    language: str
+
+
+def _translate_for(user_id: int, row, language: str) -> dict:
+    with ai_providers.acting_for(user_id):
+        if not ai.configured():
+            raise ai.AIUnavailable(ai_providers.missing_message())
+        return translate.make(row, language)
+
+
+@router.post("/recipes/{recipe_id}/translate")
+async def translate_recipe(recipe_id: int, body: Into, user=Depends(auth.current_user)):
+    """The recipe in another language: the kept translation, or a new one (one AI use)."""
+    if body.language not in translate.LANGUAGES:
+        raise HTTPException(400, "Dishstash can't translate into that language yet.")
+    row = store.get_visible_recipe(recipe_id, user["id"])
+    kept = translate.saved(row, body.language)
+    if kept:
+        return kept
+    refusal = quota.ai_refusal(user["id"])
+    if refusal:
+        log.warning("Translating for %s refused: %s", user["display_name"], refusal)
+        raise HTTPException(429, refusal)
+    try:
+        result = await run_in_threadpool(_translate_for, user["id"], row, body.language)
+    except ai.AIUnavailable as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except translate.Incomplete as exc:
+        raise HTTPException(422, "The AI left some of the recipe out, so the translation wasn't kept. Try again.") from exc
+    quota.count_ai(user["id"])
+    return result
 
 
 @router.post("/recipes/{recipe_id}/copy")

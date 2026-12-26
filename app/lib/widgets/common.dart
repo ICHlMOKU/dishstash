@@ -31,8 +31,8 @@ class NetImage extends StatelessWidget {
     if (provider != null) {
       return Image(image: provider(url), fit: fit, gaplessPlayback: true, errorBuilder: (context, error, stack) => placeholder);
     }
-    return Image.network(
-      url,
+    return Image(
+      image: KeptImage(url),
       fit: fit,
       gaplessPlayback: true,
       errorBuilder: (context, error, stack) => placeholder,
@@ -287,15 +287,16 @@ Future<String?> askText(
   String? hint,
   int maxLines = 1,
   TextInputType? keyboard,
+  bool allowEmpty = false,
 }) {
   return showDialog<String>(
     context: context,
-    builder: (context) => _TextDialog(title: title, action: action, initial: initial, hint: hint, maxLines: maxLines, keyboard: keyboard),
+    builder: (context) => _TextDialog(title: title, action: action, initial: initial, hint: hint, maxLines: maxLines, keyboard: keyboard, allowEmpty: allowEmpty),
   );
 }
 
 class _TextDialog extends StatefulWidget {
-  const _TextDialog({required this.title, required this.action, required this.initial, this.hint, this.maxLines = 1, this.keyboard});
+  const _TextDialog({required this.title, required this.action, required this.initial, this.hint, this.maxLines = 1, this.keyboard, this.allowEmpty = false});
 
   final String title;
   final String action;
@@ -303,6 +304,7 @@ class _TextDialog extends StatefulWidget {
   final String? hint;
   final int maxLines;
   final TextInputType? keyboard;
+  final bool allowEmpty;
 
   @override
   State<_TextDialog> createState() => _TextDialogState();
@@ -319,7 +321,7 @@ class _TextDialogState extends State<_TextDialog> {
 
   void _submit() {
     final text = _controller.text.trim();
-    if (text.isEmpty) return;
+    if (text.isEmpty && !widget.allowEmpty) return;
     Navigator.pop(context, text);
   }
 

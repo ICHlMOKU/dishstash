@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
@@ -7,8 +8,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api/api.dart';
 import '../api/models.dart';
+import '../native.dart';
 import '../util/app_log.dart';
 import '../util/foreground.dart';
+import '../util/kept.dart';
+import '../util/kept_image.dart';
 import '../util/secure_store.dart';
 import '../util/units.dart';
 
@@ -41,7 +45,14 @@ class AppState extends ChangeNotifier {
   Timer? _poller;
   Api? _api;
 
-  Api get api => _api ??= Api(server ?? '', token, client: httpClient);
+  /// This phone's own copy of the recipes and lists, for when the server can't be reached.
+  final Kept kept = Kept();
+
+  AppState() {
+    kept.offline.addListener(_onConnection);
+  }
+
+  Api get api => _api ??= Api(server ?? '', token, client: httpClient, kept: kept);
 
   Api _bare(String address) => Api(address, null, client: httpClient);
 
@@ -70,17 +81,74 @@ class AppState extends ChangeNotifier {
     aiEnabled = prefs.getBool('ai_enabled') ?? false;
     units = Units.fromName(prefs.getString('units'));
     _api = null;
+    final folder = await Native.filesFolder();
+    if (folder != null) {
+      kept.directory = Directory('$folder/kept');
+      PhotoStore.directory = Directory('$folder/photos');
+      await kept.load();
+      unawaited(PhotoStore.tidy());
+    }
     if (server != null && token != null) {
       try {
-        await refreshStatus();
+        // someone already signed in isn't kept waiting by a bad signal: the check carries on behind the recipes
+        await (user == null ? refreshStatus() : refreshStatus().timeout(const Duration(seconds: 5)));
+      } on TimeoutException {
+        kept.failed();
       } on ApiException catch (e) {
         // offline: keep the saved account so recipes open once the phone is back online
         if (e.status == 401) await _forget();
       }
-      if (user != null) unawaited(loadJobs());
+      if (user != null) {
+        unawaited(loadJobs());
+        unawaited(keepRecipes());
+      }
     }
     ready = true;
     notifyListeners();
+  }
+
+  void _onConnection() {
+    if (kept.offline.value || !signedIn) return;
+    // back: send what waited, and show what changed meanwhile
+    unawaited(sendTicks().then((_) => recipesChanged()));
+    unawaited(refreshStatus().catchError((Object _) {}));
+    unawaited(keepRecipes());
+  }
+
+  /// Sends the grocery ticks made without a connection.
+  Future<void> sendTicks() => kept.sendTicks((list, item, checked) async {
+        try {
+          await api.put('/api/lists/$list/items/$item', {'checked': checked});
+          return true;
+        } on ApiException catch (e) {
+          return !e.unreachable; // the item or list is gone: nothing left to tick
+        }
+      });
+
+  bool _keeping = false;
+  bool _serverKeeps = true;
+
+  /// Fetches the recipes this phone has no copy of yet, or an old one, so they all open without a connection, and
+  /// every grocery list.
+  Future<void> keepRecipes() async {
+    if (_keeping || !_serverKeeps || !signedIn) return;
+    _keeping = true;
+    try {
+      final index = await api.get('/api/offline') as Map;
+      final wanted = kept.missing(index['recipes'] as List);
+      for (var i = 0; i < wanted.length && signedIn; i += 50) {
+        final some = await api.post('/api/offline', {'ids': wanted.skip(i).take(50).toList()}) as Map;
+        kept.keepRecipes(some['recipes'] as List);
+      }
+      if (wanted.isNotEmpty) AppLog.info('Kept ${wanted.length} recipe${wanted.length == 1 ? '' : 's'} on this phone for offline');
+      for (final list in ((await api.get('/api/lists')) as List).whereType<Map>().take(20)) {
+        await api.get('/api/lists/${list['id']}');
+      }
+    } on ApiException catch (e) {
+      if (e.status == 404 || e.status == 405) _serverKeeps = false; // a server older than the app
+    } finally {
+      _keeping = false;
+    }
   }
 
   /// How amounts and oven temperatures are shown on this phone.
@@ -138,6 +206,8 @@ class AppState extends ChangeNotifier {
     jobs = [];
     _api = null;
     _poller?.cancel();
+    await kept.clear();
+    await PhotoStore.clear();
     await _save();
   }
 
@@ -221,7 +291,10 @@ class AppState extends ChangeNotifier {
     token = result['token'] as String;
     _api = null;
     await refreshStatus();
-    if (user?.mustChangePassword != true) unawaited(loadJobs());
+    if (user?.mustChangePassword != true) {
+      unawaited(loadJobs());
+      unawaited(keepRecipes());
+    }
     notifyListeners();
   }
 
@@ -289,6 +362,8 @@ class AppState extends ChangeNotifier {
     token = null;
     user = null;
     _api = null;
+    unawaited(kept.clear());
+    unawaited(PhotoStore.clear());
     unawaited(_save());
     notifyListeners();
   }
@@ -307,6 +382,7 @@ class AppState extends ChangeNotifier {
   void recipesChanged() {
     recipesVersion++;
     notifyListeners();
+    unawaited(keepRecipes());
   }
 
   // imports ------------------------------------------------------------------
@@ -405,7 +481,10 @@ class AppState extends ChangeNotifier {
         }
       }
     }
-    if (finished) recipesVersion++;
+    if (finished) {
+      recipesVersion++;
+      unawaited(keepRecipes());
+    }
     notifyListeners();
     if (!jobs.any((j) => j.busy)) _poller?.cancel();
   }
@@ -413,6 +492,7 @@ class AppState extends ChangeNotifier {
   @override
   void dispose() {
     _poller?.cancel();
+    kept.offline.removeListener(_onConnection);
     super.dispose();
   }
 }

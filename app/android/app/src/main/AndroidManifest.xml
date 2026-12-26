@@ -2,6 +2,15 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- to log which network the phone is on, and when it changes (no prompt: a normal permission) -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- cooking timers: ring at the exact moment, and show it. Asked for the first time a timer is started -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+    <!-- hands-free cooking: hear "next". Asked for the first time it's switched on -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <application
         android:label="Dishstash"
@@ -52,11 +61,23 @@
             android:theme="@android:style/Theme.Material.NoActionBar"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|density|uiMode"
             android:windowSoftInputMode="adjustResize" />
+        <!-- rings a cooking timer, also with the app closed -->
+        <receiver android:name=".TimerReceiver" android:exported="false" />
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
     </application>
     <queries>
+        <!-- the phone's voice, its speech recognition, and its Clock app -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SET_TIMER" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT" />
             <data android:mimeType="text/plain" />

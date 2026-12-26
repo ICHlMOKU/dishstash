@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../api/api.dart';
 import '../api/models.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
@@ -95,6 +96,10 @@ class _GroceriesTabState extends State<GroceriesTab> with WidgetsBindingObserver
   Future<void> _refresh({bool quiet = false}) async {
     final id = _listId;
     if (id == null || !mounted) return;
+    final state = AppScope.read(context);
+    // ticks made without a connection go first, so the list that comes back has them
+    if (state.kept.waiting.value > 0) await state.sendTicks();
+    if (!mounted) return;
     try {
       final data = await AppScope.read(context).api.get('/api/lists/$id');
       if (!mounted) return;
@@ -130,13 +135,23 @@ class _GroceriesTabState extends State<GroceriesTab> with WidgetsBindingObserver
   }
 
   Future<void> _toggle(GroceryItem item) async {
-    final api = AppScope.read(context).api;
+    final state = AppScope.read(context);
+    final api = state.api;
+    final list = _listId;
     setState(() => item.checked = !item.checked);
+    if (list != null && state.kept.offline.value) {
+      state.kept.tick(list, item.id, item.checked); // sent when the server is back
+      return;
+    }
     try {
       await api.put('/api/lists/$_listId/items/${item.id}', {'checked': item.checked});
       await _refresh(quiet: true);
-    } catch (e) {
+    } on ApiException catch (e) {
       if (!mounted) return;
+      if (e.unreachable && list != null) {
+        state.kept.tick(list, item.id, item.checked);
+        return;
+      }
       setState(() => item.checked = !item.checked);
       showError(context, e);
     }

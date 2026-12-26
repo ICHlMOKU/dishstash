@@ -93,3 +93,6 @@ TextDirection? directionOf(String text) {
   }
   return null;
 }
+
+/// "Cooked once", "Cooked 3 times".
+String cookedTimes(int times) => times == 1 ? 'Cooked once' : 'Cooked $times times';

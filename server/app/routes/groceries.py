@@ -10,7 +10,7 @@ import re
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
-from .. import auth, db, store
+from .. import auth, db, store, translate
 from ..ingredients import CATEGORIES, categorize, merge_amounts, to_grocery
 from .invites import create_invite
 
@@ -38,6 +38,7 @@ class RecipeToList(BaseModel):
     recipe_id: int
     factor: float = 1.0
     indexes: list[int] | None = None
+    language: str | None = None  # the translation being read: its words go on the list
 
 
 class ClearBody(BaseModel):
@@ -236,6 +237,9 @@ def new_item(list_id: int, body: ItemBody, user=Depends(auth.current_user)):
 def recipe_to_list(list_id: int, body: RecipeToList, user=Depends(auth.current_user)):
     store.require_list(list_id, user["id"])
     row = store.get_visible_recipe(body.recipe_id, user["id"])
+    told = translate.saved(row, body.language) if body.language else None
+    if told:
+        row = {**dict(row), "title": told["title"], "ingredients": json.dumps(told["ingredients"])}
     factor = body.factor if 0 < body.factor <= 50 else 1.0
     count = add_recipe_to_list(list_id, user["id"], row, factor, body.indexes)
     log.info("Added %s item(s) from \"%s\" to grocery list %s", count, row["title"], list_id)

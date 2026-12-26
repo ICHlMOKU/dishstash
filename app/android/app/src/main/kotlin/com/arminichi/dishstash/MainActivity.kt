@@ -1,8 +1,11 @@
 package com.arminichi.dishstash
 
+import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
@@ -12,15 +15,61 @@ import io.flutter.plugin.common.MethodChannel
 
 /**
  * Hands links shared from other apps (Instagram, TikTok, Chrome) and dishstash:// links to the Flutter app,
- * and gives it a few phone features: the share sheet, opening a link, and keeping the screen on while cooking.
+ * and gives it a few phone features: the share sheet, opening a link, keeping the screen on while cooking,
+ * cooking timers, and reading steps aloud and listening for "next".
  */
 class MainActivity : FlutterActivity() {
     private var channel: MethodChannel? = null
     private var pendingShare: String? = null
     private var pendingSignIn: MethodChannel.Result? = null
+    private var voice: CookVoice? = null
+    private var afterPermission: ((Boolean) -> Unit)? = null
 
     companion object {
         private const val SIGN_IN_REQUEST = 4101
+        private const val PERMISSION_REQUEST = 4102
+    }
+
+    /** Runs [then] with whether the person allows [permission], asking them when they haven't said yet. */
+    private fun withPermission(permission: String, then: (Boolean) -> Unit) {
+        if (checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) {
+            then(true)
+        } else if (afterPermission != null) {
+            then(false) // already asking about something else
+        } else {
+            afterPermission = then
+            requestPermissions(arrayOf(permission), PERMISSION_REQUEST)
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != PERMISSION_REQUEST) return
+        val then = afterPermission ?: return
+        afterPermission = null
+        then(grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED)
+    }
+
+    private fun startTimer(id: Int, label: String, ends: Long, seconds: Int, result: MethodChannel.Result) {
+        val start = {
+            if (CookTimers.mayNotify(this)) {
+                CookTimers.start(applicationContext, id, label, ends)
+                result.success("ok")
+            } else {
+                result.success(if (CookTimers.startInClock(this, label, seconds)) "clock" else "none")
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            withPermission(Manifest.permission.POST_NOTIFICATIONS) { start() }
+        } else {
+            start()
+        }
+    }
+
+    override fun onDestroy() {
+        voice?.close()
+        voice = null
+        super.onDestroy()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -34,6 +83,8 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val methodChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dishstash/native")
+        val cookVoice = CookVoice(applicationContext) { method, said -> methodChannel.invokeMethod(method, said) }
+        voice = cookVoice
         methodChannel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "takeShare" -> {
@@ -80,6 +131,35 @@ class MainActivity : FlutterActivity() {
                             .putExtra(LoginActivity.EXTRA_PLATFORM, call.argument<String>("platform") ?: "")
                         startActivityForResult(open, SIGN_IN_REQUEST)
                     }
+                }
+                // left out of Google's phone backup: the server has it all, and photos would fill the backup's 25 MB
+                "filesFolder" -> result.success(noBackupFilesDir.absolutePath)
+                "startTimer" -> startTimer(
+                    call.argument<Int>("id") ?: 0,
+                    call.argument<String>("label") ?: "",
+                    call.argument<Number>("ends")?.toLong() ?: 0L,
+                    call.argument<Int>("seconds") ?: 0,
+                    result,
+                )
+                "cancelTimer" -> {
+                    CookTimers.cancel(applicationContext, call.argument<Int>("id") ?: 0)
+                    result.success(null)
+                }
+                "mayListen" -> {
+                    if (cookVoice.canListen()) {
+                        withPermission(Manifest.permission.RECORD_AUDIO) { result.success(it) }
+                    } else {
+                        result.success(false)
+                    }
+                }
+                "speak" -> cookVoice.speak(call.argument<String>("text") ?: "", call.argument<String>("language") ?: "en", result)
+                "listen" -> {
+                    cookVoice.listen(call.argument<String>("language") ?: "en")
+                    result.success(null)
+                }
+                "hush" -> {
+                    cookVoice.hush()
+                    result.success(null)
                 }
                 "forgetSignIns" -> {
                     LoginActivity.forgetAll()

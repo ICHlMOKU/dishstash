@@ -6,7 +6,7 @@ How to set up Dishstash and use every part of it. Dishstash is two pieces: a sma
 2. [Install the app and connect](Install-the-app): the APK, testing your server's address, the first account, adding a friend, updates.
 3. [Save recipes](Save-recipes): sharing from Instagram, TikTok, Facebook, YouTube and websites; pasting, scanning and writing; videos; signing in to Instagram, TikTok and Facebook; languages.
 4. [Smart import and the AIs](Smart-import): Ollama, Gemini, Claude and ChatGPT; keys and the Test button; the order; listening to videos; nutrition; making a recipe cheaper.
-5. [Cook](Cook): the recipe page, servings, units (metric or US), ingredient pictures, cooking mode.
+5. [Cook](Cook): the recipe page, servings, units (metric or US), ingredient pictures, cooking mode, timers, hands-free, favourites and notes, translating, what can I cook, and using it without internet.
 6. [Groceries, meal plan and folders](Groceries-meal-plan-and-folders): lists, picking ingredients, the week's plan, folders, sharing with family.
 7. [People](People): adding accounts, passwords, invite links, limits, everyone's own AI keys.
 8. [Storage](Storage): keeping videos and photos in Backblaze B2, Cloudflare R2, Google Drive, Dropbox or OneDrive, for the server or in each person's own account.

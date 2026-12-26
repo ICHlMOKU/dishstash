@@ -50,6 +50,12 @@
 | ⚖️ **Your units** | Amounts as written, metric or US, switched right on the recipe page. Servings scale up and down. |
 | 🥗 **Nutrition** | Calories, protein, carbs and fat per serving, from the USDA FoodData Central table built into the server. |
 | 👩‍🍳 **Cooking mode** | One step at a time in big type, and the screen stays on. |
+| ⏱️ **Timers** | Tap the time in a step to start a timer. It rings with the app closed too. |
+| 🎙️ **Hands-free** | Steps are read aloud; say "next", "back" or "repeat" when your hands are full. |
+| 🧊 **What can I cook?** | Type what's at home and see which of your recipes fit, and what's missing. |
+| 🈯 **Translate** | Read a recipe in English, Persian or 16 other languages; the original stays. |
+| ❤️ **Favourites and notes** | Favourites, how often you cooked it, and your own notes, seen only by you. |
+| 📶 **Without internet** | Recipes and grocery lists open with no signal, and ticks are sent later. |
 | 🗂️ **Folders** | Sort recipes into folders and share a folder with family: everyone can see and add to it. |
 | 🛒 **Grocery lists** | A recipe's ingredients are sorted into shop aisles and merged with what's already there. Shared lists tick off together. |
 | 📅 **Meal plan** | Plan breakfast, lunch, dinner and snacks for the week, then send the whole week to a grocery list. |

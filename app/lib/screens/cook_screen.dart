@@ -1,19 +1,33 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../native.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
+import '../util/app_log.dart';
+import '../util/cook_timers.dart';
+import '../util/format.dart';
 import '../util/step_amounts.dart';
+import '../util/step_times.dart';
 import '../util/units.dart';
+import '../util/voice_commands.dart';
 import '../widgets/common.dart';
+import '../widgets/timers_bar.dart';
+import '../widgets/translate_sheet.dart';
 
-/// Cooking mode: one step at a time in large type, the screen stays on, ingredients a tap away.
+/// Cooking mode: one step at a time in large type, the screen stays on, ingredients a tap away. The times in a step
+/// start a timer with a tap, and hands-free reads the steps aloud and turns the page when you say "next".
+/// Comes back with true when the last step was finished.
 class CookScreen extends StatefulWidget {
-  const CookScreen({super.key, required this.recipe, required this.factor});
+  const CookScreen({super.key, required this.recipe, required this.factor, this.language = 'en'});
 
   final Recipe recipe;
   final double factor;
+
+  /// The language the recipe is in, for the voice: "en", "fa"…
+  final String language;
 
   @override
   State<CookScreen> createState() => _CookScreenState();
@@ -23,6 +37,16 @@ class _CookScreenState extends State<CookScreen> {
   final _pages = PageController();
   final Set<int> _done = {};
   int _page = 0;
+
+  /// Hands-free is on: steps are read aloud, and the phone listens in between.
+  bool _handsFree = false;
+  bool _listening = false;
+  bool _toldNoVoice = false;
+
+  /// Goes up with everything new that is said or shown, so an answer to an older one is ignored.
+  int _turn = 0;
+  StreamSubscription<String>? _heard;
+  StreamSubscription<String>? _stopped;
 
   // the first page lists the ingredients, then one page per step
   int get _pageCount => widget.recipe.steps.length + 1;
@@ -35,6 +59,9 @@ class _CookScreenState extends State<CookScreen> {
 
   @override
   void dispose() {
+    _heard?.cancel();
+    _stopped?.cancel();
+    if (_handsFree) unawaited(Native.hush());
     Native.keepScreenOn(false);
     _pages.dispose();
     super.dispose();
@@ -42,6 +69,124 @@ class _CookScreenState extends State<CookScreen> {
 
   void _go(int page) {
     _pages.animateToPage(page, duration: const Duration(milliseconds: 280), curve: Curves.easeOutCubic);
+  }
+
+  String _stepText(int page) =>
+      showStep(widget.recipe.steps[page - 1].text, factor: widget.factor, units: AppScope.read(context).units);
+
+  // timers -----------------------------------------------------------------------------------------------------------
+
+  Future<void> _startTimer(int page, StepTime time) async {
+    final problem = await CookTimers.instance.start('Step $page · ${widget.recipe.title}', time.duration);
+    if (!mounted) return;
+    showMessage(context, problem ?? 'Timer set for ${shortTime(time.duration)}. It rings with the app closed too.');
+  }
+
+  // hands-free -------------------------------------------------------------------------------------------------------
+
+  bool get _persian => widget.language == 'fa';
+
+  Future<void> _toggleHandsFree() async {
+    if (_handsFree) {
+      _stopHandsFree();
+      return;
+    }
+    if (!await Native.mayListen()) {
+      if (mounted) showMessage(context, "Dishstash can't use the microphone. Allow it for Dishstash in your phone's settings.");
+      return;
+    }
+    if (!mounted) return;
+    _heard ??= Native.heard.listen(_onHeard);
+    _stopped ??= Native.voiceStopped.listen(_onVoiceStopped);
+    AppLog.info('Hands-free cooking on (${widget.language})');
+    setState(() => _handsFree = true);
+    await _sayPage();
+  }
+
+  void _stopHandsFree() {
+    _turn++;
+    unawaited(Native.hush());
+    if (mounted && _handsFree) {
+      setState(() {
+        _handsFree = false;
+        _listening = false;
+      });
+    }
+  }
+
+  void _onVoiceStopped(String why) {
+    AppLog.warning('Hands-free: listening stopped ($why)');
+    if (!mounted || !_handsFree) return;
+    _stopHandsFree();
+    final language = recipeLanguages[widget.language] ?? widget.language;
+    showMessage(context, why == 'language'
+        ? "Your phone can't listen in $language yet. Download it in the phone's speech settings, or translate the recipe."
+        : 'Your phone stopped listening. Tap the microphone to try again.');
+  }
+
+  void _onHeard(String said) {
+    final command = _handsFree && _listening ? commandIn(said) : null;
+    if (command == null) return;
+    AppLog.info('Hands-free: heard "$said"');
+    // the phone repeats what it heard as it goes on listening: one command turns one page
+    if (command != VoiceCommand.back || _page > 0) _listening = false;
+    switch (command) {
+      case VoiceCommand.next:
+        if (_page < _pageCount - 1) {
+          _go(_page + 1);
+        } else {
+          _stopHandsFree();
+          Navigator.of(context).pop(true);
+        }
+      case VoiceCommand.back:
+        if (_page > 0) _go(_page - 1);
+      case VoiceCommand.repeat:
+        unawaited(_sayPage());
+      case VoiceCommand.ingredients:
+        unawaited(_say(_ingredientsAloud()));
+      case VoiceCommand.timer:
+        final times = _page == 0 ? const <StepTime>[] : timesIn(widget.recipe.steps[_page - 1].text);
+        if (times.isEmpty) {
+          unawaited(_say(_persian ? 'این مرحله زمان ندارد.' : 'This step has no time in it.'));
+        } else {
+          unawaited(_startTimer(_page, times.first));
+          unawaited(_say(_persian ? 'تایمر روشن شد.' : 'Timer started.'));
+        }
+      case VoiceCommand.stop:
+        _stopHandsFree();
+    }
+  }
+
+  String _ingredientsAloud() {
+    final units = AppScope.read(context).units;
+    final weights = _weights;
+    return widget.recipe.ingredients
+        .map((i) => showIngredient(i.text, factor: widget.factor, units: units, grams: weights[i.text]))
+        .join('.\n');
+  }
+
+  Future<void> _sayPage() {
+    if (_page > 0) return _say(_stepText(_page));
+    return _say(_persian
+        ? '${widget.recipe.title}. مواد را آماده کنید و بعد بگویید: بعدی.'
+        : widget.language == 'en'
+            ? '${widget.recipe.title}. Get your ingredients ready, then say: next.'
+            : widget.recipe.title);
+  }
+
+  /// Reads [text] aloud, then listens.
+  Future<void> _say(String text) async {
+    final turn = ++_turn;
+    setState(() => _listening = false);
+    final how = await Native.speak(text, widget.language);
+    if (!mounted || !_handsFree || turn != _turn) return;
+    if (how == 'no-voice' && !_toldNoVoice) {
+      _toldNoVoice = true;
+      final language = recipeLanguages[widget.language] ?? widget.language;
+      showMessage(context, 'Your phone has no $language voice, so it only listens. Translate the recipe to English to have it read aloud.');
+    }
+    setState(() => _listening = true);
+    await Native.listen(widget.language);
   }
 
   void _showIngredients() {
@@ -126,6 +271,7 @@ class _CookScreenState extends State<CookScreen> {
     final units = AppScope.of(context).units;
     final steps = widget.recipe.steps;
     final last = _page == _pageCount - 1;
+    final times = _page == 0 ? const <StepTime>[] : timesIn(steps[_page - 1].text);
     return Scaffold(
       appBar: AppBar(
         backgroundColor: theme.colorScheme.surface,
@@ -134,6 +280,13 @@ class _CookScreenState extends State<CookScreen> {
           style: theme.textTheme.titleMedium,
         ),
         actions: [
+          IconButton(
+            key: const ValueKey('hands-free'),
+            tooltip: _handsFree ? 'Turn off hands-free' : 'Hands-free: read aloud and listen',
+            isSelected: _handsFree,
+            icon: Icon(_handsFree ? Icons.mic_rounded : Icons.mic_none_rounded, color: _handsFree ? Palette.saffron : null),
+            onPressed: _toggleHandsFree,
+          ),
           if (widget.recipe.ingredients.isNotEmpty)
             TextButton.icon(onPressed: _showIngredients, icon: const Icon(Icons.list_alt), label: const Text('Ingredients')),
         ],
@@ -151,7 +304,10 @@ class _CookScreenState extends State<CookScreen> {
               child: PageView.builder(
                 controller: _pages,
                 itemCount: _pageCount,
-                onPageChanged: (page) => setState(() => _page = page),
+                onPageChanged: (page) {
+                  setState(() => _page = page);
+                  if (_handsFree) unawaited(_sayPage());
+                },
                 itemBuilder: (context, index) {
                   if (index == 0) {
                     return ListView(
@@ -172,13 +328,50 @@ class _CookScreenState extends State<CookScreen> {
                       children: [
                         Text('$index', style: const TextStyle(fontFamily: titleFont, fontWeight: FontWeight.w800, fontSize: 64, height: 1, color: Palette.saffron)),
                         const SizedBox(height: 20),
-                        Text(showStep(steps[index - 1].text, factor: widget.factor, units: units), style: theme.textTheme.bodyLarge?.copyWith(fontSize: 26, height: 1.45)),
+                        SizedBox(
+                          width: double.infinity,
+                          child: Text(
+                            showStep(steps[index - 1].text, factor: widget.factor, units: units),
+                            textDirection: directionOf(steps[index - 1].text),
+                            style: theme.textTheme.bodyLarge?.copyWith(fontSize: 26, height: 1.45),
+                          ),
+                        ),
                       ],
                     ),
                   );
                 },
               ),
             ),
+            if (times.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
+                child: Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  children: [
+                    for (final time in times)
+                      ActionChip(
+                        avatar: const Icon(Icons.timer_outlined, size: 20),
+                        label: Text('Start ${shortTime(time.duration)}'),
+                        onPressed: () => _startTimer(_page, time),
+                      ),
+                  ],
+                ),
+              ),
+            if (_handsFree)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
+                child: Text(
+                  !_listening
+                      ? 'Reading…'
+                      : _persian
+                          ? 'بگویید: بعدی، قبلی، دوباره، تایمر، مواد، بس'
+                          : 'Say: next, back, repeat, timer, ingredients or stop',
+                  textDirection: _persian && _listening ? TextDirection.rtl : null,
+                  style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                ),
+              ),
+            const TimersBar(),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
               child: Row(
@@ -201,7 +394,7 @@ class _CookScreenState extends State<CookScreen> {
                         foregroundColor: Palette.onSaffron,
                         textStyle: theme.textTheme.labelLarge?.copyWith(fontSize: 17, fontWeight: FontWeight.w700),
                       ),
-                      onPressed: last ? () => Navigator.of(context).pop() : () => _go(_page + 1),
+                      onPressed: last ? () => Navigator.of(context).pop(true) : () => _go(_page + 1),
                       child: Text(last ? 'Done' : (_page == 0 ? 'Start' : 'Next step')),
                     ),
                   ),

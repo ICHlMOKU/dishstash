@@ -14,12 +14,15 @@ import 'recipe_screen.dart';
 
 /// The things you can do with a recipe from its screen.
 class RecipeActions {
-  RecipeActions({required this.context, required this.recipe, required this.onChanged, required this.onReload});
+  RecipeActions({required this.context, required this.recipe, required this.onChanged, required this.onReload, this.language});
 
   final BuildContext context;
   final Recipe recipe;
   final void Function(Recipe) onChanged;
   final Future<void> Function() onReload;
+
+  /// The translation being read: groceries go on the list in its words. Null for the recipe as written.
+  final String? language;
 
   AppState get _state => AppScope.read(context);
 
@@ -155,6 +158,7 @@ class RecipeActions {
         'recipe_id': recipe.id,
         'factor': factor,
         'indexes': indexes,
+        if (language != null) 'language': language,
       }) as Map;
       final added = result['added'] as int? ?? 0;
       if (context.mounted) showMessage(context, 'Added ${added == 1 ? '1 item' : '$added items'} to ${target.name}.');
