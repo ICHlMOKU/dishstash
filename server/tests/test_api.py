@@ -612,6 +612,81 @@ def test_failed_import_removes_its_saved_video(clients, monkeypatch):
     assert not (db.VIDEO_DIR / name).exists()
 
 
+def test_a_video_that_cant_be_saved_says_why_on_the_import(clients, monkeypatch):
+    import sys
+    import types
+
+    from app import videos
+    from app.importers import social
+
+    owner, _ = clients
+    post = social.Post(url="https://www.tiktok.com/@wokstar/video/7300000000000000001", platform="tiktok",
+                       caption="Garlic noodles\nIngredients\n200g noodles\n4 cloves garlic\nMethod\nBoil the noodles.\nFry the garlic.",
+                       is_video=True)
+    monkeypatch.setattr(social, "fetch_post", lambda url, platform: post)
+
+    class Refusing:
+        def __init__(self, options):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def download(self, urls):
+            raise Exception("\x1b[0;31mERROR:\x1b[0m [TikTok] 7300000000000000001: Your IP address is blocked from accessing this post")
+
+    fake = types.ModuleType("yt_dlp")
+    fake.YoutubeDL = Refusing
+    fake.utils = types.SimpleNamespace(match_filter_func=lambda text: None)
+    monkeypatch.setitem(sys.modules, "yt_dlp", fake)
+    started = owner.post("/api/imports", json={"url": post.url})
+    assert started.status_code == 200, started.text
+    job = wait_for(owner, started.json()["id"])
+    assert job["status"] == "done", job
+    assert job["message"] == ("Saved without its TikTok video: the download failed: "
+                              "Your IP address is blocked from accessing this post."), job["message"]
+    assert videos.problem() == ""  # nothing carried over outside that import
+
+
+def test_a_post_nobody_could_read_says_what_the_site_answered(clients, monkeypatch):
+    import sys
+    import types
+
+    from app.importers import social
+
+    owner, _ = clients
+    url = "https://www.tiktok.com/@.cookwithbrooke/video/7695916824193535263"
+
+    class Refusing:
+        def __init__(self, options):
+            assert "no_warnings" not in options and options["logger"], "yt-dlp's warnings reach the log"
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def extract_info(self, url, download=False):
+            raise Exception("ERROR: [TikTok] 7695916824193535263: Video not available, status code 0; please report "
+                            "this issue on https://github.com/yt-dlp/yt-dlp/issues?q= , filling out the appropriate "
+                            "issue template. Confirm you are on the latest version using  yt-dlp -U")
+
+    fake = types.ModuleType("yt_dlp")
+    fake.YoutubeDL = Refusing
+    monkeypatch.setitem(sys.modules, "yt_dlp", fake)
+    monkeypatch.setattr(social, "_tiktok_oembed", lambda url: None)
+    monkeypatch.setattr(social, "_open_graph", lambda url, platform: social.Post(url=url, platform=platform))
+    started = owner.post("/api/imports", json={"url": url})
+    assert started.status_code == 200, started.text
+    job = wait_for(owner, started.json()["id"])
+    assert job["status"] == "failed"
+    assert job["message"] == "Couldn't read that TikTok post. TikTok answered: Video not available, status code 0.", job["message"]
+
+
 def test_older_database_gets_the_video_column(tmp_path, monkeypatch):
     import sqlite3
 

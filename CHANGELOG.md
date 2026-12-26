@@ -3,6 +3,19 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.13.5] - 2026-12-26
+
+### Fixed
+- **TikTok imports**: the server now makes its requests look like a real browser's, as TikTok expects. Without
+  that, TikTok answered "Video not available" and the import failed.
+- A post that couldn't be read now says what the site answered, instead of "has no caption to read the recipe
+  from".
+- A recipe saved without its video now says why on the import, for example "Saved without its TikTok video: the
+  download failed: …".
+
+### Added
+- The phone log says how each import ended: what was saved, saved without its video and why, or why it failed.
+
 ## [1.13.4] - 2026-12-20
 
 ### Fixed

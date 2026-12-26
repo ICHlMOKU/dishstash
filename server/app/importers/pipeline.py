@@ -116,8 +116,11 @@ def import_social(url: str, platform: str) -> dict:
         video = None
     else:
         video = videos.fetch(post.url, platform, post.video_url) if post.is_video else None
-    if post.is_video and not video:
-        log.warning("The %s video couldn't be saved; the recipe is read from the caption only", PLATFORM_NAMES.get(platform, platform))
+    if post.is_video and not video and quota.videos_ok():
+        name = PLATFORM_NAMES.get(platform, platform)
+        why = videos.problem() or "it couldn't be downloaded"
+        log.warning("The %s video couldn't be saved (%s); the recipe is read from the caption only", name, why)
+        quota.note(f"Saved without its {name} video: {why}.")
     try:
         recipe = _read_social(post, platform, video)
     except BaseException:
@@ -166,6 +169,9 @@ def _read_social(post: social.Post, platform: str, video: str | None) -> dict:
             text = f"{caption}\n\n{SPOKEN_HEADING}\n{spoken}" if caption else f"{SPOKEN_HEADING}\n{spoken}"
 
     if not text.strip():
+        if social.read_problem():
+            # nobody could read the post, which looks like a post with no caption: say what the site answered
+            raise ImportFailed(f"Couldn't read that {platform_name} post. {platform_name} answered: {social.read_problem()}.")
         raise ImportFailed(
             f"That {platform_name} post has no caption to read the recipe from."
         )

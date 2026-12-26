@@ -6,6 +6,7 @@ folder next to the photos and served from /videos.
 
 from __future__ import annotations
 
+import contextvars
 import logging
 import secrets
 import time
@@ -21,6 +22,21 @@ log = logging.getLogger("dishstash.videos")
 MAX_BYTES = 150 * 1024 * 1024
 MAX_SECONDS = 1800
 DOWNLOAD_SECONDS = 600  # a direct video download that takes longer than this is stopped
+
+# Why the last fetch() saved no video, in words the importing person can read (shown on the import and in the
+# app's log). The reason used to reach only the server's log, so a recipe saved without its video said nothing.
+_problem: contextvars.ContextVar[str] = contextvars.ContextVar("video_problem", default="")
+
+
+def problem() -> str:
+    """Why the last fetch() in this import saved no video ("" when it saved one, or nobody knows why)."""
+    return _problem.get()
+
+
+def _why(exc: BaseException) -> str:
+    from .importers.social import short_error
+
+    return short_error(exc)
 
 
 def url(name: str | None) -> str | None:
@@ -109,11 +125,11 @@ def download_with_ytdlp(page_url: str, platform: str) -> str | None:
     try:
         import yt_dlp
     except ImportError:
+        _problem.set("the video downloader (yt-dlp) isn't installed on the server")
         return None
     stem = secrets.token_hex(12)
     options = {
         "quiet": True,
-        "no_warnings": True,
         "noplaylist": True,
         # one file with picture and sound, so the app can play it
         "format": "best[ext=mp4][height<=1080]/best[ext=mp4]/best",
@@ -123,12 +139,15 @@ def download_with_ytdlp(page_url: str, platform: str) -> str | None:
         "match_filter": yt_dlp.utils.match_filter_func(f"duration < {MAX_SECONDS}"),
         "http_headers": {"User-Agent": BROWSER_UA},
     }
-    from .importers.social import ytdlp_safety
+    from .importers.social import YtdlpLog, ytdlp_safety
+
+    options["logger"] = YtdlpLog()
 
     try:
         options.update(ytdlp_safety(page_url, platform))
     except net.Blocked as exc:
         log.info("Not downloading %s: %s", page_url, exc)
+        _problem.set(str(exc))
         return None
     cookies = logins.current(platform)  # the importing person's own sign-in, or the admin's when shared
     if cookies is not None:
@@ -138,20 +157,33 @@ def download_with_ytdlp(page_url: str, platform: str) -> str | None:
             ydl.download([page_url])
     except Exception as exc:
         log.info("yt-dlp couldn't download the video of %s: %s", page_url, str(exc)[:300])
+        _problem.set(f"the download failed: {_why(exc)}")
     files = [p for p in db.VIDEO_DIR.glob(f"{stem}.*") if not p.name.endswith((".part", ".ytdl"))]
     for leftover in db.VIDEO_DIR.glob(f"{stem}.*"):
         if leftover not in files[:1]:
             leftover.unlink(missing_ok=True)
     if not files:
+        if not _problem.get():
+            # yt-dlp skips a video its limits rule out without an error
+            _problem.set(f"the video is longer than {MAX_SECONDS // 60} minutes or bigger than {MAX_BYTES // 1024 ** 2} MB, "
+                         "or the post gave no video file")
         return None
     kept = checked(files[0])
     if kept is None:
+        _problem.set("what came back wasn't a video")
         return None
     log.info("Saved the video with yt-dlp: %s bytes", kept.stat().st_size)
     return kept.name
 
 
 def fetch(page_url: str, platform: str, video_url: str = "") -> str | None:
-    """The saved video's file name, or None when the post's video couldn't be downloaded."""
+    """The saved video's file name, or None when the post's video couldn't be downloaded (problem() says why)."""
+    _problem.set("")
     name = download(video_url) if video_url else None
-    return name or download_with_ytdlp(page_url, platform)
+    if name:
+        return name
+    _problem.set("")  # the video's own link failing first is normal; yt-dlp is the real try
+    name = download_with_ytdlp(page_url, platform)
+    if name:
+        _problem.set("")
+    return name

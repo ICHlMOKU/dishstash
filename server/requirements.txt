@@ -10,4 +10,6 @@ faster-whisper==1.2.1
 # faster-whisper 1.2.1 opens audio with av.open(..., metadata_errors=...), which av 19 removed (seen 2026-12-18:
 # "Couldn't transcribe …: open() got an unexpected keyword argument 'metadata_errors'"). av 15-18 accept it.
 av>=15,<19
-yt-dlp>=2026.12.12
+# curl-cffi: TikTok answers a plain request without the post (2026-12-26: "Video not available, status code 0");
+# yt-dlp needs it to make its request look like a real browser's ("impersonation").
+yt-dlp[default,curl-cffi]>=2026.12.12

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html as html_lib
 import http.cookiejar
+import contextvars
 import json
 import logging
 import re
@@ -20,6 +21,44 @@ from ..images import BROWSER_UA
 from . import ImportFailed
 
 log = logging.getLogger("dishstash.social")
+
+# Why the post couldn't be read, when it couldn't (yt-dlp's error, TikTok's answer): the import says it instead
+# of only "has no caption", which is what a post nobody could read used to look like (2026-12-26, TikTok:
+# "Video not available, status code 0", then "That TikTok post has no caption to read the recipe from.").
+_read_problem: contextvars.ContextVar[str] = contextvars.ContextVar("read_problem", default="")
+_ANSI = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def read_problem() -> str:
+    return _read_problem.get()
+
+
+def short_error(exc: BaseException) -> str:
+    """yt-dlp's error as one short line: 'ERROR: [TikTok] 7695…: Video not available, status code 0; please
+    report this issue…' → 'Video not available, status code 0'."""
+    text = _ANSI.sub("", str(exc)).strip()
+    text = text.splitlines()[0] if text else type(exc).__name__
+    text = re.sub(r"^ERROR:\s*", "", text)
+    text = re.sub(r"^\[[^\]]+\]\s*[\w.-]+:\s*", "", text)  # the site and post id yt-dlp puts first
+    text = re.split(r";\s*please report this issue", text)[0]
+    return text.strip()[:200]
+
+
+class YtdlpLog:
+    """yt-dlp's warnings into the server's log. They were switched off, which hid the one that explains TikTok
+    failing: no browser to impersonate (TikTok answers a plain request without the post)."""
+
+    def debug(self, message: str) -> None:
+        pass
+
+    def info(self, message: str) -> None:
+        pass
+
+    def warning(self, message: str) -> None:
+        log.info("yt-dlp: %s", _ANSI.sub("", message)[:300])
+
+    def error(self, message: str) -> None:
+        pass  # the exception that follows carries it
 
 PLATFORM_HOSTS = {
     "instagram": ("instagram.com", "instagr.am"),
@@ -94,7 +133,7 @@ def _ytdlp_info(url: str, platform: str) -> dict | None:
         return None
     options = {
         "quiet": True,
-        "no_warnings": True,
+        "logger": YtdlpLog(),
         "skip_download": True,
         "noplaylist": True,
         "socket_timeout": 20,
@@ -111,6 +150,7 @@ def _ytdlp_info(url: str, platform: str) -> dict | None:
             info = ydl.extract_info(url, download=False)
     except Exception as exc:
         log.info("yt-dlp couldn't read %s: %s", url, str(exc)[:300])
+        _read_problem.set(short_error(exc))
         return None
     if info and info.get("_type") == "playlist" and info.get("entries"):
         first = next((e for e in info["entries"] if e), None)
@@ -363,9 +403,11 @@ def _tiktok_oembed(url: str) -> Post | None:
     try:
         with _client() as client:
             response = client.get(f"https://www.tiktok.com/oembed?url={quote(url, safe='')}")
-    except httpx.HTTPError:
+    except httpx.HTTPError as exc:
+        log.info("TikTok's oEmbed couldn't be reached for %s: %s", url, net.blocked_reason(exc) or exc)
         return None
     if response.status_code != 200:
+        log.info("TikTok's oEmbed answered %s for %s: %s", response.status_code, url, response.text[:200])
         return None
     try:
         data = response.json()
@@ -425,6 +467,7 @@ def resolve_short_link(url: str) -> str:
 
 
 def fetch_post(url: str, platform: str) -> Post:
+    _read_problem.set("")
     if platform != "facebook":
         url = resolve_short_link(url)
     best: Post | None = None

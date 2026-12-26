@@ -3,7 +3,8 @@ set -e
 
 # Instagram and TikTok change often; a fresh yt-dlp keeps imports working.
 if [ "$UPDATE_YTDLP" = "true" ]; then
-    timeout 120 pip install --no-cache-dir --quiet --upgrade yt-dlp >/dev/null 2>&1 || echo "Couldn't update yt-dlp; using the built-in version."
+    # with its extras, so curl-cffi (TikTok's browser look) stays a version the new yt-dlp supports
+    timeout 120 pip install --no-cache-dir --quiet --upgrade "yt-dlp[default,curl-cffi]" >/dev/null 2>&1 || echo "Couldn't update yt-dlp; using the built-in version."
 fi
 
 mkdir -p /data/images

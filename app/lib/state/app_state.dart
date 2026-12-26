@@ -313,6 +313,21 @@ class AppState extends ChangeNotifier {
 
   /// Imports that were still running when this phone last looked, so their result is worth showing.
   final Set<String> _watched = {};
+  final Set<String> _reported = {};
+
+  /// Writes how an import this phone started ended in the phone's log, once: what was saved, a note such as
+  /// "Saved without its TikTok video: …", or why it failed. Before, the log only said an import had started.
+  void _report(ImportJob job) {
+    if (job.busy || !_watched.contains(job.id) || !_reported.add(job.id)) return;
+    final note = job.message.trim();
+    if (job.failed) {
+      AppLog.warning('Import failed: ${note.isEmpty ? 'no reason given' : note}');
+    } else if (note.startsWith('Saved without')) {
+      AppLog.warning('Imported "${job.recipe?.title ?? 'a recipe'}". $note');
+    } else {
+      AppLog.info('Imported "${job.recipe?.title ?? 'a recipe'}"${note.isEmpty ? '' : '. $note'}');
+    }
+  }
 
   Future<void> loadJobs() async {
     try {
@@ -323,6 +338,7 @@ class AppState extends ChangeNotifier {
       }
       // finished imports from earlier visits are old news; failed ones stay so their reason can be read
       jobs = all.where((j) => j.busy || j.failed || _watched.contains(j.id)).toList();
+      jobs.forEach(_report);
       notifyListeners();
       _pollIfBusy();
     } on ApiException {
@@ -382,6 +398,7 @@ class AppState extends ChangeNotifier {
         final updated = ImportJob.fromJson(Map<String, dynamic>.from(data as Map));
         jobs = [for (final j in jobs) j.id == updated.id ? updated : j];
         if (!updated.busy) finished = true;
+        _report(updated);
       } on ApiException catch (e) {
         if (e.status == 404) {
           jobs = jobs.where((j) => j.id != job.id).toList();

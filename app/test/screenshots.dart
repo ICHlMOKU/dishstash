@@ -225,6 +225,9 @@ const _busyJob = {
   'recipe': null,
 };
 
+/// What the fake server says about an import when a test wants it to have ended.
+Map<String, dynamic>? _jobNow;
+
 /// What the app asked the fake server to add to a grocery list, so a test can check it arrived.
 final _groceryAdds = <Map<String, dynamic>>[];
 
@@ -396,10 +399,12 @@ http.Client _fakeServer() {
       body = _persian;
     } else if (path.startsWith('/api/recipes/')) {
       body = _detail;
+    } else if (request.method == 'POST' && path == '/api/imports') {
+      body = _busyJob;
     } else if (path == '/api/imports') {
       body = [_busyJob];
     } else if (path.startsWith('/api/imports/')) {
-      body = _busyJob;
+      body = _jobNow ?? _busyJob;
     } else if (path == '/api/folders') {
       body = _folders;
     } else if (path == '/api/lists') {
@@ -643,6 +648,30 @@ void main() {
     await _settle(tester);
     expect(_asked.where((r) => r.startsWith('GET /api/lists/')), isNotEmpty, reason: 'back in the app: looked at once');
     expect(AppLog.lines.any((l) => l.message == 'Back in Dishstash'), isTrue);
+    await _finish(tester, state);
+  });
+
+  testWidgets('an import that ends says how in the phone log: saved, saved without its video and why, or failed',
+      (tester) async {
+    await _prepare(tester);
+    final state = _state();
+    await tester.pumpWidget(_app(state, const SizedBox()));
+    await state.importLink('https://www.tiktok.com/@cook/video/1');
+    _jobNow = {
+      ..._busyJob,
+      'status': 'done',
+      'message': 'Saved without its TikTok video: the download failed: Your IP address is blocked from accessing this post.',
+      'recipe': {'id': 7, 'title': 'Garlic noodles'},
+    };
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump();
+    final ended = AppLog.lines.where((l) => l.message.startsWith('Imported "Garlic noodles"')).toList();
+    expect(ended, hasLength(1), reason: 'once, however many times the list is looked at');
+    expect(ended.single.level, 'warning');
+    expect(ended.single.message, contains('Your IP address is blocked from accessing this post'));
+    await state.loadJobs();
+    expect(AppLog.lines.where((l) => l.message.startsWith('Imported "Garlic noodles"')), hasLength(1));
+    _jobNow = null;
     await _finish(tester, state);
   });
 
