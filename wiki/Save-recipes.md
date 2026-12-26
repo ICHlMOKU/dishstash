@@ -2,6 +2,10 @@
 
 In Instagram, TikTok, Facebook, YouTube, Pinterest or your browser, tap **Share → Dishstash**. The recipe is read on your server in the background; a card on the Recipes tab shows its progress, and the recipe opens when it's done.
 
+## Finding recipes
+
+The **Recipes** tab shows your latest save large and the others under it. Search looks in names and ingredients. **Filter** narrows the list down (favourites, with video, 30 minutes or less, where it was saved from) and changes the order; the button says what's picked. For kinds of dishes and diets, see the **Folders** tab ([below](#categories)).
+
 ## Inside Dishstash
 
 <p>

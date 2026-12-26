@@ -871,6 +871,29 @@ void main() {
     await _finish(tester, cookState);
   });
 
+  testWidgets('the first page: each recipe once, and one Filter for the rest', (tester) async {
+    await _prepare(tester);
+    final state = _state();
+    await tester.pumpWidget(_app(state, const HomeShell()));
+    await _settle(tester);
+    expect(find.byKey(const ValueKey('latest')), findsOneWidget);
+    expect(find.text('کوبیده مرغ دو رنگ'), findsOneWidget, reason: 'the latest is shown large, not again below');
+    await tester.tap(find.byKey(const ValueKey('filter')));
+    await _settle(tester);
+    await tester.tap(find.byKey(const ValueKey('choice-video')));
+    await _settle(tester);
+    await tester.tap(find.byKey(const ValueKey('choice-tiktok')));
+    await _settle(tester);
+    await _shoot(tester, '01d_filter');
+    await tester.tap(find.text('Done'));
+    await _settle(tester);
+    expect(find.text('With video, TikTok'), findsOneWidget, reason: 'the button says what is picked');
+    expect(find.text('Crispy Garlic Butter Chicken Thighs'), findsOneWidget);
+    expect(find.text('Ghormeh Sabzi'), findsNothing);
+    expect(find.byKey(const ValueKey('latest')), findsNothing);
+    await _finish(tester, state);
+  });
+
   testWidgets('the Folders tab: own folders, dishes and diets, and moving a recipe that landed in the wrong one', (tester) async {
     await _prepare(tester);
     final state = _state();

@@ -64,24 +64,24 @@ class RecipeCard extends StatelessWidget {
     // the photo takes whatever height is left, so the tile never spills out of its space.
     final titleHeight = scaler.scale(15) * 1.25 * 2 + 1;
     final metaHeight = scaler.scale(13) * 1.4 + 1;
-    return DecoratedBox(
-      decoration: BoxDecoration(borderRadius: BorderRadius.circular(22), boxShadow: softShadow(context)),
-      child: Material(
-        color: scheme.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(22),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          onLongPress: onLongPress,
-          child: Column(
+    // no box around it: the photo is the card, with its name underneath
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        onTap: onTap,
+        onLongPress: onLongPress,
+        borderRadius: BorderRadius.circular(20),
+        child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: Stack(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(20),
+                  child: Stack(
                   fit: StackFit.expand,
                   children: [
                     NetImage(recipe.image),
-                    Positioned(top: 8, left: 8, child: SourceBadge(kind: recipe.sourceKind, video: recipe.hasVideo)),
+                    if (recipe.hasVideo) const Positioned(top: 10, left: 10, child: PlayMark()),
                     if (selected != null)
                       Positioned(
                         top: 8,
@@ -99,9 +99,10 @@ class RecipeCard extends StatelessWidget {
                       ),
                   ],
                 ),
+                ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+                padding: const EdgeInsets.fromLTRB(4, 10, 4, 0),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -133,33 +134,27 @@ class RecipeCard extends StatelessWidget {
                 ),
               ),
             ],
-          ),
         ),
       ),
     );
   }
 }
 
-/// A small white pill on a photo saying where the recipe came from, with a play mark when its video is saved.
-class SourceBadge extends StatelessWidget {
-  const SourceBadge({super.key, required this.kind, this.video = false});
+/// The mark on a photo that the recipe has its video. Where it came from is on the recipe itself.
+class PlayMark extends StatelessWidget {
+  const PlayMark({super.key, this.size = 28});
 
-  final String kind;
-  final bool video;
+  final double size;
 
   @override
   Widget build(BuildContext context) {
-    final label = kind == 'manual' ? 'Yours' : sourceName(kind);
-    return Container(
-      padding: const EdgeInsets.fromLTRB(6, 4, 9, 4),
-      decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.92), borderRadius: BorderRadius.circular(20)),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(video ? Icons.play_arrow_rounded : sourceIcon(kind), size: 14, color: Palette.inkLight),
-          const SizedBox(width: 3),
-          Text(label, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, height: 1.1, color: Palette.inkLight)),
-        ],
+    return Semantics(
+      label: 'With video',
+      child: Container(
+        width: size,
+        height: size,
+        decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0x99101A17)),
+        child: Icon(Icons.play_arrow_rounded, size: size * 0.68, color: Colors.white),
       ),
     );
   }
@@ -184,9 +179,9 @@ class RecipeGrid extends StatelessWidget {
       sliver: SliverGrid(
         gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
           maxCrossAxisExtent: 240,
-          mainAxisSpacing: 14,
+          mainAxisSpacing: 20,
           crossAxisSpacing: 14,
-          childAspectRatio: 0.7,
+          childAspectRatio: 0.72,
         ),
         delegate: SliverChildBuilderDelegate(
           (context, index) {

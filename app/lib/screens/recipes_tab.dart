@@ -13,7 +13,8 @@ import 'fridge_screen.dart';
 import 'recipe_screen.dart';
 import 'settings_screen.dart';
 
-/// Every recipe you've saved: search, quick filters, your newest saves as a row of tall cards, then all of them.
+/// Every recipe you've saved: a search, what's at home, one Filter button, your latest save large, then all the others.
+/// Kept this bare on purpose: everything that narrows the list down is behind Filter, or sorted in the Folders tab.
 class RecipesTab extends StatefulWidget {
   const RecipesTab({super.key});
 
@@ -26,7 +27,7 @@ class _Filter {
 
   final String id;
   final String label;
-  final IconData icon;
+  final IconData? icon;
 }
 
 class _RecipesTabState extends State<RecipesTab> {
@@ -35,13 +36,16 @@ class _RecipesTabState extends State<RecipesTab> {
   List<RecipeSummary>? _recipes;
   String _sort = 'new';
   String _filter = 'all';
+
+  /// Where it was saved from ("instagram"), or null for everywhere.
+  String? _from;
   int _loadedVersion = -1;
   String? _error;
 
   static const _sorts = {'new': 'Newest', 'old': 'Oldest', 'az': 'A to Z', 'quick': 'Quickest', 'cooked': 'Most cooked'};
 
-  /// How many recipes you need before the newest ones get their own row at the top.
-  static const _newestRowFrom = 6;
+  /// How many recipes you need before the latest one is shown large.
+  static const _largeFrom = 3;
 
   @override
   void didChangeDependencies() {
@@ -96,43 +100,91 @@ class _RecipesTabState extends State<RecipesTab> {
     return minutes != null && minutes > 0 && minutes <= 30;
   }
 
-  /// The quick filters that fit at least one recipe: all, videos, quick ones, and each place they came from.
-  List<_Filter> _filters(List<RecipeSummary> recipes) {
-    final filters = <_Filter>[const _Filter('all', 'All', Icons.apps_rounded)];
-    if (recipes.any((recipe) => recipe.favourite)) {
-      filters.add(const _Filter('favourite', 'Favourites', Icons.favorite_rounded));
-    }
-    if (recipes.any((recipe) => recipe.hasVideo)) {
-      filters.add(const _Filter('video', 'Videos', Icons.play_arrow_rounded));
-    }
-    if (recipes.any(_isQuick)) {
-      filters.add(const _Filter('quick', 'Quick', Icons.bolt_rounded));
-    }
-    final kinds = <String>[];
-    for (final recipe in recipes) {
-      if (!kinds.contains(recipe.sourceKind)) kinds.add(recipe.sourceKind);
-    }
-    if (kinds.length > 1) {
-      for (final kind in kinds) {
-        filters.add(_Filter('from:$kind', kind == 'manual' ? 'Yours' : sourceName(kind), sourceIcon(kind)));
-      }
-    }
-    return filters;
+  /// The filters that fit at least one recipe.
+  List<_Filter> _filters(List<RecipeSummary> recipes) => [
+        const _Filter('all', 'All recipes', Icons.apps_rounded),
+        if (recipes.any((recipe) => recipe.favourite)) const _Filter('favourite', 'Favourites', Icons.favorite_rounded),
+        if (recipes.any((recipe) => recipe.hasVideo)) const _Filter('video', 'With video', Icons.play_arrow_rounded),
+        if (recipes.any(_isQuick)) const _Filter('quick', '30 minutes or less', Icons.bolt_rounded),
+      ];
+
+  /// The places they were saved from, when there is more than one.
+  List<_Filter> _sources(List<RecipeSummary> recipes) {
+    final kinds = {for (final recipe in recipes) recipe.sourceKind};
+    return kinds.length < 2 ? const [] : [for (final kind in kinds) _Filter(kind, kind == 'manual' ? 'Yours' : sourceName(kind), sourceIcon(kind))];
   }
 
-  bool _matches(RecipeSummary recipe) {
-    switch (_filter) {
-      case 'all':
-        return true;
-      case 'favourite':
-        return recipe.favourite;
-      case 'video':
-        return recipe.hasVideo;
-      case 'quick':
-        return _isQuick(recipe);
-      default:
-        return _filter == 'from:${recipe.sourceKind}';
-    }
+  bool _matches(RecipeSummary recipe) =>
+      (_from == null || recipe.sourceKind == _from) &&
+      switch (_filter) {
+        'favourite' => recipe.favourite,
+        'video' => recipe.hasVideo,
+        'quick' => _isQuick(recipe),
+        _ => true,
+      };
+
+  Future<void> _chooseFilter(List<RecipeSummary> all) {
+    return openSheet<void>(
+      context,
+      (sheet) => StatefulBuilder(
+        builder: (sheet, setSheet) {
+          void pick(VoidCallback change) {
+            setState(change);
+            setSheet(() {});
+          }
+
+          final sources = _sources(all);
+          return SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _Choices(
+                    title: 'Show',
+                    choices: _filters(all),
+                    selected: _filter,
+                    onSelect: (id) => pick(() => _filter = id),
+                  ),
+                  if (sources.isNotEmpty)
+                    _Choices(
+                      title: 'Saved from',
+                      choices: [const _Filter('', 'Everywhere', Icons.public_rounded), ...sources],
+                      selected: _from ?? '',
+                      onSelect: (id) => pick(() => _from = id.isEmpty ? null : id),
+                    ),
+                  _Choices(
+                    title: 'Sort by',
+                    choices: [for (final entry in _sorts.entries) _Filter(entry.key, entry.value, null)],
+                    selected: _sort,
+                    onSelect: (id) {
+                      pick(() => _sort = id);
+                      _load();
+                    },
+                  ),
+                  const SizedBox(height: 20),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(onPressed: () => Navigator.pop(sheet), child: const Text('Done')),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  void _clearFilter() {
+    final sorted = _sort != 'new';
+    setState(() {
+      _filter = 'all';
+      _from = null;
+      _sort = 'new';
+    });
+    if (sorted) _load();
   }
 
   @override
@@ -141,12 +193,14 @@ class _RecipesTabState extends State<RecipesTab> {
     final theme = Theme.of(context);
     final all = _recipes;
     final searching = _search.text.trim().isNotEmpty;
-    final filters = all == null ? const <_Filter>[] : _filters(all);
-    if (!filters.any((filter) => filter.id == _filter)) _filter = 'all';
     final shown = all?.where(_matches).toList();
-    final newest = !searching && _filter == 'all' && _sort == 'new' && all != null && all.length >= _newestRowFrom
-        ? all.take(8).toList()
-        : const <RecipeSummary>[];
+    // what the Filter button says while something is picked
+    final picked = [
+      if (all != null && _filter != 'all') ..._filters(all).where((filter) => filter.id == _filter).map((filter) => filter.label),
+      if (_from != null) _from == 'manual' ? 'Yours' : sourceName(_from!),
+      if (_sort != 'new') _sorts[_sort]!,
+    ];
+    final latest = !searching && picked.isEmpty && all != null && all.length >= _largeFrom ? all.first : null;
     return RefreshIndicator(
       onRefresh: () async {
         await Future.wait([_load(), state.loadJobs()]);
@@ -157,11 +211,10 @@ class _RecipesTabState extends State<RecipesTab> {
             bottom: false,
             sliver: SliverToBoxAdapter(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 18, 14, 0),
+                padding: const EdgeInsets.fromLTRB(20, 14, 14, 0),
                 child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(child: Text('What are we\ncooking today?', style: theme.textTheme.headlineMedium)),
+                    Expanded(child: Text("What's cooking?", style: theme.textTheme.headlineMedium)),
                     const SizedBox(width: 12),
                     IconButton(
                       tooltip: 'Settings',
@@ -176,34 +229,39 @@ class _RecipesTabState extends State<RecipesTab> {
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-              child: _SearchBar(
-                controller: _search,
-                onChanged: _onSearch,
-                onClear: _clearSearch,
-                sort: _sort,
-                sorts: _sorts,
-                onSort: (value) {
-                  setState(() => _sort = value);
-                  _load();
-                },
-              ),
+              child: _SearchBar(controller: _search, onChanged: _onSearch, onClear: _clearSearch),
             ),
           ),
-          if (filters.length > 1)
+          if (all != null && all.isNotEmpty)
             SliverToBoxAdapter(
-              child: _FilterRow(
-                filters: filters,
-                selected: _filter,
-                onSelect: (id) => setState(() => _filter = id),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                child: Row(
+                  children: [
+                    _Pill(
+                      key: const ValueKey('what-can-i-cook'),
+                      icon: Icons.kitchen_outlined,
+                      label: "What's at home?",
+                      onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const FridgeScreen())),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Align(
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: _Pill(
+                          key: const ValueKey('filter'),
+                          icon: Icons.tune_rounded,
+                          label: picked.isEmpty ? 'Filter' : picked.join(', '),
+                          selected: picked.isNotEmpty,
+                          onTap: () => _chooseFilter(all),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.only(top: 8), child: ImportJobsStrip())),
-          if (!searching && all != null && all.isNotEmpty)
-            SliverToBoxAdapter(
-              child: _FridgeTile(
-                onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const FridgeScreen())),
-              ),
-            ),
           if (_error != null && all == null)
             SliverFillRemaining(
               hasScrollBody: false,
@@ -219,7 +277,14 @@ class _RecipesTabState extends State<RecipesTab> {
           else if (shown.isEmpty)
             SliverFillRemaining(
               hasScrollBody: false,
-              child: searching
+              child: picked.isNotEmpty && all.isNotEmpty
+                  ? EmptyState(
+                      icon: Icons.tune_rounded,
+                      title: 'Nothing fits this filter',
+                      message: picked.join(', '),
+                      action: OutlinedButton(onPressed: _clearFilter, child: const Text('Show all recipes')),
+                    )
+                  : searching
                   ? EmptyState(icon: Icons.search_off, title: 'Nothing found', message: 'No recipe matches "${_search.text.trim()}".')
                   : EmptyState(
                       icon: Icons.ios_share,
@@ -233,17 +298,11 @@ class _RecipesTabState extends State<RecipesTab> {
                     ),
             )
           else ...[
-            if (newest.isNotEmpty) ...[
-              const SliverToBoxAdapter(child: _SectionHeader(title: 'Just saved')),
-              SliverToBoxAdapter(child: _NewestRow(recipes: newest, onTap: _open)),
-            ],
+            if (latest != null) SliverToBoxAdapter(child: _LatestCard(recipe: latest, onTap: () => _open(latest))),
             SliverToBoxAdapter(
-              child: _SectionHeader(
-                title: searching ? 'Found' : (newest.isNotEmpty ? 'All recipes' : 'Your recipes'),
-                count: shown.length,
-              ),
+              child: _SectionHeader(title: searching ? 'Found' : (picked.isEmpty ? 'All recipes' : picked.first), count: shown.length),
             ),
-            RecipeGrid(recipes: shown, onTap: _open, bottomPadding: 32),
+            RecipeGrid(recipes: latest == null ? shown : shown.skip(1).toList(), onTap: _open, bottomPadding: 32),
           ],
         ],
       ),
@@ -251,37 +310,34 @@ class _RecipesTabState extends State<RecipesTab> {
   }
 }
 
-/// Opens "What can I cook?".
-class _FridgeTile extends StatelessWidget {
-  const _FridgeTile({required this.onTap});
+/// A small labelled button under the search.
+class _Pill extends StatelessWidget {
+  const _Pill({super.key, this.icon, required this.label, required this.onTap, this.selected = false});
 
+  final IconData? icon;
+  final String label;
   final VoidCallback onTap;
+  final bool selected;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-      child: Material(
-        key: const ValueKey('what-can-i-cook'),
-        color: scheme.primaryContainer,
-        borderRadius: BorderRadius.circular(18),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            child: Row(
-              children: [
-                Icon(Icons.kitchen_outlined, color: scheme.onPrimaryContainer),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text("What can I cook with what's at home?", style: theme.textTheme.titleSmall?.copyWith(color: scheme.onPrimaryContainer)),
-                ),
-                Icon(Icons.chevron_right_rounded, color: scheme.onPrimaryContainer),
-              ],
-            ),
+    final ink = selected ? scheme.surface : scheme.onSurface;
+    return Material(
+      color: selected ? scheme.onSurface : scheme.surfaceContainerLow,
+      shape: const StadiumBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(icon == null ? 16 : 12, 10, 16, 10),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (icon != null) ...[Icon(icon, size: 18, color: ink), const SizedBox(width: 7)],
+              Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall?.copyWith(color: ink))),
+            ],
           ),
         ),
       ),
@@ -289,23 +345,54 @@ class _FridgeTile extends StatelessWidget {
   }
 }
 
-/// The white search pill, with the sort menu inside it on the right.
+/// One question in the Filter sheet, with its answers as pills.
+class _Choices extends StatelessWidget {
+  const _Choices({required this.title, required this.choices, required this.selected, required this.onSelect});
+
+  final String title;
+  final List<_Filter> choices;
+  final String selected;
+  final ValueChanged<String> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 14, bottom: 8),
+          child: Text(title, style: Theme.of(context).textTheme.titleMedium),
+        ),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final choice in choices)
+              _Pill(
+                key: ValueKey('choice-${choice.id}'),
+                icon: choice.icon,
+                label: choice.label,
+                selected: choice.id == selected,
+                onTap: () => onSelect(choice.id),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// The search pill.
 class _SearchBar extends StatelessWidget {
   const _SearchBar({
     required this.controller,
     required this.onChanged,
     required this.onClear,
-    required this.sort,
-    required this.sorts,
-    required this.onSort,
   });
 
   final TextEditingController controller;
   final ValueChanged<String> onChanged;
   final VoidCallback onClear;
-  final String sort;
-  final Map<String, String> sorts;
-  final ValueChanged<String> onSort;
 
   @override
   Widget build(BuildContext context) {
@@ -342,88 +429,7 @@ class _SearchBar extends StatelessWidget {
           ),
           if (controller.text.isNotEmpty)
             IconButton(tooltip: 'Clear the search', onPressed: onClear, icon: const Icon(Icons.close_rounded)),
-          PopupMenuButton<String>(
-            tooltip: 'Sort',
-            initialValue: sort,
-            onSelected: onSort,
-            itemBuilder: (context) => [
-              for (final entry in sorts.entries) PopupMenuItem(value: entry.key, child: Text(entry.value)),
-            ],
-            child: Container(
-              width: 42,
-              height: 42,
-              decoration: BoxDecoration(color: scheme.surfaceContainerLow, shape: BoxShape.circle),
-              child: Icon(Icons.swap_vert_rounded, color: scheme.onSurface),
-            ),
-          ),
         ],
-      ),
-    );
-  }
-}
-
-/// Round filter buttons with their names underneath, scrolling sideways.
-class _FilterRow extends StatelessWidget {
-  const _FilterRow({required this.filters, required this.selected, required this.onSelect});
-
-  final List<_Filter> filters;
-  final String selected;
-  final ValueChanged<String> onSelect;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    return SizedBox(
-      height: 96,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
-        itemCount: filters.length,
-        separatorBuilder: (context, index) => const SizedBox(width: 4),
-        itemBuilder: (context, index) {
-          final filter = filters[index];
-          final on = filter.id == selected;
-          return Semantics(
-            button: true,
-            selected: on,
-            label: filter.label,
-            excludeSemantics: true,
-            child: GestureDetector(
-              onTap: () => onSelect(filter.id),
-              behavior: HitTestBehavior.opaque,
-              child: SizedBox(
-                width: 76,
-                child: Column(
-                  children: [
-                    AnimatedContainer(
-                      duration: const Duration(milliseconds: 180),
-                      width: 56,
-                      height: 56,
-                      decoration: BoxDecoration(
-                        color: on ? scheme.onSurface : scheme.surfaceContainerLowest,
-                        borderRadius: BorderRadius.circular(20),
-                        boxShadow: on ? null : softShadow(context, strength: 0.7),
-                      ),
-                      child: Icon(filter.icon, color: on ? scheme.surface : scheme.onSurface),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      filter.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        fontSize: 12,
-                        fontWeight: on ? FontWeight.w800 : FontWeight.w600,
-                        color: on ? scheme.onSurface : scheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          );
-        },
       ),
     );
   }
@@ -451,30 +457,9 @@ class _SectionHeader extends StatelessWidget {
   }
 }
 
-/// Your newest saves as tall cards, like the reels they came from.
-class _NewestRow extends StatelessWidget {
-  const _NewestRow({required this.recipes, required this.onTap});
-
-  final List<RecipeSummary> recipes;
-  final void Function(RecipeSummary) onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      height: 232,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        itemCount: recipes.length,
-        separatorBuilder: (context, index) => const SizedBox(width: 12),
-        itemBuilder: (context, index) => _TallCard(recipe: recipes[index], onTap: () => onTap(recipes[index])),
-      ),
-    );
-  }
-}
-
-class _TallCard extends StatelessWidget {
-  const _TallCard({required this.recipe, required this.onTap});
+/// Your latest save, large.
+class _LatestCard extends StatelessWidget {
+  const _LatestCard({required this.recipe, required this.onTap});
 
   final RecipeSummary recipe;
   final VoidCallback onTap;
@@ -482,50 +467,62 @@ class _TallCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final minutes = minutesText(recipe.totalMinutes);
-    return SizedBox(
-      width: 140,
-      child: Material(
-        borderRadius: BorderRadius.circular(22),
-        clipBehavior: Clip.antiAlias,
-        color: Theme.of(context).colorScheme.surfaceContainerLow,
-        child: InkWell(
-          onTap: onTap,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              NetImage(recipe.image),
-              const DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    stops: [0.45, 1],
-                    colors: [Color(0x00000000), Color(0xCC0B1512)],
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      child: AspectRatio(
+        aspectRatio: 1.35,
+        child: Material(
+          key: const ValueKey('latest'),
+          borderRadius: BorderRadius.circular(26),
+          clipBehavior: Clip.antiAlias,
+          color: Theme.of(context).colorScheme.surfaceContainerLow,
+          child: InkWell(
+            onTap: onTap,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                NetImage(recipe.image),
+                const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      stops: [0.4, 1],
+                      colors: [Color(0x00000000), Color(0xE60B1512)],
+                    ),
                   ),
                 ),
-              ),
-              Positioned(top: 8, left: 8, child: SourceBadge(kind: recipe.sourceKind, video: recipe.hasVideo)),
-              Positioned(
-                left: 12,
-                right: 12,
-                bottom: 12,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      recipe.title,
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, height: 1.2, color: Colors.white),
-                    ),
-                    if (minutes.isNotEmpty) ...[
+                if (recipe.hasVideo) const Positioned(top: 14, right: 14, child: PlayMark(size: 34)),
+                Positioned(
+                  left: 20,
+                  right: 20,
+                  bottom: 18,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        minutes.isEmpty ? 'Just saved' : 'Just saved, $minutes',
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Palette.saffronBright),
+                      ),
                       const SizedBox(height: 4),
-                      Text(minutes, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xD9FFFFFF))),
+                      Text(
+                        recipe.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontFamily: titleFont,
+                          fontFamilyFallback: fallbackFonts,
+                          fontSize: 24,
+                          fontWeight: FontWeight.w800,
+                          height: 1.15,
+                          color: Colors.white,
+                        ),
+                      ),
                     ],
-                  ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

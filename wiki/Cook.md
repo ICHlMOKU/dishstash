@@ -63,8 +63,8 @@ The listening is your phone's own: which languages it understands depends on the
 
 ## Favourites, "I cooked it" and your own note
 
-- The **heart** at the top of a recipe makes it a favourite; **Favourites** is a button at the top of the Recipes tab.
-- **I cooked it** counts how often you made it and when you last did (tap it again to add one or take the last one back). Sort the recipes by **Most cooked** to see your regulars.
+- The **heart** at the top of a recipe makes it a favourite. To see only those, tap **Filter** on the Recipes tab and pick **Favourites**.
+- **I cooked it** counts how often you made it and when you last did (tap it again to add one or take the last one back). **Filter** → **Most cooked** shows your regulars first.
 - **Notes → Add your own note** is for what you'd change next time.
 
 These are yours alone, also on recipes in a shared folder, and they are part of your export.
@@ -84,7 +84,7 @@ These are yours alone, also on recipes in a shared folder, and they are part of 
 <img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/19_what_can_i_cook.png" width="40%" alt="What can I cook?">
 </p>
 
-The button at the top of the Recipes tab. Type what you have (**chicken, rice, onions**, in English or Persian), and your recipes are listed with the fewest missing ingredients first. The basket button puts only what's missing on your grocery list. Salt, pepper, oil and water are taken as always at home. It uses no AI.
+The **What's at home?** button on the Recipes tab. Type what you have (**chicken, rice, onions**, in English or Persian), and your recipes are listed with the fewest missing ingredients first. The basket button puts only what's missing on your grocery list. Salt, pepper, oil and water are taken as always at home. It uses no AI.
 
 ## Without internet
 

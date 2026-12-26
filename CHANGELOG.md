@@ -3,6 +3,16 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.19.0] - 2026-12-27
+
+### Changed
+- **A calmer first page.** One search, two small buttons (**What's at home?** and **Filter**), your latest save large, and
+  then all the others, each shown once.
+- **Filter** has everything that was spread over the page: favourites, with video, 30 minutes or less, where a recipe was
+  saved from, and the order. The button says what's picked.
+- Recipe cards everywhere are the photo with its name underneath, without boxes and labels on the picture. A small play
+  mark means the video is kept; where a recipe came from is on its own page.
+
 ## [1.18.0] - 2026-12-27
 
 ### Added
