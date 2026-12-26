@@ -859,7 +859,7 @@ void main() {
     final state = _state(saving: false);
     await tester.pumpWidget(_app(state, const HomeShell()));
     await _settle(tester);
-    await tester.drag(find.byKey(const ValueKey('top-photo')), const Offset(0, -900));
+    await tester.drag(find.byKey(const ValueKey('latest')), const Offset(0, -900));
     await _shoot(tester, '01b_see_all');
     await tester.tap(find.byKey(const ValueKey('see-all')));
     await _settle(tester);
