@@ -134,7 +134,11 @@ class AppState extends ChangeNotifier {
     if (_keeping || !_serverKeeps || !signedIn) return;
     _keeping = true;
     try {
-      final index = await api.get('/api/offline') as Map;
+      final index = await api.get('/api/offline');
+      if (index is! Map || index['recipes'] is! List) {
+        _serverKeeps = false; // something else answers there
+        return;
+      }
       final wanted = kept.missing(index['recipes'] as List);
       for (var i = 0; i < wanted.length && signedIn; i += 50) {
         final some = await api.post('/api/offline', {'ids': wanted.skip(i).take(50).toList()}) as Map;
