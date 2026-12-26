@@ -742,6 +742,38 @@ def test_tiktok_is_asked_as_a_desktop_browser_and_again_without_the_sign_in(tmp_
     assert len(asked) == 1 and asked[0]["http_headers"]["User-Agent"] == social.BROWSER_UA and "cookiefile" in asked[0]
 
 
+def test_youtube_videos_take_picture_and_sound_apart_within_the_size_limit():
+    import yt_dlp
+
+    from app import videos
+    from app.importers import social
+
+    def picture(id, height, mb, codec="avc1.64002a"):
+        return {"format_id": id, "ext": "mp4", "vcodec": codec, "acodec": "none", "height": height, "filesize": mb * 1024 ** 2,
+                "url": "https://x/" + id, "protocol": "https"}
+
+    sound = {"format_id": "140", "ext": "m4a", "vcodec": "none", "acodec": "mp4a.40.2", "url": "https://x/140", "protocol": "https"}
+    small = {"format_id": "18", "ext": "mp4", "vcodec": "avc1.42001E", "acodec": "mp4a.40.2", "height": 360,
+             "url": "https://x/18", "protocol": "https"}
+
+    def chosen(formats, platform="youtube"):
+        with yt_dlp.YoutubeDL({"quiet": True}) as ydl:
+            pick = ydl.build_format_selector(videos._format(platform))
+            found = list(pick({"formats": formats, "has_merged_format": any(f is small for f in formats),
+                               "incomplete_formats": all(f is not small for f in formats)}))
+        return found[0]["format_id"] if found else None
+
+    apart = [sound, picture("136", 720, 40), picture("137", 1080, 90), picture("401", 2160, 500, "av01.0.12M.08")]
+    assert chosen(apart) == "137+140"  # what used to end in "Requested format is not available"
+    assert chosen([small, *apart]) == "137+140"
+    assert chosen([sound, picture("136", 720, 40), picture("137", 1080, 400)]) == "136+140"
+    assert chosen([small]) == "18"
+    assert chosen([small], "instagram") == "18"
+    assert social.ytdlp_identity("youtube") == {}
+    assert social.short_error(Exception("ERROR: [youtube] abc-1: Requested format is not available. Use --list-formats "
+                                        "for a list of available formats")) == "Requested format is not available"
+
+
 def test_older_database_gets_the_video_column(tmp_path, monkeypatch):
     import sqlite3
 

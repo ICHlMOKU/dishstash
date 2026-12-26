@@ -12,4 +12,6 @@ faster-whisper==1.2.1
 av>=15,<19
 # curl-cffi: TikTok answers a plain request without the post (2026-12-26: "Video not available, status code 0");
 # yt-dlp needs it to make its request look like a real browser's ("impersonation").
-yt-dlp[default,curl-cffi]>=2026.12.12
+# deno: YouTube hands its video addresses out behind a JavaScript puzzle; without a runtime to solve it yt-dlp
+# sees only some of a video's files, or none (2026-12-27: "Requested format is not available").
+yt-dlp[default,curl-cffi,deno]>=2026.12.12

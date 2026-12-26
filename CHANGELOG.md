@@ -3,6 +3,13 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.13.7] - 2026-12-27
+
+### Fixed
+- **YouTube videos** are saved with the recipe again. YouTube keeps a video's picture and sound in separate files
+  and the server only took ready-made ones; it now joins the two, up to 1080p within the size limit.
+- The server has the helper program (Deno) that YouTube downloads need.
+
 ## [1.13.6] - 2026-12-27
 
 ### Fixed

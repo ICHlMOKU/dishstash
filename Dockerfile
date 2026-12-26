@@ -21,7 +21,7 @@ RUN apt-get update \
 
 WORKDIR /app
 COPY server/requirements.txt /app/requirements.txt
-RUN pip install --no-cache-dir -r /app/requirements.txt
+RUN pip install --no-cache-dir -r /app/requirements.txt && deno --version
 
 COPY server/app /app/app
 COPY --from=foods /foods.json.gz /app/data/foods.json.gz

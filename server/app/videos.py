@@ -120,6 +120,19 @@ def download(video_url: str) -> str | None:
     return kept.name
 
 
+def _format(platform: str) -> str:
+    """Which of a post's files to save: one the phone can play, with picture and sound."""
+    whole = "best[ext=mp4][height<=1080]/best[ext=mp4]/best"
+    if platform != "youtube":
+        return whole
+    # YouTube keeps picture and sound apart (one ready-made file is rare now, and small when there is one), so take
+    # both and ffmpeg joins them: H.264 and AAC, which every phone plays, the sharpest that fits the size limit.
+    room = f"{(MAX_BYTES - 30 * 1024 * 1024) // 1024 ** 2}M"  # leaves room for half an hour of sound
+    fits = f"[filesize<?{room}][filesize_approx<?{room}]"
+    apart = [f"bv[vcodec^=avc1][height<={height}]{fits}+ba[acodec^=mp4a]" for height in (1080, 720, 480)]
+    return "/".join([*apart, whole])
+
+
 def download_with_ytdlp(page_url: str, platform: str) -> str | None:
     """Save a post's video with yt-dlp, using the Instagram or TikTok sign-in saved from the app when there is one."""
     try:
@@ -131,8 +144,8 @@ def download_with_ytdlp(page_url: str, platform: str) -> str | None:
     options = {
         "quiet": True,
         "noplaylist": True,
-        # one file with picture and sound, so the app can play it
-        "format": "best[ext=mp4][height<=1080]/best[ext=mp4]/best",
+        "format": _format(platform),
+        "merge_output_format": "mp4",
         "outtmpl": str(db.VIDEO_DIR / f"{stem}.%(ext)s"),
         "socket_timeout": 20,
         "max_filesize": MAX_BYTES,
@@ -161,7 +174,8 @@ def download_with_ytdlp(page_url: str, platform: str) -> str | None:
             log.info("yt-dlp couldn't download the video of %s (%s): %s", page_url,
                      "signed in" if signed_in else "not signed in", str(exc)[:300])
             _problem.set(f"the download failed: {_why(exc)}")
-    files = [p for p in db.VIDEO_DIR.glob(f"{stem}.*") if not p.name.endswith((".part", ".ytdl"))]
+    # only the finished file: picture or sound alone ("<stem>.f137.mp4") is what a failed join leaves behind
+    files = [p for p in db.VIDEO_DIR.glob(f"{stem}.*") if p.name.count(".") == 1 and p.suffix not in (".part", ".ytdl")]
     for leftover in db.VIDEO_DIR.glob(f"{stem}.*"):
         if leftover not in files[:1]:
             leftover.unlink(missing_ok=True)

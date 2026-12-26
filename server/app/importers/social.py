@@ -40,7 +40,7 @@ def short_error(exc: BaseException) -> str:
     text = text.splitlines()[0] if text else type(exc).__name__
     text = re.sub(r"^ERROR:\s*", "", text)
     text = re.sub(r"^\[[^\]]+\]\s*[\w.-]+:\s*", "", text)  # the site and post id yt-dlp puts first
-    text = re.split(r";\s*please report this issue", text)[0]
+    text = re.split(r";\s*please report this issue|\.?\s*Use --list-formats", text)[0]
     return text.strip()[:200]
 
 
@@ -89,8 +89,9 @@ def ytdlp_safety(url: str, platform: str) -> dict:
 def ytdlp_identity(platform: str) -> dict:
     """The browser yt-dlp says it is. For TikTok, nothing of ours: a phone's User-Agent gets TikTok's phone page,
     which carries no video data ("Video not available, status code 0"), and setting one also overrides the desktop
-    browser yt-dlp impersonates. The other sites keep the one they have always worked with."""
-    return {} if platform == "tiktok" else {"http_headers": {"User-Agent": BROWSER_UA}}
+    browser yt-dlp impersonates. YouTube too: yt-dlp picks what to say it is for each of YouTube's players. The other
+    sites keep the one they have always worked with."""
+    return {} if platform in ("tiktok", "youtube") else {"http_headers": {"User-Agent": BROWSER_UA}}
 
 
 def ytdlp_sign_ins(platform: str) -> list[Path | None]:
