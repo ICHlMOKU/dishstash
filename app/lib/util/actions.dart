@@ -31,6 +31,7 @@ final List<(String, RegExp, String)> _actions = [
     ('DELETE', r'/api/recipes/(\d+)/image', 'Removed the photo of recipe {0}'),
     ('DELETE', r'/api/recipes/(\d+)/video', 'Removed the video of recipe {0}'),
     ('POST', r'/api/offline', ''), // fetching the phone's own copy
+    ('POST', r'/api/recipes/(\d+)/speech', ''), // each step read aloud
     ('POST', r'/api/recipes/cookable', "Looked for recipes to cook with what's at home"),
     ('PUT', r'/api/recipes/(\d+)/mark', 'Changed the favourite or note on recipe {0}'),
     ('POST', r'/api/recipes/(\d+)/cooked', 'Cooked recipe {0}'),

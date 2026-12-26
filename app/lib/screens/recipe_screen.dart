@@ -14,6 +14,8 @@ import '../util/step_amounts.dart';
 import '../util/units.dart';
 import '../widgets/common.dart';
 import '../widgets/nutrition_card.dart';
+import '../widgets/timer_sheet.dart';
+import '../widgets/timers_bar.dart';
 import '../widgets/translate_sheet.dart';
 import 'cook_screen.dart';
 import 'recipe_actions.dart';
@@ -398,7 +400,11 @@ class _RecipeScreenState extends State<RecipeScreen> {
           ),
         ],
       ),
-      bottomNavigationBar: _CookBar(
+      bottomNavigationBar: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const TimersBar(),
+          _CookBar(
         picked: _picked.length,
         onGroceries: () async {
           final added = await actions.addToGroceries(_factor, _picked.isEmpty ? null : (_picked.toList()..sort()));
@@ -406,6 +412,8 @@ class _RecipeScreenState extends State<RecipeScreen> {
         },
         onClearPicks: () => setState(_picked.clear),
         onCook: canCook ? () => _cook(recipe) : null,
+          ),
+        ],
       ),
     );
   }
@@ -550,10 +558,19 @@ class _RecipeScreenState extends State<RecipeScreen> {
               Expanded(
                 child: Padding(
                   padding: const EdgeInsets.only(top: 4),
-                  child: Text(
-                    showStep(step.text, factor: _factor, units: units),
-                    textDirection: directionOf(step.text),
-                    style: theme.textTheme.bodyLarge,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        width: double.infinity,
+                        child: Text(
+                          showStep(step.text, factor: _factor, units: units),
+                          textDirection: directionOf(step.text),
+                          style: theme.textTheme.bodyLarge,
+                        ),
+                      ),
+                      StepTimers(step: step.text, label: 'Step ${i + 1} · ${recipe.title}'),
+                    ],
                   ),
                 ),
               ),

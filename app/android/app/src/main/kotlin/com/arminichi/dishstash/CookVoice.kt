@@ -2,6 +2,8 @@ package com.arminichi.dishstash
 
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.MediaPlayer
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -11,11 +13,14 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.io.IOException
 import java.util.Locale
 
 /**
- * Hands-free cooking: reads a step aloud with the phone's voice, and listens for "next" with the phone's own speech
+ * Hands-free cooking: plays a step read by the server's AI, or reads it with the phone's own voice, and listens for "next" with the phone's own speech
  * recognition. Nothing is recorded or sent to the Dishstash server.
  */
 class CookVoice(private val context: Context, private val tell: (method: String, said: String) -> Unit) {
@@ -25,6 +30,7 @@ class CookVoice(private val context: Context, private val tell: (method: String,
     private val waiting = mutableListOf<() -> Unit>()
     private var speaking: MethodChannel.Result? = null
     private var utterance = 0
+    private var player: MediaPlayer? = null
 
     private var ears: SpeechRecognizer? = null
     private var wanted = false
@@ -40,9 +46,53 @@ class CookVoice(private val context: Context, private val tell: (method: String,
 
     // speaking ---------------------------------------------------------------------------------------------------
 
+    fun play(sound: ByteArray, result: MethodChannel.Result) {
+        stopListening()
+        quiet()
+        speaking = result
+        val file = File(context.cacheDir, "step.mp3")
+        val playing = MediaPlayer()
+        player = playing
+        playing.setOnCompletionListener { if (player === it) finishSpeaking("done") }
+        playing.setOnErrorListener { it, _, _ ->
+            if (player === it) finishSpeaking("error")
+            true
+        }
+        playing.setOnPreparedListener { if (player === it) it.start() }
+        try {
+            file.writeBytes(sound)
+            playing.setAudioAttributes(
+                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build(),
+            )
+            playing.setDataSource(file.absolutePath)
+            playing.prepareAsync()
+        } catch (e: IOException) {
+            finishSpeaking("error")
+        } catch (e: IllegalStateException) {
+            finishSpeaking("error")
+        }
+    }
+
+    /** Whatever is being said stops. */
+    private fun quiet() {
+        player?.release()
+        player = null
+        voice?.stop()
+        finishSpeaking("stopped")
+    }
+
+    /** The best voice this phone has for a language: its natural ones first, not the default robot. */
+    private fun bestVoice(tts: TextToSpeech, wanted: Locale): Voice? = try {
+        tts.voices.orEmpty()
+            .filter { it.locale.language == wanted.language && TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features }
+            .maxWithOrNull(compareBy({ it.quality }, { it.isNetworkConnectionRequired }, { it.locale.country == wanted.country }))
+    } catch (e: RuntimeException) {
+        null // some voice engines fail to list their voices
+    }
+
     fun speak(text: String, code: String, result: MethodChannel.Result) {
         stopListening()
-        finishSpeaking("stopped")
+        quiet()
         speaking = result
         withVoice {
             val tts = voice
@@ -52,6 +102,8 @@ class CookVoice(private val context: Context, private val tell: (method: String,
                 return@withVoice
             }
             tts.language = locale(code)
+            bestVoice(tts, locale(code))?.let { tts.voice = it }
+            tts.setSpeechRate(0.95f)
             utterance++
             val said = tts.speak(text.take(TextToSpeech.getMaxSpeechInputLength() - 1), TextToSpeech.QUEUE_FLUSH, null, "$utterance")
             if (said != TextToSpeech.SUCCESS) finishSpeaking("no-voice")
@@ -184,8 +236,7 @@ class CookVoice(private val context: Context, private val tell: (method: String,
     /** Quiet: stops talking and listening. */
     fun hush() {
         stopListening()
-        voice?.stop()
-        finishSpeaking("stopped")
+        quiet()
     }
 
     fun close() {

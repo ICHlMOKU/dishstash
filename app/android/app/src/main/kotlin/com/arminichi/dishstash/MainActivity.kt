@@ -153,6 +153,7 @@ class MainActivity : FlutterActivity() {
                     }
                 }
                 "speak" -> cookVoice.speak(call.argument<String>("text") ?: "", call.argument<String>("language") ?: "en", result)
+                "play" -> cookVoice.play(call.argument<ByteArray>("sound") ?: ByteArray(0), result)
                 "listen" -> {
                     cookVoice.listen(call.argument<String>("language") ?: "en")
                     result.success(null)

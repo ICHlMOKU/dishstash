@@ -3,6 +3,15 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.14.1] - 2026-12-27
+
+### Added
+- **A natural voice for hands-free cooking**, read by ChatGPT or Google Gemini, whichever is switched on in Smart
+  import, in Persian and the other languages too. Each step is read once and kept, and reading a whole recipe is one
+  AI use. With neither (Claude and Ollama have no voice), the phone's best voice is used instead of its default one.
+- **Set a timer** is always there in cooking mode, for any time, also on steps that don't say how long.
+- Timer buttons in the recipe's **Steps** tab, and running timers show on the recipe page.
+
 ## [1.14.0] - 2026-12-27
 
 ### Added

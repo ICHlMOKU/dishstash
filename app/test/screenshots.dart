@@ -325,6 +325,9 @@ const _translated = {
   ],
 };
 
+/// The steps the fake server's AI was asked to read aloud.
+final _aloud = <String>[];
+
 /// The fake server can't be reached.
 bool _down = false;
 
@@ -352,6 +355,9 @@ http.Client _fakeServer() {
       _marks['cooked'] = (_marks['cooked'] as int) + (request.method == 'POST' ? 1 : -1);
       _marks['last_cooked'] = '2026-12-26T08:00:00Z';
       body = _marks;
+    } else if (path == '/api/recipes/1/speech') {
+      _aloud.add('${(jsonDecode(request.body) as Map)['text']}');
+      return http.Response.bytes([0xFF, 0xFB, 0x90, 0x00], 200, headers: {'content-type': 'audio/mpeg'});
     } else if (path == '/api/recipes/1/translate') {
       _marks['translations'] = ['fa']; // kept beside the recipe, as the server does
       body = _translated;
@@ -949,7 +955,7 @@ void main() {
     const channel = MethodChannel('dishstash/native');
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
       calls.add(call.method == 'speak' ? 'speak ${(call.arguments as Map)['text']}' : call.method);
-      return switch (call.method) { 'startTimer' => 'ok', 'mayListen' => true, 'speak' => 'done', _ => null };
+      return switch (call.method) { 'startTimer' => 'ok', 'mayListen' => true, 'speak' || 'play' => 'done', _ => null };
     });
     Future<void> hear(String said) async {
       await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
@@ -964,14 +970,17 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('hands-free')));
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pump(const Duration(milliseconds: 100));
-    expect(calls, containsAllInOrder(['mayListen', startsWith('speak Joojeh Kabab'), 'listen']));
+    expect(calls, containsAllInOrder(['mayListen', 'play', 'listen']));
+    expect(_aloud.first, startsWith('Joojeh Kabab'));
     await hear('next');
     await hear('put the next tray in');
     expect(find.text('Step 1 of 4'), findsOneWidget);
     await hear('next');
     await hear('next step please');
     expect(find.text('Step 3 of 4'), findsOneWidget);
-    expect(calls.where((c) => c.startsWith('speak Thread onto skewers')), hasLength(1));
+    expect(_aloud.where((t) => t.startsWith('Thread onto skewers')), hasLength(1), reason: 'fetched ahead, once');
+    expect(calls.where((c) => c.startsWith('speak')), isEmpty, reason: "the AI's voice, not the phone's");
+    expect(find.byKey(const ValueKey('set-timer')), findsOneWidget);
     await tester.tap(find.text('Start 10 min'));
     await tester.pump(const Duration(milliseconds: 100));
     expect(calls, contains('startTimer'));
@@ -985,6 +994,38 @@ void main() {
     expect(CookTimers.instance.timers, isEmpty);
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
     await _finish(tester, state);
+  });
+
+  testWidgets('a timer from the Steps tab, and any time on a step that names none', (tester) async {
+    await _prepare(tester);
+    const channel = MethodChannel('dishstash/native');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async => call.method == 'startTimer' ? 'ok' : null);
+    final state = _state();
+    await tester.pumpWidget(_app(state, const RecipeScreen(recipeId: 1)));
+    await _settle(tester);
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -440));
+    await _settle(tester);
+    await tester.tap(find.text('Steps'));
+    await _settle(tester);
+    await tester.ensureVisible(find.text('Start 10 min'));
+    await _settle(tester);
+    await tester.tap(find.text('Start 10 min'));
+    await _shoot(tester, '04k_steps_timer');
+    expect(CookTimers.instance.timers.single.label, 'Step 3 · Joojeh Kabab');
+    await CookTimers.instance.cancel(CookTimers.instance.timers.single);
+    await _finish(tester, state);
+
+    await _prepare(tester);
+    final cookState = _state();
+    await tester.pumpWidget(_app(cookState, CookScreen(recipe: Recipe.fromJson(Map<String, dynamic>.from(_detail)), factor: 1)));
+    await tester.tap(find.text('Set a timer'));
+    await _shoot(tester, '05c_pick_timer');
+    await tester.tap(find.text('5 min'));
+    await _settle(tester);
+    expect(CookTimers.instance.timers, hasLength(1));
+    await CookTimers.instance.cancel(CookTimers.instance.timers.single);
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
+    await _finish(tester, cookState);
   });
 
   testWidgets('smart import: one card per AI, dragged into a new order', (tester) async {

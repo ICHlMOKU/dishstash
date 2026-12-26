@@ -22,7 +22,7 @@ Weights and liquids convert directly. Cups and spoons of common ingredients (flo
 
 ### Timers
 
-When a step has a time in it ("simmer for 20 minutes", "۲۰ دقیقه"), a **Start 20 min** button appears under it. The timer rings like an alarm, also with Dishstash closed or the phone locked, until you tap **Stop**. For "10 to 12 minutes" it runs for 10, so you look in time. Several can run at once; they show at the bottom of the app.
+When a step has a time in it ("simmer for 20 minutes", "۲۰ دقیقه"), a **Start 20 min** button appears under it, in the **Steps** tab and in cooking mode. Cooking mode also always has **Set a timer** (or **Other time**), for any time you like. The timer rings like an alarm, also with Dishstash closed or the phone locked, until you tap **Stop**. For "10 to 12 minutes" it runs for 10, so you look in time. Several can run at once; they show at the bottom of the app.
 
 The first timer asks to show notifications. If you say no, your phone's own Clock app runs the timer instead.
 
@@ -39,7 +39,9 @@ Tap the **microphone** at the top. Dishstash reads each step aloud, then listens
 | **ingredients** / مواد | reads the ingredients |
 | **stop** / بس | turns hands-free off |
 
-Only the command on its own counts, so talking in the kitchen doesn't turn the page. The voice and the listening are your phone's own: which languages it can speak and understand depends on the phone, and some phones beep when they start listening. Nothing is recorded or sent to your server. If your phone has no voice for the recipe's language, translate the recipe first.
+Only the command on its own counts, so talking in the kitchen doesn't turn the page. The listening is your phone's own: which languages it understands depends on the phone, and some phones beep when they start listening. Nothing you say is recorded or sent to your server.
+
+**The voice** is an AI's when ChatGPT or Google Gemini is switched on in [Smart import](Smart-import) (the first of the two in your order). It reads in the recipe's language, Persian included. Reading a whole recipe counts as one AI use, and each step is kept on the server, so cooking it again costs nothing. ChatGPT's voice costs a few cents per recipe the first time; Gemini's is free on its free tier. ChatGPT's reading is checked against the step, so a wrong number is never read out. Claude and Ollama have no voice: with only those, or without a connection, your phone reads with the best voice it has. (Better ones can be added in Android's settings under Text-to-speech output.)
 
 ## Favourites, "I cooked it" and your own note
 

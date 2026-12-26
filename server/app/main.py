@@ -153,7 +153,7 @@ def privacy():
         "<ul>"
         "<li>The web pages and posts people save recipes from are fetched from those sites.</li>"
         "<li>When an AI is switched on, a recipe's text (and, to read a video, its sound) goes to the AI service the "
-        "admin or the person chose, to be read or translated.</li>"
+        "admin or the person chose, to be read, translated or read aloud.</li>"
         "<li>When cloud storage is connected, recipe photos and videos (and, for the server's storage, its backups) "
         "go to that storage.</li>"
         "</ul>"

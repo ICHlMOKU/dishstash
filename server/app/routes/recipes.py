@@ -8,11 +8,11 @@ import hashlib
 import json
 import secrets
 
-from fastapi import APIRouter, Body, Depends, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Body, Depends, File, HTTPException, Request, Response, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
-from .. import ai, ai_providers, auth, cloud, db, fridge, images, nutrition, quota, store, translate, videos
+from .. import ai, ai_providers, auth, cloud, db, fridge, images, nutrition, quota, speech, store, translate, videos
 
 router = APIRouter(prefix="/api")
 log = logging.getLogger("dishstash.recipes")
@@ -237,6 +237,46 @@ async def translate_recipe(recipe_id: int, body: Into, user=Depends(auth.current
         raise HTTPException(422, "The AI left some of the recipe out, so the translation wasn't kept. Try again.") from exc
     quota.count_ai(user["id"])
     return result
+
+
+class Aloud(BaseModel):
+    text: str
+    language: str = "en"
+
+
+_read_today: set[tuple[int, int, str]] = set()  # (person, recipe, day): one recipe read aloud is one AI use a day
+
+
+def _say_for(user_id: int, text: str, language: str) -> bytes:
+    with ai_providers.acting_for(user_id):
+        return speech.say(text, language)
+
+
+@router.post("/recipes/{recipe_id}/speech")
+async def read_aloud(recipe_id: int, body: Aloud, user=Depends(auth.current_user)):
+    """A step in a natural voice, as an MP3. 503 when no AI with a voice is on: the phone then uses its own."""
+    store.get_visible_recipe(recipe_id, user["id"])
+    text = " ".join(body.text.split())
+    if not text or len(text) > speech.MAX_TEXT:
+        raise HTTPException(400, "There's nothing to read, or too much at once.")
+    with ai_providers.acting_for(user["id"]):
+        sound = speech.kept(text, body.language)
+        if sound is None and not speech.available():
+            raise HTTPException(503, "No AI with a voice is switched on. ChatGPT and Google Gemini have one.")
+    if sound is None:
+        counted = (user["id"], recipe_id, quota.today())
+        if counted not in _read_today:
+            refusal = quota.ai_refusal(user["id"])
+            if refusal:
+                raise HTTPException(429, refusal)
+        try:
+            sound = await run_in_threadpool(_say_for, user["id"], text, body.language)
+        except ai.AIUnavailable as exc:
+            raise HTTPException(503, str(exc)) from exc
+        if counted not in _read_today:
+            _read_today.add(counted)
+            quota.count_ai(user["id"])
+    return Response(sound, media_type="audio/mpeg")
 
 
 @router.post("/recipes/{recipe_id}/copy")

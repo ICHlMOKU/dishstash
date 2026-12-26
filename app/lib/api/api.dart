@@ -129,6 +129,16 @@ class Api {
         ), timeout: timeout);
   }
 
+  /// Like [post], for an answer that is a sound rather than words.
+  Future<Uint8List> postForBytes(String path, Object body, Duration timeout) async {
+    final data = await _send('POST $path', () => _client.post(
+          _uri(path),
+          headers: {..._headers, 'Content-Type': 'application/json'},
+          body: jsonEncode(body),
+        ), timeout: timeout, bytes: true);
+    return data as Uint8List;
+  }
+
   Future<dynamic> put(String path, [Object? body]) {
     return _send('PUT $path', () => _client.put(
           _uri(path),
@@ -175,9 +185,9 @@ class Api {
   }
 
   /// Sends one request; [what] ("GET /api/recipes") names it in the phone's log when it fails.
-  Future<dynamic> _send(String what, Future<http.Response> Function() call, {Duration timeout = _timeout}) async {
+  Future<dynamic> _send(String what, Future<http.Response> Function() call, {Duration timeout = _timeout, bool bytes = false}) async {
     try {
-      final data = await _exchange(what, call, timeout);
+      final data = await _exchange(what, call, timeout, bytes);
       kept?.reached();
       return data;
     } on ApiException catch (e) {
@@ -192,7 +202,7 @@ class Api {
     }
   }
 
-  Future<dynamic> _exchange(String what, Future<http.Response> Function() call, Duration timeout) async {
+  Future<dynamic> _exchange(String what, Future<http.Response> Function() call, Duration timeout, bool bytes) async {
     http.Response response;
     try {
       response = await call().timeout(timeout);
@@ -212,6 +222,7 @@ class Api {
       AppLog.warning('$what: secure connection failed (${e.message})', source: 'server');
       throw ApiException("Your server's secure connection failed. Check the address starts with the right https or http.", 0, 'secure');
     }
+    if (bytes && response.statusCode == 200) return response.bodyBytes;
     final text = utf8.decode(response.bodyBytes);
     dynamic data;
     if (text.isNotEmpty) {

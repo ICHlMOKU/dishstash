@@ -15,3 +15,5 @@ av>=15,<19
 # deno: YouTube hands its video addresses out behind a JavaScript puzzle; without a runtime to solve it yt-dlp
 # sees only some of a video's files, or none (2026-12-27: "Requested format is not available").
 yt-dlp[default,curl-cffi,deno]>=2026.12.12
+# ChatGPT's voice speaks over a web socket (OpenAI's plain reading endpoint closes on 6 January 2027)
+websockets>=14

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 /// Phone features handled by MainActivity.kt: links shared into the app, the share sheet,
@@ -79,6 +80,9 @@ class Native {
   /// [language] ("en", "fa"…).
   static Future<String> speak(String text, String language) async =>
       await _ask<String>('speak', {'text': text, 'language': language}) ?? 'no-voice';
+
+  /// Plays a step read by the server's AI and comes back when it's finished: "done", "stopped", or "error".
+  static Future<String> play(Uint8List sound) async => await _ask<String>('play', {'sound': sound}) ?? 'error';
 
   static Future<void> listen(String language) => _ask<void>('listen', {'language': language});
 

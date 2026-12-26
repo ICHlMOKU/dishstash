@@ -176,3 +176,89 @@ def test_marks_travel_with_an_export(people, tmp_path):
     full = other.get(f"/api/recipes/{copied['id']}").json()
     assert full["favourite"] and full["my_note"] == "Hotter oven" and full["cooked"] == 1
     json.dumps(full)
+
+
+def _pcm(seconds=0.3):
+    return b"\x10\x00" * int(24000 * seconds)
+
+
+def test_reading_aloud_must_be_the_step_itself():
+    from app.speech import faithful
+
+    assert faithful("Grill for 10 to 12 minutes.", "Grill for ten to twelve minutes.")
+    assert faithful("۲۰ دقیقه بپزید.", "بیست دقیقه بپزید")
+    assert not faithful("Grill for 10 to 12 minutes.", "Grill for 20 to 12 minutes.")  # another number
+    assert not faithful("Grill the chicken for 10 minutes.", "Sure! That sounds delicious, enjoy your meal.")
+    assert not faithful("Grill it.", "")
+
+
+def test_a_step_is_read_by_chatgpt_or_gemini_once_and_kept(people, monkeypatch):
+    import base64
+
+    from app import ai_providers, db, speech
+
+    owner, other = people
+    recipe = write(owner, "Read me", ["1 egg"], ["Boil the egg for 7 minutes."])
+    url = f"/api/recipes/{recipe['id']}/speech"
+    on = []
+    monkeypatch.setattr(ai_providers, "active", lambda: on)
+    # Claude has no voice: the phone is told so and uses its own
+    on.append(ai_providers.Provider("claude", True, key="k", model="m"))
+    assert owner.post(url, json={"text": "Boil the egg."}).status_code == 503
+
+    sent, answers = [], []
+
+    class Socket:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def send(self, message):
+            sent.append(json.loads(message))
+
+        def recv(self, timeout=None):
+            return json.dumps(self.events.pop(0))
+
+    def connect(address, key):
+        assert key == "sk-test" and "gpt-realtime-2.1-mini" in address
+        socket = Socket()
+        socket.events = [
+            {"type": "session.created"},
+            {"type": "response.output_audio.delta", "delta": base64.b64encode(_pcm()).decode()},
+            {"type": "response.output_audio_transcript.done", "transcript": answers.pop(0)},
+            {"type": "response.done", "response": {"status": "completed"}},
+        ]
+        return socket
+
+    monkeypatch.setattr(speech, "_connect", connect)
+    on.append(ai_providers.Provider("openai", True, key="sk-test", model="gpt-5.4-mini"))
+    answers += ["Boil the egg for 9 minutes.", "Boil the egg for seven minutes."]  # read wrong once, then right
+    used = lambda: db.one("SELECT COALESCE(SUM(count), 0) AS n FROM ai_usage u JOIN users p ON p.id = u.user_id "
+                          "WHERE p.username = 'robin'")["n"]
+    before = used()
+    first = owner.post(url, json={"text": "Boil the egg for 7 minutes."})
+    assert first.status_code == 200 and first.headers["content-type"] == "audio/mpeg" and len(first.content) > 500
+    assert answers == [] and "7 minutes" in sent[1]["response"]["input"][0]["content"][0]["text"]
+    assert owner.post(url, json={"text": "Boil the egg for 7 minutes."}).content == first.content  # kept: not asked again
+    answers.append("Peel it.")
+    assert owner.post(url, json={"text": "Peel it."}).status_code == 200
+    assert used() == before + 1  # a whole recipe is one AI use
+    assert other.post(url, json={"text": "Peel it."}).status_code == 404  # not their recipe
+
+    # read wrong twice: no sound at all rather than a wrong step
+    answers += ["Fry it.", "Bake a cake for everyone."]
+    assert owner.post(url, json={"text": "Rinse under cold water until cool."}).status_code == 503
+
+    on[:] = [ai_providers.Provider("gemini", True, key="g", model="m")]
+    asked = []
+
+    def gemini(provider, method, address, timeout, **kwargs):
+        asked.append((address, kwargs["json"]))
+        return {"candidates": [{"content": {"parts": [{"inlineData": {"data": base64.b64encode(speech._wav(_pcm())).decode()}}]}}]}
+
+    monkeypatch.setattr(ai_providers, "_send", gemini)
+    assert owner.post(url, json={"text": "تخم‌مرغ را بپزید.", "language": "fa"}).status_code == 200
+    assert asked[0][0].endswith("gemini-3.8-flash-tts:generateContent")
+    assert asked[0][1]["contents"][0]["parts"][0]["text"] == "تخم‌مرغ را بپزید."

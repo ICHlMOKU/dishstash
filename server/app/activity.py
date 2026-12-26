@@ -38,6 +38,7 @@ _ACTIONS: list[tuple[str, str, str | None]] = [
     ("POST", r"/api/recipes/(\d+)/translate", "read recipe {0} in another language"),
     ("POST", r"/api/recipes/cookable", "looked for recipes to cook with what's at home"),
     ("POST", r"/api/offline", None),
+    ("POST", r"/api/recipes/(\d+)/speech", None),
     ("POST", r"/api/recipes/(\d+)/nutrition", "asked for nutrition for recipe {0}"),
     ("POST", r"/api/recipes/(\d+)/cheaper", "asked for cheaper swaps for recipe {0}"),
     ("POST", r"/api/recipes/(\d+)/cheaper/apply", "applied cheaper swaps to recipe {0}"),

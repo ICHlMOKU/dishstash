@@ -7,13 +7,14 @@ import '../native.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../util/app_log.dart';
-import '../util/cook_timers.dart';
 import '../util/format.dart';
 import '../util/step_amounts.dart';
 import '../util/step_times.dart';
+import '../util/step_voice.dart';
 import '../util/units.dart';
 import '../util/voice_commands.dart';
 import '../widgets/common.dart';
+import '../widgets/timer_sheet.dart';
 import '../widgets/timers_bar.dart';
 import '../widgets/translate_sheet.dart';
 
@@ -42,6 +43,10 @@ class _CookScreenState extends State<CookScreen> {
   bool _handsFree = false;
   bool _listening = false;
   bool _toldNoVoice = false;
+
+  /// The server's AI voice, and whether it's the one talking now.
+  StepVoice? _voice;
+  bool _aiVoice = false;
 
   /// Goes up with everything new that is said or shown, so an answer to an older one is ignored.
   int _turn = 0;
@@ -76,11 +81,7 @@ class _CookScreenState extends State<CookScreen> {
 
   // timers -----------------------------------------------------------------------------------------------------------
 
-  Future<void> _startTimer(int page, StepTime time) async {
-    final problem = await CookTimers.instance.start('Step $page · ${widget.recipe.title}', time.duration);
-    if (!mounted) return;
-    showMessage(context, problem ?? 'Timer set for ${shortTime(time.duration)}. It rings with the app closed too.');
-  }
+  String get _timerLabel => _page == 0 ? widget.recipe.title : 'Step $_page · ${widget.recipe.title}';
 
   // hands-free -------------------------------------------------------------------------------------------------------
 
@@ -149,7 +150,7 @@ class _CookScreenState extends State<CookScreen> {
         if (times.isEmpty) {
           unawaited(_say(_persian ? 'این مرحله زمان ندارد.' : 'This step has no time in it.'));
         } else {
-          unawaited(_startTimer(_page, times.first));
+          unawaited(startTimer(context, _timerLabel, times.first.duration));
           unawaited(_say(_persian ? 'تایمر روشن شد.' : 'Timer started.'));
         }
       case VoiceCommand.stop:
@@ -165,20 +166,31 @@ class _CookScreenState extends State<CookScreen> {
         .join('.\n');
   }
 
-  Future<void> _sayPage() {
-    if (_page > 0) return _say(_stepText(_page));
-    return _say(_persian
+  Future<void> _sayPage() => _say(_pageAloud(_page));
+
+  String _pageAloud(int page) {
+    if (page > 0) return _stepText(page);
+    return _persian
         ? '${widget.recipe.title}. مواد را آماده کنید و بعد بگویید: بعدی.'
         : widget.language == 'en'
             ? '${widget.recipe.title}. Get your ingredients ready, then say: next.'
-            : widget.recipe.title);
+            : widget.recipe.title;
   }
 
   /// Reads [text] aloud, then listens.
   Future<void> _say(String text) async {
     final turn = ++_turn;
     setState(() => _listening = false);
-    final how = await Native.speak(text, widget.language);
+    final state = AppScope.read(context);
+    final voice = state.aiEnabled ? _voice ??= StepVoice(state.api, widget.recipe.id, widget.language) : null;
+    // a new recipe's first step takes a few seconds; after that the next one is fetched while this one is read
+    final sound = await voice?.fetch(text).timeout(const Duration(seconds: 15), onTimeout: () => null);
+    if (!mounted || !_handsFree || turn != _turn) return;
+    if (voice != null && _page < _pageCount - 1) unawaited(voice.fetch(_pageAloud(_page + 1)));
+    setState(() => _aiVoice = sound != null);
+    var how = sound == null ? 'error' : await Native.play(sound);
+    if (!mounted || !_handsFree || turn != _turn) return;
+    if (how == 'error') how = await Native.speak(text, widget.language);
     if (!mounted || !_handsFree || turn != _turn) return;
     if (how == 'no-voice' && !_toldNoVoice) {
       _toldNoVoice = true;
@@ -342,28 +354,35 @@ class _CookScreenState extends State<CookScreen> {
                 },
               ),
             ),
-            if (times.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
-                child: Wrap(
-                  spacing: 10,
-                  runSpacing: 8,
-                  children: [
-                    for (final time in times)
-                      ActionChip(
-                        avatar: const Icon(Icons.timer_outlined, size: 20),
-                        label: Text('Start ${shortTime(time.duration)}'),
-                        onPressed: () => _startTimer(_page, time),
-                      ),
-                  ],
-                ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
+              child: Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 10,
+                runSpacing: 8,
+                children: [
+                  for (final time in times)
+                    ActionChip(
+                      avatar: const Icon(Icons.timer_outlined, size: 20),
+                      label: Text('Start ${shortTime(time.duration)}'),
+                      onPressed: () => startTimer(context, _timerLabel, time.duration),
+                    ),
+                  // always there: many recipes never say how long
+                  ActionChip(
+                    key: const ValueKey('set-timer'),
+                    avatar: Icon(times.isEmpty ? Icons.timer_outlined : Icons.more_time_rounded, size: 20),
+                    label: Text(times.isEmpty ? 'Set a timer' : 'Other time'),
+                    onPressed: () => pickTimer(context, _timerLabel),
+                  ),
+                ],
               ),
+            ),
             if (_handsFree)
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
                 child: Text(
                   !_listening
-                      ? 'Reading…'
+                      ? (_aiVoice ? 'Reading with an AI voice…' : 'Reading…')
                       : _persian
                           ? 'بگویید: بعدی، قبلی، دوباره، تایمر، مواد، بس'
                           : 'Say: next, back, repeat, timer, ingredients or stop',
