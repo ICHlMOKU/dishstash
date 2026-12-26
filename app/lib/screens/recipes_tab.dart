@@ -5,10 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
-import '../util/categories.dart';
-import '../util/diets.dart';
 import '../util/format.dart';
-import '../widgets/category_sheet.dart';
 import '../widgets/common.dart';
 import '../widgets/import_jobs.dart';
 import 'add_sheet.dart';
@@ -38,12 +35,6 @@ class _RecipesTabState extends State<RecipesTab> {
   List<RecipeSummary>? _recipes;
   String _sort = 'new';
   String _filter = 'all';
-
-  /// The kind of dish shown, or null for all of them.
-  String? _category;
-
-  /// The diet shown, or null for all. Together with [_category]: keto sauces.
-  String? _diet;
   int _loadedVersion = -1;
   String? _error;
 
@@ -150,21 +141,10 @@ class _RecipesTabState extends State<RecipesTab> {
     final theme = Theme.of(context);
     final all = _recipes;
     final searching = _search.text.trim().isNotEmpty;
-    // still loading, or a search without any: the choice waits
-    final category = all != null && categoriesOf(all).any((c) => c.$1 == _category) ? _category : null;
-    final inCategory = category == null ? all : all?.where((recipe) => recipe.category == category).toList();
-    final diets = inCategory == null ? const <(String, int)>[] : dietsOf(inCategory);
-    final diet = diets.any((d) => d.$1 == _diet) ? _diet : null;
-    // each row counts what the other one leaves: with Keto on, Sauces says how many keto sauces there are
-    final categories = all == null
-        ? const <(String, int)>[]
-        : categoriesOf(diet == null ? all : all.where((recipe) => recipe.diets.contains(diet)).toList());
-    final picked = diet == null ? inCategory : inCategory?.where((recipe) => recipe.diets.contains(diet)).toList();
-    final filters = picked == null ? const <_Filter>[] : _filters(picked);
+    final filters = all == null ? const <_Filter>[] : _filters(all);
     if (!filters.any((filter) => filter.id == _filter)) _filter = 'all';
-    final shown = picked?.where(_matches).toList();
-    final everything = category == null && diet == null;
-    final newest = !searching && everything && _filter == 'all' && _sort == 'new' && all != null && all.length >= _newestRowFrom
+    final shown = all?.where(_matches).toList();
+    final newest = !searching && _filter == 'all' && _sort == 'new' && all != null && all.length >= _newestRowFrom
         ? all.take(8).toList()
         : const <RecipeSummary>[];
     return RefreshIndicator(
@@ -209,24 +189,6 @@ class _RecipesTabState extends State<RecipesTab> {
               ),
             ),
           ),
-          if (categories.length > 1 || category != null)
-            SliverToBoxAdapter(
-              child: _PillRow(
-                key: const ValueKey('categories'),
-                pills: [for (final (id, count) in categories) (id, categoryNames[id]!, categoryPicture(id), count)],
-                selected: category,
-                onSelect: (id) => setState(() => _category = id == category ? null : id),
-              ),
-            ),
-          if (diets.isNotEmpty)
-            SliverToBoxAdapter(
-              child: _PillRow(
-                key: const ValueKey('diets'),
-                pills: [for (final (id, count) in diets) (id, dietNames[id]!, dietPicture(id), count)],
-                selected: diet,
-                onSelect: (id) => setState(() => _diet = id == diet ? null : id),
-              ),
-            ),
           if (filters.length > 1)
             SliverToBoxAdapter(
               child: _FilterRow(
@@ -236,7 +198,7 @@ class _RecipesTabState extends State<RecipesTab> {
               ),
             ),
           const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.only(top: 8), child: ImportJobsStrip())),
-          if (!searching && everything && all != null && all.isNotEmpty)
+          if (!searching && all != null && all.isNotEmpty)
             SliverToBoxAdapter(
               child: _FridgeTile(
                 onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const FridgeScreen())),
@@ -277,9 +239,7 @@ class _RecipesTabState extends State<RecipesTab> {
             ],
             SliverToBoxAdapter(
               child: _SectionHeader(
-                title: !everything
-                    ? [if (diet != null) dietNames[diet]!, if (category != null) categoryNames[category]!].join(' · ')
-                    : searching ? 'Found' : (newest.isNotEmpty ? 'All recipes' : 'Your recipes'),
+                title: searching ? 'Found' : (newest.isNotEmpty ? 'All recipes' : 'Your recipes'),
                 count: shown.length,
               ),
             ),
@@ -396,40 +356,6 @@ class _SearchBar extends StatelessWidget {
               child: Icon(Icons.swap_vert_rounded, color: scheme.onSurface),
             ),
           ),
-        ],
-      ),
-    );
-  }
-}
-
-/// The kinds of dishes you have, or the diets they fit, scrolling sideways. Tap one to see only those, again for all.
-class _PillRow extends StatelessWidget {
-  const _PillRow({super.key, required this.pills, required this.selected, required this.onSelect});
-
-  /// Id, name, picture and how many recipes.
-  final List<(String, String, String, int)> pills;
-  final String? selected;
-  final ValueChanged<String> onSelect;
-
-  @override
-  Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-      child: Row(
-        children: [
-          for (final (id, name, picture, count) in pills)
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: PicturePill(
-                key: ValueKey('pill-$id'),
-                picture: picture,
-                label: name,
-                count: count,
-                selected: id == selected,
-                onTap: () => onSelect(id),
-              ),
-            ),
         ],
       ),
     );

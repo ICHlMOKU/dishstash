@@ -14,7 +14,9 @@ The **Plan** tab: pick a day and a meal (breakfast, lunch, dinner, snack), then 
 
 ## Folders
 
-The **Folders** tab: **New folder**, then **Add recipes** you saved, or save new ones straight into it.
+The **Folders** tab has your own folders at the top, under **My folders**. Below them your recipes are sorted by themselves, [by dish](Save-recipes#categories) and [by diet](Save-recipes#diets).
+
+Tap **New folder**, then **Add recipes** you saved, or save new ones straight into it.
 
 ## Sharing with family
 

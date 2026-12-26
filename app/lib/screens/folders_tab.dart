@@ -1,11 +1,16 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../api/api.dart';
 import '../api/models.dart';
 import '../state/app_state.dart';
+import '../util/categories.dart';
+import '../util/diets.dart';
 import '../widgets/common.dart';
 import 'folder_screen.dart';
+import 'sorted_screen.dart';
 
-/// Your folders, and folders other people shared with you.
+/// Every way your recipes are put together: the folders you make (and ones shared with you), and below them the kinds
+/// of dishes and the diets, which fill themselves.
 class FoldersTab extends StatefulWidget {
   const FoldersTab({super.key});
 
@@ -15,6 +20,7 @@ class FoldersTab extends StatefulWidget {
 
 class _FoldersTabState extends State<FoldersTab> {
   List<FolderSummary>? _folders;
+  List<RecipeSummary> _recipes = const [];
   int _loadedVersion = -1;
   String? _error;
 
@@ -28,7 +34,19 @@ class _FoldersTabState extends State<FoldersTab> {
     }
   }
 
-  Future<void> _load() async {
+  Future<void> _load() => Future.wait([_loadFolders(), _loadRecipes()]);
+
+  /// For the dishes and diets. Without it the folders still show.
+  Future<void> _loadRecipes() async {
+    try {
+      final data = await AppScope.read(context).api.get('/api/recipes');
+      if (mounted) setState(() => _recipes = listOf(data, RecipeSummary.fromJson));
+    } on ApiException {
+      // already in the log; the folders say when the server can't be reached
+    }
+  }
+
+  Future<void> _loadFolders() async {
     try {
       final data = await AppScope.read(context).api.get('/api/folders');
       if (!mounted) return;
@@ -60,9 +78,13 @@ class _FoldersTabState extends State<FoldersTab> {
     await _load();
   }
 
+  void _show(SortedScreen screen) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
+
   @override
   Widget build(BuildContext context) {
     final folders = _folders;
+    final categories = categoriesOf(_recipes);
+    final diets = dietsOf(_recipes);
     return Scaffold(
       body: RefreshIndicator(
         onRefresh: _load,
@@ -94,34 +116,157 @@ class _FoldersTabState extends State<FoldersTab> {
               )
             else if (folders == null)
               const SliverFillRemaining(hasScrollBody: false, child: Center(child: CircularProgressIndicator()))
-            else if (folders.isEmpty)
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: EmptyState(
-                  icon: Icons.folder_open_outlined,
-                  title: 'Sort recipes into folders',
-                  message: 'Make folders like "Weeknight dinners" or "Baking", and share them with family so you all add to the same one.',
-                  action: FilledButton.icon(onPressed: _create, icon: const Icon(Icons.add), label: const Text('New folder')),
-                ),
-              )
-            else
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
-                sliver: SliverGrid(
-                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                    maxCrossAxisExtent: 240,
-                    mainAxisSpacing: 20,
-                    crossAxisSpacing: 14,
-                    childAspectRatio: 0.78,
-                  ),
-                  delegate: SliverChildBuilderDelegate(
-                    (context, index) => _FolderTile(folder: folders[index], onTap: () => _open(folders[index].id)),
-                    childCount: folders.length,
+            else ...[
+              const _Heading('My folders'),
+              SliverToBoxAdapter(
+                child: SizedBox(
+                  height: 206,
+                  child: ListView(
+                    key: const ValueKey('my-folders'),
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    children: [
+                      for (final folder in folders)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 14),
+                          child: SizedBox(width: 150, child: _FolderTile(folder: folder, onTap: () => _open(folder.id))),
+                        ),
+                      SizedBox(width: 150, child: _NewFolderTile(first: folders.isEmpty, onTap: _create)),
+                    ],
                   ),
                 ),
               ),
+              if (categories.isNotEmpty) ...[
+                const _Heading('By dish', 'Recipes go in by themselves'),
+                _SortedGrid(
+                  tiles: [for (final (id, count) in categories) (id, categoryNames[id]!, categoryPicture(id), count)],
+                  onTap: (id) => _show(SortedScreen.category(id)),
+                ),
+              ],
+              if (diets.isNotEmpty) ...[
+                const _Heading('By diet', 'Worked out from the ingredients'),
+                _SortedGrid(
+                  tiles: [for (final (id, count) in diets) (id, dietNames[id]!, dietPicture(id), count)],
+                  onTap: (id) => _show(SortedScreen.diet(id)),
+                ),
+              ],
+              const SliverToBoxAdapter(child: SizedBox(height: 32)),
+            ],
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _Heading extends StatelessWidget {
+  const _Heading(this.title, [this.detail]);
+
+  final String title;
+  final String? detail;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return SliverToBoxAdapter(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title, style: theme.textTheme.titleLarge),
+            if (detail != null) Text(detail!, style: theme.textTheme.bodySmall),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The kinds of dishes, or the diets, two in a row: picture, name and how many recipes.
+class _SortedGrid extends StatelessWidget {
+  const _SortedGrid({required this.tiles, required this.onTap});
+
+  /// Id, name, picture and how many recipes.
+  final List<(String, String, String, int)> tiles;
+  final ValueChanged<String> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return SliverPadding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      sliver: SliverGrid(
+        gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+          maxCrossAxisExtent: 240,
+          mainAxisSpacing: 10,
+          crossAxisSpacing: 10,
+          mainAxisExtent: 24 + MediaQuery.textScalerOf(context).scale(48),
+        ),
+        delegate: SliverChildBuilderDelegate(
+          (context, index) {
+            final (id, name, picture, count) = tiles[index];
+            return Material(
+              key: ValueKey('sorted-$id'),
+              color: theme.colorScheme.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(18),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () => onTap(id),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Row(
+                    children: [
+                      Image.asset(picture, width: 38, height: 38, excludeFromSemantics: true),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall?.copyWith(height: 1.2)),
+                      ),
+                      const SizedBox(width: 6),
+                      Text('$count', style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w700)),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+          childCount: tiles.length,
+        ),
+      ),
+    );
+  }
+}
+
+/// The last tile among your folders: makes a new one.
+class _NewFolderTile extends StatelessWidget {
+  const _NewFolderTile({required this.first, required this.onTap});
+
+  /// There are no folders yet, so it says what they're for.
+  final bool first;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return GestureDetector(
+      key: const ValueKey('new-folder'),
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Container(
+              decoration: BoxDecoration(color: scheme.primaryContainer, borderRadius: BorderRadius.circular(18)),
+              alignment: Alignment.center,
+              child: Icon(Icons.create_new_folder_outlined, size: 36, color: scheme.onPrimaryContainer),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text('New folder', maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleLarge?.copyWith(fontSize: 17)),
+          Text(first ? 'Your own, to share too' : 'For anything you like', maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall),
+        ],
       ),
     );
   }

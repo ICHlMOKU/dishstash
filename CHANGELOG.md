@@ -3,6 +3,13 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.17.0] - 2026-12-27
+
+### Changed
+- **The Folders tab has everything in one place:** your own folders with **New folder**, then your recipes **By dish** and
+  **By diet**, which fill themselves. The rows for those are gone from the top of the Recipes tab.
+- Open a dish and narrow it down by diet, or open a diet and narrow it down by dish.
+
 ## [1.16.0] - 2026-12-27
 
 ### Added

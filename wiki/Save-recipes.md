@@ -21,26 +21,26 @@ Any recipe can be edited afterwards (⋮ → Edit recipe).
 ## Categories
 
 <p>
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/01b_category.png" width="40%" alt="Only the kebabs">
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/06b_category.png" width="40%" alt="Only the kebabs">
 <img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/04l_pick_category.png" width="40%" alt="Picking another category">
 </p>
 
-Every recipe is sorted by itself into the kind of dish it is: Rice, Kebabs, Stews & curries, Soups, Pizza, Pasta & noodles, Burgers & sandwiches, Breads, Sauces & dips, Salads, Chicken, Meat, Fish & seafood, Eggs & breakfast, Vegetables, Starters & snacks, Cakes & sweets, Drinks, Pickles & jams, or Other. The row at the top of the Recipes tab shows the ones you have, the fullest first. Tap one to see only those, and tap it again for everything. Search and the round buttons (Videos, Quick…) work inside a category too.
+Every recipe is sorted by itself into the kind of dish it is: Rice, Kebabs, Stews & curries, Soups, Pizza, Pasta & noodles, Burgers & sandwiches, Breads, Sauces & dips, Salads, Chicken, Meat, Fish & seafood, Eggs & breakfast, Vegetables, Starters & snacks, Cakes & sweets, Drinks, Pickles & jams, or Other. The **Folders** tab lists the ones you have under **By dish**, the fullest first. Tap one to open it; the buttons at its top narrow it down by [diet](#diets).
 
 - **In the wrong one?** Open the recipe, tap its category (the button with the picture) and pick another. What you pick stays, whatever happens to the recipe later. **Let Dishstash pick** in the same place undoes it.
 - **How it decides:** the [AI](Smart-import) that reads a new recipe says what kind of dish it is. Without an AI the title does ("Pizza sauce" is a sauce, "Chicken pasta" is pasta), and if the title doesn't tell, the main ingredient.
 - **Recipes saved before categories** are sorted when the server starts with this version. The ones that stay unclear are shown to your AI, up to 20 at a time, which is one AI use each time.
 
-A recipe has one category. For your own groups, such as "Nowruz" or "Mum's", use [folders](Groceries-meal-plan-and-folders#folders): a recipe can be in several.
+A recipe has one category. For your own groups, such as "Nowruz" or "Mum's", make a folder in the same tab, under **My folders**; see [folders](Groceries-meal-plan-and-folders#folders). A recipe can be in several.
 
 ## Diets
 
 <p>
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/01c_diet.png" width="40%" alt="Only the keto recipes">
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/06c_diet.png" width="40%" alt="Only the keto recipes">
 <img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/04m_pick_diets.png" width="40%" alt="Changing a recipe's diets">
 </p>
 
-The second row on the Recipes tab is for diets. A recipe has one category but can fit several diets:
+The **Folders** tab lists these under **By diet**. A recipe has one category but can fit several diets:
 
 | Diet | What fits |
 | --- | --- |
@@ -53,7 +53,7 @@ The second row on the Recipes tab is for diets. A recipe has one category but ca
 | **Gluten free** | no wheat, barley, rye or oats, nor foods made with them, such as soy sauce |
 | **Dairy free** | no milk, butter, cheese, yoghurt or cream |
 
-Tap one to see only those, and tap a category as well to narrow it down: **Keto** and **Sauces & dips** shows your keto sauces.
+Tap one to open it, then a kind of dish at its top to narrow it down: **Keto**, then **Sauces & dips**, shows your keto sauces.
 
 - **How it decides:** Dishstash knows several hundred foods in English and Persian and checks every ingredient. If a recipe has one it doesn't know, or is in another language, the [AI](Smart-import) is asked.
 - **Nutrition makes it better.** Without it, any sugar, rice or flour rules out keto, whatever the amount. Tap **Nutrition** on a recipe once and the real numbers per serving decide: a teaspoon of sugar in a big stew is still keto. **High protein** only shows after that.

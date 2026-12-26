@@ -63,7 +63,7 @@
 | 🈯 **Translate** | Read a recipe in English, Persian or 16 other languages; the original stays. |
 | ❤️ **Favourites and notes** | Favourites, how often you cooked it, and your own notes, seen only by you. |
 | 📶 **Without internet** | Recipes and grocery lists open with no signal, and ticks are sent later. |
-| 🏷️ **Categories by themselves** | Each recipe lands in its own kind: rice, kebabs, pizza, breads, sauces, cakes and more. Tap one to see only those; move a recipe with a tap if it's in the wrong one. |
+| 🏷️ **Categories by themselves** | Each recipe lands in its own kind: rice, kebabs, pizza, breads, sauces, cakes and more, all in the Folders tab. Move a recipe with a tap if it's in the wrong one. |
 | 🥑 **Diets by themselves** | Carnivore, keto, low carb, high protein, vegetarian, vegan, gluten free and dairy free, worked out from the ingredients. Combine them with a category: keto sauces, vegan breads. |
 | 🗂️ **Folders** | Sort recipes into folders and share a folder with family: everyone can see and add to it. |
 | 🛒 **Grocery lists** | A recipe's ingredients are sorted into shop aisles and merged with what's already there. Shared lists tick off together. |
@@ -79,7 +79,7 @@
 ## 📸 Screens
 
 ### Save and find recipes
-Share a post or paste a link; everything you saved, searchable, in folders.
+Share a post or paste a link; everything you saved, searchable, in your folders and sorted by dish and diet.
 
 <p>
 <img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/screenshots/01_recipes.png" width="32%" alt="The recipe list">

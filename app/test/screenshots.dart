@@ -10,6 +10,7 @@ import 'package:dishstash/screens/about_screen.dart';
 import 'package:dishstash/screens/backups_screen.dart';
 import 'package:dishstash/screens/connect_screen.dart';
 import 'package:dishstash/screens/cook_screen.dart';
+import 'package:dishstash/screens/folders_tab.dart';
 import 'package:dishstash/screens/fridge_screen.dart';
 import 'package:dishstash/screens/home_shell.dart';
 import 'package:dishstash/screens/logs_screen.dart';
@@ -870,31 +871,39 @@ void main() {
     await _finish(tester, cookState);
   });
 
-  testWidgets('categories: tap one to see only those, and move a recipe that landed in the wrong one', (tester) async {
+  testWidgets('the Folders tab: own folders, dishes and diets, and moving a recipe that landed in the wrong one', (tester) async {
     await _prepare(tester);
     final state = _state();
     await tester.pumpWidget(_app(state, const HomeShell()));
     await _settle(tester);
-    await tester.tap(find.byKey(const ValueKey('pill-kebab')));
+    expect(find.byKey(const ValueKey('sorted-kebab')), findsNothing, reason: 'not on the Recipes tab');
+    await tester.tap(_tab('Folders'));
     await _settle(tester);
-    await _shoot(tester, '01b_category');
+    expect(find.text('My folders'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('sorted-kebab')));
+    await _settle(tester);
+    await _shoot(tester, '06b_category');
     expect(find.text('Joojeh Kabab'), findsOneWidget);
     expect(find.text('Ghormeh Sabzi'), findsNothing);
-    expect(find.byKey(const ValueKey('what-can-i-cook')), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('pill-kebab')));
+    await tester.pageBack();
     await _settle(tester);
-    expect(find.byKey(const ValueKey('what-can-i-cook')), findsOneWidget, reason: 'tapped again: everything');
 
-    // a diet, and a category within it
-    await tester.tap(find.byKey(const ValueKey('pill-keto')));
+    // a diet, and a kind of dish within it
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('sorted-keto')), 200,
+        scrollable: find.descendant(of: find.byType(FoldersTab), matching: find.byType(Scrollable)).first);
     await _settle(tester);
-    await _shoot(tester, '01c_diet');
+    await _shoot(tester, '06d_folders_diets');
+    await tester.tap(find.byKey(const ValueKey('sorted-keto')));
+    await _settle(tester);
+    await _shoot(tester, '06c_diet');
     expect(find.text('Ghormeh Sabzi'), findsNothing);
     expect(find.byKey(const ValueKey('pill-stew')), findsNothing, reason: 'no keto stews');
-    await tester.tap(find.byKey(const ValueKey('pill-kebab')));
+    await tester.tap(find.byKey(const ValueKey('pill-salad')));
     await _settle(tester);
-    expect(find.text('Keto · Kebabs'), findsOneWidget);
-    expect(find.text('Joojeh Kabab'), findsOneWidget);
+    expect(find.text('Shirazi Salad'), findsOneWidget);
+    expect(find.text('Joojeh Kabab'), findsNothing);
+    await tester.pageBack();
+    await _settle(tester);
     await _finish(tester, state);
 
     await _prepare(tester);
