@@ -44,10 +44,69 @@ double _value(String raw) {
   return double.tryParse(text.replaceAll(RegExp('[,٫/]'), '.')) ?? 0;
 }
 
+const _units = {
+  'one': 1, 'two': 2, 'three': 3, 'four': 4, 'five': 5, 'six': 6, 'seven': 7, 'eight': 8, 'nine': 9, 'ten': 10, 'eleven': 11,
+  'twelve': 12, 'thirteen': 13, 'fourteen': 14, 'fifteen': 15, 'sixteen': 16, 'seventeen': 17, 'eighteen': 18, 'nineteen': 19,
+  'یک': 1, 'دو': 2, 'سه': 3, 'چهار': 4, 'پنج': 5, 'شش': 6, 'شیش': 6, 'هفت': 7, 'هشت': 8, 'نه': 9, 'ده': 10, 'یازده': 11,
+  'دوازده': 12, 'سیزده': 13, 'چهارده': 14, 'پانزده': 15, 'پونزده': 15, 'شانزده': 16, 'شونزده': 16, 'هفده': 17, 'هجده': 18, 'نوزده': 19,
+};
+const _tens = {
+  'twenty': 20, 'thirty': 30, 'forty': 40, 'fifty': 50, 'sixty': 60, 'ninety': 90,
+  'بیست': 20, 'سی': 30, 'چهل': 40, 'پنجاه': 50, 'شصت': 60, 'نود': 90,
+};
+
+/// "twenty five minutes" → "25 minutes", "بیست و پنج دقیقه" → "25 دقیقه", "one and a half hours" → "1½ hours".
+String numbersAsDigits(String text) {
+  final out = <String>[];
+  final words = text
+      .replaceAll('\u200c', ' ')
+      .replaceAllMapped(RegExp(r'([A-Za-z])-(?=[A-Za-z])'), (m) => '${m[1]} ')
+      .split(RegExp(r'\s+'))
+      .where((word) => word.isNotEmpty)
+      .toList();
+  for (var i = 0; i < words.length; i++) {
+    final word = words[i].toLowerCase();
+    final bare = word.replaceAll(RegExp(r'[.,!?؟،]+$'), '');
+    final tail = words[i].substring(bare.length);
+    int? value = _tens[bare];
+    if (value != null) {
+      // "twenty five", "بیست و پنج"
+      final joined = i + 2 < words.length && words[i + 1] == 'و';
+      final next = joined ? words[i + 2] : (i + 1 < words.length ? words[i + 1] : '');
+      final small = _units[next.toLowerCase()];
+      if (tail.isEmpty && small != null && small < 10) {
+        value += small;
+        i += joined ? 2 : 1;
+      }
+    }
+    value ??= _units[bare];
+    out.add(value == null ? words[i] : '$value$tail');
+  }
+  return out
+      .join(' ')
+      .replaceAllMapped(RegExp(r'\b(an?|\d+) hours? and a half\b', caseSensitive: false), (m) => '${int.tryParse(m[1]!) ?? 1}½ hours')
+      .replaceAllMapped(RegExp(r'(\d+) and a half'), (m) => '${m[1]}½')
+      .replaceAllMapped(RegExp(r'([0-9۰-۹]+) (ساعت|دقیقه) و نیم'), (m) => '${m[1]}½ ${m[2]}');
+}
+
+/// What phones write down for a number said on its own.
+const _soundsLikeNumber = {'won': 1, 'to': 2, 'too': 2, 'tree': 3, 'free': 3, 'for': 4, 'fore': 4, 'ate': 8, 'tan': 10, 'then': 10};
+
+/// How long someone said a timer should run: "five minutes", "half an hour", "ten" (minutes), "بیست دقیقه".
+Duration? spokenTime(String said) {
+  final alone = _soundsLikeNumber[said.trim().toLowerCase()];
+  if (alone != null) return Duration(minutes: alone);
+  final times = timesIn(said);
+  if (times.isNotEmpty) return times.first.duration;
+  final number = RegExp(r'(?<![\d۰-۹])([\d۰-۹]{1,3})(?![\d۰-۹])').firstMatch(numbersAsDigits(said))?.group(1);
+  final minutes = number == null ? 0 : _value(number).round();
+  return minutes < 1 || minutes > 600 ? null : Duration(minutes: minutes);
+}
+
 /// Every time in [step], in order, each once. Times under 10 seconds or over a day aren't for a timer.
 List<StepTime> timesIn(String step) {
   final found = <StepTime>[];
-  for (final m in _time.allMatches(step)) {
+  for (final m in _time.allMatches(numbersAsDigits(step))) {
     final amount = _value(m.group(1)!);
     final unit = m.group(3) != null ? 3600 : (m.group(4) != null ? 60 : 1);
     var seconds = (amount * unit).round();
@@ -63,6 +122,19 @@ List<StepTime> timesIn(String step) {
 String shortTime(Duration time) {
   final hours = time.inHours, minutes = time.inMinutes % 60, seconds = time.inSeconds % 60;
   return [if (hours > 0) '$hours h', if (minutes > 0) '$minutes min', if (seconds > 0) '$seconds s'].join(' ');
+}
+
+/// "1 hour 30 minutes", to be read aloud; in Persian "۱ ساعت و ۳۰ دقیقه".
+String timeInWords(Duration time, {bool persian = false}) {
+  final parts = <String>[];
+  for (final (amount, one, many, fa) in [
+    (time.inHours, 'hour', 'hours', 'ساعت'),
+    (time.inMinutes % 60, 'minute', 'minutes', 'دقیقه'),
+    (time.inSeconds % 60, 'second', 'seconds', 'ثانیه'),
+  ]) {
+    if (amount > 0) parts.add(persian ? '$amount $fa' : '$amount ${amount == 1 ? one : many}');
+  }
+  return parts.join(persian ? ' و ' : ' ');
 }
 
 /// A countdown: "19:58", "1:02:03".

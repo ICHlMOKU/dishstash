@@ -24,12 +24,25 @@ void main() {
     expect(AppLog.lines, hasLength(3));
   });
 
-  test('only the newest 400 lines are kept', () {
-    for (var i = 0; i < 450; i++) {
+  test('only the newest 1,000 lines are kept', () {
+    for (var i = 0; i < 1050; i++) {
       AppLog.info('line $i');
     }
-    expect(AppLog.lines, hasLength(400));
+    expect(AppLog.lines, hasLength(1000));
     expect(AppLog.lines.first.message, 'line 50');
+  });
+
+  test('details go under the line, and what the phone is goes with it', () {
+    AppLog.info('Timer started: 5 min', details: 'Step 2 · rings at 04:28:08');
+    expect(AppLog.lines.single.title, 'Timer started: 5 min');
+    expect(AppLog.lines.single.details, 'Step 2 · rings at 04:28:08');
+    expect(AppLog.asText(), endsWith('app: Timer started: 5 min\n    Step 2 · rings at 04:28:08'));
+    AppLog.fact('Phone', 'Google Pixel');
+    expect(AppLog.factsText(), 'App: Dishstash dev\nPhone: Google Pixel');
+    for (final took in ['0.4 s', '0.6 s']) {
+      AppLog.warning("Couldn't open recipe 7", details: took);
+    }
+    expect(AppLog.lines.last.count, 2, reason: 'the same problem, whatever its details');
   });
 
   test('the same problem again and again is one line with a count, saved with it', () async {

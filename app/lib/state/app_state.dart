@@ -157,7 +157,7 @@ class AppState extends ChangeNotifier {
 
   /// How amounts and oven temperatures are shown on this phone.
   Future<void> setUnits(Units value) async {
-    if (units != value) AppLog.info('Units: ${value.label}');
+    if (units != value) AppLog.info('Units: ${value.label}', details: 'was ${units.label}');
     units = value;
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
@@ -334,10 +334,23 @@ class AppState extends ChangeNotifier {
     if (rawUser is Map) {
       user = User.fromJson(Map<String, dynamic>.from(rawUser));
       await _save();
+      AppLog.fact('Account', '${user!.displayName}${user!.isAdmin ? ' (admin)' : ''}, units ${units.label}');
+      AppLog.fact('AI', aiEnabled ? 'on' : 'off');
+      unawaited(_noteServer());
     } else {
       await _forget();
     }
     notifyListeners();
+  }
+
+  /// The server's address and version, for the top of the log.
+  Future<void> _noteServer() async {
+    try {
+      final health = await api.get('/api/health');
+      if (health is Map) AppLog.fact('Server', '$server, Dishstash ${health['version']}');
+    } on ApiException {
+      AppLog.fact('Server', '$server');
+    }
   }
 
   Future<void> signOut() async {

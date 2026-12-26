@@ -31,6 +31,7 @@ class NetworkWatch {
     final same = line.replaceAll(RegExp(r' -?\d+ dBm'), '');
     if (same == _last) return;
     _last = same;
+    AppLog.fact('Network', line);
     if (event['event'] == 'lost' || event['validated'] == false || event['event'] == 'error') {
       AppLog.warning(line, source: 'network');
     } else {

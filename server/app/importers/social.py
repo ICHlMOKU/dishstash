@@ -9,6 +9,7 @@ import json
 import logging
 import re
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import quote, urlparse
@@ -562,6 +563,7 @@ def _get_whisper():
 
 def transcribe(media: Path) -> str:
     """Write down what is said in a saved video. Returns '' on any problem."""
+    started = time.monotonic()
     try:
         model = _get_whisper()
         segments, info = model.transcribe(str(media), vad_filter=True, beam_size=1)
@@ -569,5 +571,6 @@ def transcribe(media: Path) -> str:
     except Exception as exc:
         log.warning("Couldn't transcribe %s: %s", media.name, exc)
         return ""
-    log.info("Video speech: %s characters, language %s", len(text), getattr(info, "language", "?"))
+    log.info("Video speech: %s characters, language %s\n%.0f s of video listened to in %.1f s", len(text),
+             getattr(info, "language", "?"), getattr(info, "duration", 0) or 0, time.monotonic() - started)
     return text.strip()

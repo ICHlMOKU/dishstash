@@ -10,8 +10,9 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import time
 
-from . import ai, db
+from . import ai, ai_providers, db
 
 log = logging.getLogger("dishstash.translate")
 
@@ -38,6 +39,7 @@ SCHEMA = {
     },
     "required": ["title", "description", "notes", "lines"],
 }
+ai_providers.purpose(SCHEMA, "translating a recipe")
 
 PROMPT = """Translate this recipe into {language}, the way a home cook who speaks {language} would write it.
 
@@ -95,6 +97,7 @@ def make(row, language: str) -> dict:
         extra = "- Write spoons out in full (قاشق غذاخوری, قاشق چای‌خوری) and use Persian digits.\n"
     prompt = PROMPT.format(language=LANGUAGES[language], extra=extra, title=row["title"], description=row["description"],
                            notes=row["notes"], lines=numbered)
+    started = time.monotonic()
     for attempt in (1, 2):
         data = ai._chat(prompt, SCHEMA, timeout=240.0)
         said: dict[int, str] = {}
@@ -126,5 +129,7 @@ def make(row, language: str) -> dict:
         "created_at = excluded.created_at",
         (row["id"], language, json.dumps(result, ensure_ascii=False), made_from, db.now()),
     )
-    log.info("Translated recipe %s into %s (%s lines)", row["id"], LANGUAGES[language], len(lines))
+    log.info("Translated recipe %s into %s (%s lines)\n\"%s\" → \"%s\" · %s ingredients · %s steps · try %s · %.1f s",
+             row["id"], LANGUAGES[language], len(lines), row["title"], result["title"], len(ingredients), len(steps), attempt,
+             time.monotonic() - started)
     return result

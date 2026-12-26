@@ -65,8 +65,8 @@ def kept(text: str, language: str) -> bytes | None:
     return None
 
 
-def say(text: str, language: str) -> bytes:
-    """[text] read aloud, as an MP3."""
+def say(text: str, language: str, about: str = "") -> bytes:
+    """[text] read aloud, as an MP3. [about] says for whom and which recipe, for the log."""
     providers = _voices()
     if not providers:
         raise AIUnavailable("None of the AIs that are switched on has a voice. ChatGPT and Google Gemini do.")
@@ -83,14 +83,16 @@ def say(text: str, language: str) -> bytes:
                 sound = _gemini(provider, text) if provider.kind == "gemini" else _openai(provider, text)
                 sound = _mp3(sound)
             except AIUnavailable as exc:
-                log.warning("%s couldn't read a step aloud: %s", provider.name, exc)
+                log.warning("%s couldn't read a step aloud: %s\nafter %.1f s%s", provider.name, exc, time.monotonic() - started,
+                            f" · {about}" if about else "")
                 problems.append(f"{provider.name}: {exc}")
                 continue
             beside = path.with_suffix(".new")
             beside.write_bytes(sound)
             beside.replace(path)
-            log.info("Step read aloud by %s in %.1f s (%s characters, %s KB)",
-                     provider.name, time.monotonic() - started, len(text), len(sound) // 1024)
+            log.info("Step read aloud by %s in %.1f s (%s characters, %s KB)\n\"%s\"%s",
+                     provider.name, time.monotonic() - started, len(text), len(sound) // 1024,
+                     f"{text[:70]}…" if len(text) > 70 else text, f"\n{about}" if about else "")
         _tidy()
         return sound
     raise AIUnavailable(" · ".join(problems))

@@ -3,6 +3,23 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.14.2] - 2026-12-27
+
+### Fixed
+- **Hands-free listens all the time**, also while a step is being read or fetched. Before, "next" or "back" said during
+  the reading was lost and had to be said again. Reading stops the moment a command is heard.
+- **"Timer" on a step without a time** asks "How many minutes?" and starts the timer you answer with, instead of saying
+  the step has no time in it. "Timer ten minutes" works in one go, and the time is said back.
+- Words that sound like a command ("necks" for "next") and the phone's second guesses count too.
+
+### Added
+- "Stop the timer" by voice.
+- Times written in words ("twenty-five minutes", "بیست دقیقه") get a timer button.
+- **Much fuller logs.** Every line can have details under it: which recipe by name, how long it took, from which phone,
+  why a request was refused, what an AI was asked for and how much it read, what came out of an import, everything
+  hands-free heard and what it took it for, and each timer. Above the log: versions, phone, network, AIs, storage and
+  free disk space, which go along when you share it. The phone keeps 1,000 lines instead of 400.
+
 ## [1.14.1] - 2026-12-27
 
 ### Added

@@ -14,4 +14,14 @@ void main() {
     expect(describeAction('POST /api/settings/login/tiktok'), 'Signed the server in to TikTok');
     expect(describeAction('POST /api/something/new'), 'POST /api/something/new');
   });
+
+  test('the log says which recipe, once the phone has seen its name', () {
+    rememberNames('/api/recipes/7', {'id': 7, 'title': 'Garlic noodles'});
+    rememberNames('/api/lists', [{'id': 2, 'name': 'Weekend shop'}]);
+    expect(withNames('Edited recipe 7'), 'Edited recipe 7 "Garlic noodles"');
+    expect(withNames('Deleted recipe 70'), 'Deleted recipe 70');
+    expect(withNames('Added ingredients to grocery list 2'), 'Added ingredients to grocery list 2 "Weekend shop"');
+    expect(describeRead('GET /api/recipes/7'), 'Opened recipe 7');
+    expect(describeRead('GET /api/lists/2'), isNull, reason: 'lists refresh by themselves');
+  });
 }

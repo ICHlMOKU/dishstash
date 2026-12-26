@@ -197,6 +197,12 @@ def configured() -> bool:
     return bool(ai_providers.active())
 
 
+for _schema, _words in ((RECIPE_SCHEMA, "reading a recipe"), (META_SCHEMA, "reading a recipe: title and times"),
+                        (PART_SCHEMA, "reading one part of a recipe"), (TIPS_SCHEMA, "reading a recipe's tips"),
+                        (SWAP_SCHEMA, "finding cheaper ingredients")):
+    ai_providers.purpose(_schema, _words)
+
+
 def _chat(prompt: str, schema: dict, timeout: float = 240.0) -> dict:
     return ai_providers.chat(prompt, schema, timeout)
 

@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 
 from fastapi import FastAPI, Request
+from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -14,7 +17,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from starlette.concurrency import run_in_threadpool
 
-from . import activity, auth, cloud, db, drives, first_setup, limits, logbook, logins, media
+from . import about, activity, auth, cloud, db, drives, first_setup, limits, logbook, logins, media
 from . import backup
 from .routes import admin, auth_routes, backups, folders, groceries, imports, invites, plan, recipes, share, storage
 
@@ -32,11 +35,12 @@ _app_log.propagate = False
 db.init()
 logbook.setup()
 VERSION = os.environ.get("DISHSTASH_VERSION", "dev")
-_app_log.info("Dishstash server %s started; data in %s, videos in %s", VERSION, db.DATA_DIR, db.VIDEO_DIR)
 auth.migrate_sessions()
 first_setup.ensure()
 logins.migrate()
 backup.start_nightly()
+_app_log.info("Dishstash server %s started; data in %s, videos in %s\n%s", VERSION, db.DATA_DIR, db.VIDEO_DIR,
+              "\n".join(f"{name}: {value}" for name, value in about.facts(VERSION).items() if name != "Server"))
 
 app = FastAPI(title="Dishstash", docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -46,20 +50,47 @@ def _who(request: Request) -> str | None:
     return user["display_name"] if user else None
 
 
+def _before(request: Request) -> tuple[str | None, dict[str, str]]:
+    return _who(request), activity.names(request.url.path)
+
+
+@app.exception_handler(StarletteHTTPException)
+async def refused(request: Request, exc: StarletteHTTPException):
+    request.state.reason = str(exc.detail)  # for the log
+    return await http_exception_handler(request, exc)
+
+
+@app.exception_handler(RequestValidationError)
+async def not_understood(request: Request, exc: RequestValidationError):
+    # which field and what's wrong with it, never what was sent: it can be a password
+    request.state.reason = "; ".join(f"{'.'.join(str(part) for part in e['loc'])}: {e['msg']}" for e in exc.errors()[:4])
+    return await request_validation_exception_handler(request, exc)
+
+
 app.add_middleware(limits.BodyLimit)
 
 
 @app.middleware("http")
 async def no_cache_api(request: Request, call_next):
     path = request.url.path
-    changes = path.startswith("/api/") and request.method not in ("GET", "HEAD", "OPTIONS")
-    # who it is, read before the request runs (a sign-out or a deleted account is gone afterwards)
-    who = await run_in_threadpool(_who, request) if changes else None
+    if not path.startswith("/api/"):
+        return await call_next(request)
+    began = time.monotonic()
+    request.state.reason = ""
+    changes = request.method not in ("GET", "HEAD", "OPTIONS")
+    # who it is and what it's about, read before the request runs (a signed-out person or a deleted recipe is gone
+    # afterwards)
+    who, known = await run_in_threadpool(_before, request) if changes else (None, {})
     response = await call_next(request)
-    if path.startswith("/api/"):
-        response.headers["Cache-Control"] = "no-store"
-    if changes:
-        activity.record(request.method, path, response.status_code, who)
+    response.headers["Cache-Control"] = "no-store"
+    took = time.monotonic() - began
+    failed = response.status_code >= 400
+    if changes or failed or took > activity.SLOW:
+        if not changes:
+            who = await run_in_threadpool(_who, request)
+        # only the app's own name for the phone: a browser's is long and says little
+        activity.record(request.method, path, response.status_code, who, known=known, took=took,
+                        device=request.headers.get("x-dishstash-device", "").strip()[:80], reason=request.state.reason)
     return response
 
 

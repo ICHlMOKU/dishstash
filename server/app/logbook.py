@@ -4,8 +4,9 @@ Every line goes to three places: the container log (as before), the file /data/l
 restarts, five files of 1 MB), and the last 2,000 lines in memory, which the app shows in Settings → Logs.
 
 Kept: everything Dishstash writes itself (imports, which AI answered and how long it took, nutrition, sign-ins,
-grocery adds), every request that failed (4xx and 5xx; the busy polling and health checks that succeed are left
-out), and server errors with their traceback. API keys and sign-in cookies are hidden if one ever ends up in a line.
+grocery adds), every request that failed, with who asked and the reason (the busy polling and health checks that
+succeed are left out), slow answers, and server errors with their traceback. A line's first line says what happened;
+the lines under it are the details. API keys and sign-in cookies are hidden if one ever ends up in a line.
 """
 
 from __future__ import annotations
@@ -82,13 +83,15 @@ class Ring(logging.Handler):
 
 
 class _FailedRequests(logging.Filter):
-    """Only requests that failed: uvicorn's access lines carry the status code as their fifth argument."""
+    """Only requests that failed: uvicorn's access lines carry the status code as their fifth argument. The app's own
+    (/api/) are left to activity.py, which knows who asked and why it failed, except a crash, which never got there."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         args = record.args
         if isinstance(args, tuple) and len(args) >= 5:
             try:
-                failed = int(args[4]) >= 400
+                status = int(args[4])
+                failed = status >= 400 and (status == 500 or not str(args[2]).startswith("/api/"))
             except (TypeError, ValueError):
                 return False
             if failed:

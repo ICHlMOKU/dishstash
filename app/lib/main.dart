@@ -47,9 +47,12 @@ void main() {
 
 Future<void> _start(AppState state) async {
   await AppLog.load();
-  AppLog.info('Dishstash $appVersion started');
-  NetworkWatch.start();
   Api.deviceName = await Native.deviceName() ?? '';
+  final android = await Native.androidVersion() ?? '';
+  final view = PlatformDispatcher.instance;
+  AppLog.fact('Phone', [if (Api.deviceName.isNotEmpty) Api.deviceName, if (android.isNotEmpty) 'Android $android', 'language ${view.locale.toLanguageTag()}'].join(', '));
+  AppLog.info('Dishstash $appVersion started', details: AppLog.facts.value['Phone'] ?? '');
+  NetworkWatch.start();
   unawaited(CookTimers.instance.load());
   await state.load();
   final first = await Native.takeShare();

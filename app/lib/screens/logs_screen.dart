@@ -24,6 +24,7 @@ class _LogsScreenState extends State<LogsScreen> {
   final List<LogLine> _server = [];
   int _last = 0;
   String? _serverProblem;
+  Map<String, String> _about = const {};
   bool _loading = false;
   Timer? _refresh;
 
@@ -63,6 +64,7 @@ class _LogsScreenState extends State<LogsScreen> {
           .toList();
       setState(() {
         _server.addAll(lines);
+        if (data['about'] is Map) _about = {for (final fact in (data['about'] as Map).entries) '${fact.key}': '${fact.value}'};
         _last = int.tryParse('${data['last']}') ?? _last;
         _serverProblem = null;
       });
@@ -83,7 +85,8 @@ class _LogsScreenState extends State<LogsScreen> {
   /// shared log arrived cut off at 5:18 am, its newest lines lost) then drops the oldest lines, not the newest.
   String _asText() {
     final title = _serverTab ? 'Dishstash server log' : 'Dishstash $appVersion phone log';
-    return '$title, newest first\n${_shown.map((line) => line.asText()).join('\n')}';
+    final about = (_serverTab ? _about : AppLog.facts.value).entries.map((fact) => '${fact.key}: ${fact.value}').join('\n');
+    return '$title, newest first\n$about\n\n${_shown.map((line) => line.asText()).join('\n')}';
   }
 
   Future<void> _copy() async {
@@ -164,16 +167,21 @@ class _LogsScreenState extends State<LogsScreen> {
                           icon: Icons.receipt_long_outlined,
                           title: _problemsOnly ? 'No problems' : 'Nothing logged yet',
                           message: _serverTab
-                              ? 'Imports, AI answers, nutrition, sign-ins and failed requests show up here.'
-                              : "Failed requests to your server and anything that went wrong in the app show up here.",
+                              ? 'What people do, imports step by step, AI answers, sign-ins and failed requests show up here.'
+                              : 'What you do in the app, what hands-free hears, timers, the network and anything that went wrong show up here.',
                         ),
                       ],
                     )
                   : ListView.separated(
                       padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
-                      itemCount: shown.length,
-                      separatorBuilder: (context, index) => const Divider(height: 1),
-                      itemBuilder: (context, index) => _LogRow(line: shown[index]),
+                      itemCount: shown.length + 1,
+                      separatorBuilder: (context, index) => index == 0 ? const SizedBox(height: 4) : const Divider(height: 1),
+                      itemBuilder: (context, index) => index > 0
+                          ? _LogRow(line: shown[index - 1])
+                          : ValueListenableBuilder<Map<String, String>>(
+                              valueListenable: AppLog.facts,
+                              builder: (context, facts, _) => _About(facts: _serverTab ? _about : facts),
+                            ),
                     ),
             ),
           ),
@@ -183,6 +191,39 @@ class _LogsScreenState extends State<LogsScreen> {
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                 child: TextButton(onPressed: _clearPhone, child: const Text("Clear this phone's log")),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// What the log is from: versions, phone, network, AIs, disk. It goes along when the log is copied or shared.
+class _About extends StatelessWidget {
+  const _About({required this.facts});
+
+  final Map<String, String> facts;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    if (facts.isEmpty) return const SizedBox.shrink();
+    return Container(
+      key: const ValueKey('log-about'),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: theme.colorScheme.surfaceContainerLow, borderRadius: BorderRadius.circular(14)),
+      child: Column(
+        children: [
+          for (final fact in facts.entries)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(width: 74, child: Text(fact.key, style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w800))),
+                  Expanded(child: Text(fact.value, style: theme.textTheme.bodySmall)),
+                ],
               ),
             ),
         ],
@@ -243,7 +284,15 @@ class _LogRow extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 4),
-          SelectableText(line.message, style: theme.textTheme.bodyMedium?.copyWith(fontSize: 13.5, height: 1.4)),
+          SelectableText(line.title, style: theme.textTheme.bodyMedium?.copyWith(fontSize: 13.5, height: 1.4)),
+          if (line.details.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: SelectableText(
+                line.details,
+                style: theme.textTheme.bodySmall?.copyWith(fontSize: 12, height: 1.4, color: scheme.onSurfaceVariant),
+              ),
+            ),
         ],
       ),
     );

@@ -37,7 +37,7 @@ class UploadFile {
   final String filename;
 }
 
-/// Talks to the Dishstash server on Unraid.
+/// Talks to the Dishstash server.
 class Api {
   Api(this.baseUrl, this.token, {http.Client? client, this.kept}) : _client = client ?? http.Client();
 
@@ -204,22 +204,24 @@ class Api {
 
   Future<dynamic> _exchange(String what, Future<http.Response> Function() call, Duration timeout, bool bytes) async {
     http.Response response;
+    final clock = Stopwatch()..start();
+    String took() => '${(clock.elapsedMilliseconds / 1000).toStringAsFixed(1)} s';
     try {
       response = await call().timeout(timeout);
     } on TimeoutException {
-      AppLog.warning('$what: no answer within ${timeout.inSeconds} s', source: 'server');
+      AppLog.warning('$what: no answer within ${timeout.inSeconds} s', source: 'server', details: 'server $baseUrl');
       throw ApiException('Your server took too long to answer. Try again.', 0, 'timeout');
     } on SocketException catch (e) {
       final detail = [e.message, e.osError?.message].whereType<String>().where((part) => part.isNotEmpty).join(': ');
-      AppLog.warning("$what: can't reach the server ($detail)", source: 'server');
+      AppLog.warning("$what: can't reach the server ($detail)", source: 'server', details: 'server $baseUrl · gave up after ${took()}');
       _diagnose(_whyUnreachable(detail));
       throw ApiException("Can't reach your server. Check you're online and the server address is right.", 0, _whyUnreachable(detail));
     } on http.ClientException catch (e) {
-      AppLog.warning("$what: can't reach the server (${e.message})", source: 'server');
+      AppLog.warning("$what: can't reach the server (${e.message})", source: 'server', details: 'server $baseUrl · gave up after ${took()}');
       _diagnose(_whyUnreachable(e.message));
       throw ApiException("Can't reach your server. Check you're online and the server address is right.", 0, _whyUnreachable(e.message));
     } on HandshakeException catch (e) {
-      AppLog.warning('$what: secure connection failed (${e.message})', source: 'server');
+      AppLog.warning('$what: secure connection failed (${e.message})', source: 'server', details: 'server $baseUrl · gave up after ${took()}');
       throw ApiException("Your server's secure connection failed. Check the address starts with the right https or http.", 0, 'secure');
     }
     if (bytes && response.statusCode == 200) return response.bodyBytes;
@@ -233,8 +235,14 @@ class Api {
       }
     }
     if (response.statusCode >= 200 && response.statusCode < 300) {
-      final done = describeAction(what);
-      if (done != null) AppLog.info(done);
+      rememberNames(what.substring(what.indexOf(' ') + 1), data);
+      final done = describeAction(what) ?? describeRead(what);
+      final size = '${(response.bodyBytes.length / 1024).toStringAsFixed(1)} KB';
+      if (done != null) {
+        AppLog.info(withNames(done), details: 'the server answered ${response.statusCode} in ${took()} · $size');
+      } else if (clock.elapsed > const Duration(seconds: 4)) {
+        AppLog.warning('Slow answer: $what', source: 'server', details: '${took()} · $size');
+      }
       return data;
     }
     var message = 'Something went wrong (error ${response.statusCode}).';
@@ -243,9 +251,9 @@ class Api {
     } else if (data is Map && data['detail'] is List) {
       message = 'Some details are missing or not right.';
     } else if (response.statusCode == 404 && data == null) {
-      message = "That address doesn't look like an Dishstash server.";
+      message = "That address doesn't look like a Dishstash server.";
     }
-    AppLog.warning('$what: ${response.statusCode} $message', source: 'server');
+    AppLog.warning('$what: ${response.statusCode} $message', source: 'server', details: 'answered in ${took()} · server $baseUrl');
     throw ApiException(message, response.statusCode);
   }
 }

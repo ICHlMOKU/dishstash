@@ -18,10 +18,13 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.IOException
 import java.util.Locale
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
- * Hands-free cooking: plays a step read by the server's AI, or reads it with the phone's own voice, and listens for "next" with the phone's own speech
- * recognition. Nothing is recorded or sent to the Dishstash server.
+ * Hands-free cooking: plays a step read by the server's AI, or reads it with the phone's own voice, and listens for
+ * "next" with the phone's own speech recognition, also while a step is being read, so nobody has to wait for their
+ * turn. Nothing is recorded or sent to the Dishstash server.
  */
 class CookVoice(private val context: Context, private val tell: (method: String, said: String) -> Unit) {
     private val main = Handler(Looper.getMainLooper())
@@ -37,6 +40,9 @@ class CookVoice(private val context: Context, private val tell: (method: String,
     private var language = "en"
     private var longSession = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
     private var failures = 0
+    private var session = 0
+    private var announce = false
+    private var words: List<String> = emptyList()
 
     // the phone's own variety of a language when it speaks it ("en" on an Australian phone is Australian English)
     private fun locale(code: String): Locale {
@@ -47,7 +53,6 @@ class CookVoice(private val context: Context, private val tell: (method: String,
     // speaking ---------------------------------------------------------------------------------------------------
 
     fun play(sound: ByteArray, result: MethodChannel.Result) {
-        stopListening()
         quiet()
         speaking = result
         val file = File(context.cacheDir, "step.mp3")
@@ -74,7 +79,7 @@ class CookVoice(private val context: Context, private val tell: (method: String,
     }
 
     /** Whatever is being said stops. */
-    private fun quiet() {
+    fun quiet() {
         player?.release()
         player = null
         voice?.stop()
@@ -91,7 +96,6 @@ class CookVoice(private val context: Context, private val tell: (method: String,
     }
 
     fun speak(text: String, code: String, result: MethodChannel.Result) {
-        stopListening()
         quiet()
         speaking = result
         withVoice {
@@ -146,10 +150,19 @@ class CookVoice(private val context: Context, private val tell: (method: String,
 
     fun canListen(): Boolean = SpeechRecognizer.isRecognitionAvailable(context)
 
-    fun listen(code: String) {
+    /**
+     * Listens until told otherwise. [fresh] starts over, so what was said before a command isn't heard again; otherwise
+     * listening that is already going simply goes on.
+     */
+    fun listen(code: String, hints: List<String>, fresh: Boolean) {
+        if (wanted && !fresh && code == language && ears != null) return
         language = code
+        words = hints
+        if (!wanted) {
+            failures = 0
+            announce = true
+        }
         wanted = true
-        failures = 0
         startEars()
     }
 
@@ -158,15 +171,16 @@ class CookVoice(private val context: Context, private val tell: (method: String,
         ears?.destroy()
         val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
         ears = recognizer
+        val mySession = ++session
         recognizer.setRecognitionListener(object : RecognitionListener {
             private fun mine() = ears === recognizer && wanted
 
-            private fun heard(results: Bundle?) {
-                val said = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                if (mine() && !said.isNullOrBlank()) {
-                    failures = 0
-                    tell("heard", said)
-                }
+            /** Everything the phone thinks it may have been, best guess first: "next" is often its second guess. */
+            private fun heard(results: Bundle?, finished: Boolean) {
+                val said = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.filter { it.isNotBlank() }
+                if (!mine() || said.isNullOrEmpty()) return
+                failures = 0
+                tell("heard", JSONObject().put("session", mySession).put("final", finished).put("texts", JSONArray(said)).toString())
             }
 
             private fun again(after: Long) {
@@ -174,31 +188,37 @@ class CookVoice(private val context: Context, private val tell: (method: String,
             }
 
             override fun onResults(results: Bundle?) {
-                heard(results)
-                again(150)
+                heard(results, true)
+                again(100)
             }
 
-            override fun onPartialResults(partial: Bundle?) = heard(partial)
-            override fun onSegmentResults(segment: Bundle) = heard(segment)
-            override fun onEndOfSegmentedSession() = again(150)
+            override fun onPartialResults(partial: Bundle?) = heard(partial, false)
+            override fun onSegmentResults(segment: Bundle) = heard(segment, true)
+            override fun onEndOfSegmentedSession() = again(100)
 
             override fun onError(error: Int) {
                 if (!mine()) return
                 when (error) {
                     // nobody said anything: keep listening
-                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> again(150)
+                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> again(100)
                     SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> giveUp("permission")
                     ERROR_LANGUAGE_NOT_SUPPORTED, ERROR_LANGUAGE_UNAVAILABLE -> giveUp("language")
                     else -> {
                         failures++
+                        tell("voiceNote", "the phone's speech recognition stopped (${errorName(error)}), try $failures")
                         // some phones say they can listen in one long session and then can't
-                        if (failures == 2) longSession = false
+                        if (failures == 2 && error != SpeechRecognizer.ERROR_RECOGNIZER_BUSY) longSession = false
                         if (failures > 6) giveUp("error") else again(500L * failures)
                     }
                 }
             }
 
-            override fun onReadyForSpeech(params: Bundle?) = Unit
+            override fun onReadyForSpeech(params: Bundle?) {
+                if (!mine() || !announce) return
+                announce = false
+                tell("voiceNote", "listening in ${locale(language).toLanguageTag()}, in ${if (longSession) "one long session" else "short ones"}")
+            }
+
             override fun onBeginningOfSpeech() = Unit
             override fun onRmsChanged(level: Float) = Unit
             override fun onBufferReceived(buffer: ByteArray?) = Unit
@@ -209,7 +229,12 @@ class CookVoice(private val context: Context, private val tell: (method: String,
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale(language).toLanguageTag())
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
             .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && words.isNotEmpty()) {
+            // the words that mean something here, so "next" isn't written down as "necks"
+            ask.putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, ArrayList(words))
+        }
         if (longSession && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             // one long session instead of starting again (with its beep) every few seconds
             ask.putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS)
@@ -250,5 +275,17 @@ class CookVoice(private val context: Context, private val tell: (method: String,
         // SpeechRecognizer's own names for these arrived in Android 12
         private const val ERROR_LANGUAGE_NOT_SUPPORTED = 12
         private const val ERROR_LANGUAGE_UNAVAILABLE = 13
+
+        private fun errorName(error: Int): String = when (error) {
+            SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "network too slow"
+            SpeechRecognizer.ERROR_NETWORK -> "no network"
+            SpeechRecognizer.ERROR_AUDIO -> "microphone problem"
+            SpeechRecognizer.ERROR_SERVER -> "Google's side failed"
+            SpeechRecognizer.ERROR_CLIENT -> "client error"
+            SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "busy"
+            10 -> "too many requests"
+            11 -> "disconnected"
+            else -> "error $error"
+        }
     }
 }

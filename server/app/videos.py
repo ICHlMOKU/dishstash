@@ -116,7 +116,7 @@ def download(video_url: str) -> str | None:
     kept = checked(target)
     if kept is None:
         return None
-    log.info("Saved the video from its link: %s bytes", size)
+    log.info("Saved the video from its link: %.1f MB", size / 1024 ** 2)
     return kept.name
 
 
@@ -189,7 +189,7 @@ def download_with_ytdlp(page_url: str, platform: str) -> str | None:
     if kept is None:
         _problem.set("what came back wasn't a video")
         return None
-    log.info("Saved the video with yt-dlp: %s bytes", kept.stat().st_size)
+    log.info("Saved the video with yt-dlp: %.1f MB, %s", kept.stat().st_size / 1024 ** 2, kept.suffix.lstrip("."))
     return kept.name
 
 

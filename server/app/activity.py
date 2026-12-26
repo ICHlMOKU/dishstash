@@ -1,7 +1,7 @@
 """One line in the server log for everything anyone changes: who did what, in plain words.
 
-Reading (GET) isn't logged, and neither are bodies (they can hold passwords and keys). A request that failed is
-already in the log as a warning (the access log keeps every 4xx and 5xx); this adds the ones that worked.
+Reading (GET) isn't logged unless it fails or is slow, and what was sent never is (it can hold passwords and keys). A
+request that failed is a warning with who asked, the reason and the phone it came from.
 Requests whose own code writes a fuller line (testing an AI, cloud storage, limits, imports) are left to it.
 """
 
@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import logging
 import re
+
+from . import db
 
 log = logging.getLogger("dishstash.activity")
 
@@ -116,9 +118,48 @@ def describe(method: str, path: str) -> str | None:
     return f"{method} {path}" if path.startswith("/api/") else None
 
 
-def record(method: str, path: str, status: int, who: str | None) -> None:
+_NAMED = {"recipe": ("recipes", "title"), "folder": ("folders", "name"), "grocery list": ("grocery_lists", "name"),
+          "person": ("users", "display_name")}
+_PATHS = [(re.compile(rf"/api/{part}/(\d+)"), kind)
+          for part, kind in (("recipes", "recipe"), ("folders", "folder"), ("lists", "grocery list"), ("users", "person"),
+                             (r"(?:folders|lists)/\d+/members", "person"), (r"folders/\d+/recipes", "recipe"))]
+
+
+def names(path: str) -> dict[str, str]:
+    """What the numbers in a request's address are called: {"recipe 7": "Garlic noodles"}. Read before the request
+    runs, as a deleted recipe has no name afterwards."""
+    found = {}
+    for pattern, kind in _PATHS:
+        match = pattern.match(path)
+        if match:
+            table, column = _NAMED[kind]
+            row = db.one(f"SELECT {column} AS name FROM {table} WHERE id = ?", (int(match.group(1)),))
+            if row and row["name"]:
+                found[f"{kind} {match.group(1)}"] = str(row["name"])[:80]
+    return found
+
+
+def _named(words: str, known: dict[str, str]) -> str:
+    return re.sub(r"\b(recipe|folder|grocery list|person) \d+",
+                  lambda m: f'{m.group(0)} "{known[m.group(0)]}"' if m.group(0) in known else m.group(0), words)
+
+
+SLOW = 4.0  # seconds after which a request that worked is worth a line
+_TAKES_ITS_TIME = re.compile(r"/api/(recipes/\d+/(translate|speech|cheaper)|settings/|storage|me/storage|backups|imports/photos)")
+
+
+def record(method: str, path: str, status: int, who: str | None, *, known: dict[str, str] | None = None,
+           device: str = "", took: float = 0.0, reason: str = "") -> None:
+    under = " · ".join(part for part in (device, f"{took:.1f} s") if part)
     if status >= 400:
-        return  # already a warning in the log, with the reason
+        path = re.sub(r"/(invites|shared)/[\w-]+", r"/\1/…", path)  # the code in a link lets anyone in
+        if status == 401 and not who:
+            reason = reason or "not signed in"
+        log.warning("%s: %s %s failed (%s)\n%s", who or "Someone", method, path, status,
+                    "\n".join(part for part in (reason, under) if part))
+        return
     words = describe(method, path)
     if words:
-        log.info("%s %s", who or "Someone", words)
+        log.info("%s %s\n%s", who or "Someone", _named(words, known or {}), under)
+    elif took > SLOW and not _TAKES_ITS_TIME.match(path):
+        log.warning("Slow answer for %s: %s %s\n%s", who or "someone", method, path, under)

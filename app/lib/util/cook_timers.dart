@@ -53,8 +53,8 @@ class CookTimers extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Starts a timer. Returns what to tell the person when it isn't the app's own timer that rings.
-  Future<String?> start(String label, Duration time) async {
+  /// Starts a timer. Says whether one is running now, and what to tell the person when it isn't the app's own.
+  Future<(bool, String?)> start(String label, Duration time) async {
     final ends = DateTime.now().add(time);
     var id = ends.millisecondsSinceEpoch ~/ 1000 % 1000000000;
     while (timers.any((t) => t.id == id)) {
@@ -62,26 +62,44 @@ class CookTimers extends ChangeNotifier {
     }
     final how = await Native.startTimer(id, label, ends, time);
     if (how == 'clock') {
-      AppLog.info("Timer for ${shortTime(time)} started in the phone's Clock app (notifications are off)");
-      return "Notifications are off for Dishstash, so your phone's Clock app runs this timer.";
+      AppLog.info("Timer started in the phone's Clock app: ${shortTime(time)}", details: '$label · notifications are off for Dishstash');
+      return (true, "Notifications are off for Dishstash, so your phone's Clock app runs this timer.");
     }
-    if (how == 'none') return "Your phone wouldn't start a timer. Allow notifications for Dishstash in the phone's settings.";
+    if (how == 'none') {
+      AppLog.warning("Timer not started: the phone wouldn't", details: '${shortTime(time)} · $label · notifications are off and no Clock app took it');
+      return (false, "Your phone wouldn't start a timer. Allow notifications for Dishstash in the phone's settings.");
+    }
     timers.add(CookTimer(id, label, ends));
     timers.sort((a, b) => a.endsAt.compareTo(b.endsAt));
-    AppLog.info('Timer started: ${shortTime(time)}');
+    AppLog.info('Timer started: ${shortTime(time)}', details: '$label · rings at ${_at(ends)} · ${timers.length} running');
     _run();
     notifyListeners();
     await _save();
-    return null;
+    return (true, null);
   }
 
   /// Stops it, or its ringing.
   Future<void> cancel(CookTimer timer) async {
+    AppLog.info(
+      timer.done ? 'Timer stopped after it rang' : 'Timer stopped with ${clock(timer.left)} left',
+      details: '${timer.label} · was set for ${_at(timer.endsAt)}',
+    );
     timers.removeWhere((t) => t.id == timer.id);
     _run();
     notifyListeners();
     await Native.cancelTimer(timer.id);
     await _save();
+  }
+
+  static String _at(DateTime time) => time.toIso8601String().substring(11, 19);
+
+  final Set<int> _up = {};
+
+  /// Notes in the log when a timer's time is up while the app is open.
+  void _note() {
+    for (final timer in timers) {
+      if (timer.done && _up.add(timer.id)) AppLog.info("Timer's time is up", details: '${timer.label} · set for ${_at(timer.endsAt)}');
+    }
   }
 
   /// Timers that rang more than half an hour ago are old news.
@@ -94,6 +112,7 @@ class CookTimers extends ChangeNotifier {
       return;
     }
     _tick ??= Timer.periodic(const Duration(seconds: 1), (_) {
+      _note();
       _drop();
       notifyListeners();
       if (timers.isEmpty) _run();

@@ -1,15 +1,27 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/services.dart';
 
-/// Phone features handled by MainActivity.kt: links shared into the app, the share sheet,
-/// opening links, keeping the screen awake while cooking, and the Instagram / TikTok / Facebook sign-in pages.
+/// Something the phone's speech recognition made out: its guesses, best first. [session] is which stretch of listening
+/// it belongs to, and [finished] whether the person stopped talking (before that, the words can still change).
+class Heard {
+  const Heard(this.session, this.texts, {required this.finished});
+
+  final int session;
+  final List<String> texts;
+  final bool finished;
+}
+
+/// Phone features handled by MainActivity.kt: links shared into the app, the share sheet, opening links, keeping the
+/// screen awake while cooking, talking and listening, and the Instagram / TikTok / Facebook sign-in pages.
 class Native {
   Native._();
 
   static const _channel = MethodChannel('dishstash/native');
   static final _shares = StreamController<String>.broadcast();
-  static final _heard = StreamController<String>.broadcast();
+  static final _heard = StreamController<Heard>.broadcast();
+  static final _voiceNotes = StreamController<String>.broadcast();
   static final _voiceStopped = StreamController<String>.broadcast();
   static bool _listening = false;
 
@@ -23,7 +35,14 @@ class Native {
         case 'shared':
           _shares.add(said);
         case 'heard':
-          _heard.add(said);
+          final heard = jsonDecode(said) as Map;
+          _heard.add(Heard(
+            (heard['session'] as num).toInt(),
+            [for (final text in heard['texts'] as List) '$text'],
+            finished: heard['final'] == true,
+          ));
+        case 'voiceNote':
+          _voiceNotes.add(said);
         case 'voiceStopped':
           _voiceStopped.add(said);
       }
@@ -38,9 +57,15 @@ class Native {
   }
 
   /// What the phone hears while [listen] is on.
-  static Stream<String> get heard {
+  static Stream<Heard> get heard {
     _listen();
     return _heard.stream;
+  }
+
+  /// What the speech recognition ran into, for the log.
+  static Stream<String> get voiceNotes {
+    _listen();
+    return _voiceNotes.stream;
   }
 
   /// Listening ended by itself, and why: "language", "permission" or "error".
@@ -83,7 +108,15 @@ class Native {
   /// Plays a step read by the server's AI and comes back when it's finished: "done", "stopped", or "error".
   static Future<String> play(Uint8List sound) async => await _ask<String>('play', {'sound': sound}) ?? 'error';
 
-  static Future<void> listen(String language) => _ask<void>('listen', {'language': language});
+  /// Listens until [hush]. [words] are the ones that mean something, which helps the phone make them out. [fresh]
+  /// forgets what was said so far; otherwise listening that is already going goes on.
+  static Future<void> listen(String language, {List<String> words = const [], bool fresh = false}) =>
+      _ask<void>('listen', {'language': language, 'words': words, 'fresh': fresh});
+
+  /// Stops talking, goes on listening.
+  static Future<void> quiet() => _ask<void>('quiet');
+
+  static Future<String?> androidVersion() => _ask<String>('androidVersion');
 
   /// Stops talking and listening.
   static Future<void> hush() => _ask<void>('hush');

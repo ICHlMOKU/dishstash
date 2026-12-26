@@ -7,6 +7,7 @@ import '../native.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../util/app_log.dart';
+import '../util/cook_timers.dart';
 import '../util/format.dart';
 import '../util/step_amounts.dart';
 import '../util/step_times.dart';
@@ -39,18 +40,32 @@ class _CookScreenState extends State<CookScreen> {
   final Set<int> _done = {};
   int _page = 0;
 
-  /// Hands-free is on: steps are read aloud, and the phone listens in between.
+  /// Hands-free is on: steps are read aloud, and the phone listens all the while.
   bool _handsFree = false;
-  bool _listening = false;
   bool _toldNoVoice = false;
 
-  /// The server's AI voice, and whether it's the one talking now.
+  /// The server's AI voice, and whether a step is still on its way.
   StepVoice? _voice;
-  bool _aiVoice = false;
+  bool _fetching = false;
+
+  final _ear = VoiceEar();
+
+  /// What is being read aloud, or was last: the phone hears that too, and it isn't someone talking.
+  String _reading = '';
+  bool _speaking = false;
+  DateTime _quietSince = DateTime(2000);
+
+  /// "Timer" was said without a time, so the next number is the answer to "How many minutes?".
+  bool _askingTime = false;
+  int _notUnderstood = 0;
+  Timer? _stopAsking;
+
+  final _cooking = Stopwatch()..start();
 
   /// Goes up with everything new that is said or shown, so an answer to an older one is ignored.
   int _turn = 0;
-  StreamSubscription<String>? _heard;
+  StreamSubscription<Heard>? _heard;
+  StreamSubscription<String>? _notes;
   StreamSubscription<String>? _stopped;
 
   // the first page lists the ingredients, then one page per step
@@ -60,11 +75,19 @@ class _CookScreenState extends State<CookScreen> {
   void initState() {
     super.initState();
     Native.keepScreenOn(true);
+    AppLog.info(
+      'Started cooking "${widget.recipe.title}"',
+      details: '${widget.recipe.steps.length} steps · ${widget.recipe.ingredients.length} ingredients · amounts ×${widget.factor.toStringAsFixed(2)} · '
+          'language ${widget.language}',
+    );
   }
 
   @override
   void dispose() {
+    AppLog.info('Left cooking mode', details: '$_where · open for ${shortTime(Duration(seconds: _cooking.elapsed.inSeconds + 1))}');
+    _stopAsking?.cancel();
     _heard?.cancel();
+    _notes?.cancel();
     _stopped?.cancel();
     if (_handsFree) unawaited(Native.hush());
     Native.keepScreenOn(false);
@@ -80,6 +103,8 @@ class _CookScreenState extends State<CookScreen> {
       showStep(widget.recipe.steps[page - 1].text, factor: widget.factor, units: AppScope.read(context).units);
 
   // timers -----------------------------------------------------------------------------------------------------------
+
+  String get _where => _page == 0 ? 'ingredients page' : 'step $_page of ${widget.recipe.steps.length}';
 
   String get _timerLabel => _page == 0 ? widget.recipe.title : 'Step $_page · ${widget.recipe.title}';
 
@@ -98,22 +123,31 @@ class _CookScreenState extends State<CookScreen> {
     }
     if (!mounted) return;
     _heard ??= Native.heard.listen(_onHeard);
+    _notes ??= Native.voiceNotes.listen((note) => AppLog.info('Hands-free: $note'));
     _stopped ??= Native.voiceStopped.listen(_onVoiceStopped);
-    AppLog.info('Hands-free cooking on (${widget.language})');
+    AppLog.info('Hands-free on', details: 'language ${widget.language} · $_where · AI on the server: ${AppScope.read(context).aiEnabled ? 'yes' : 'no'}');
     setState(() => _handsFree = true);
     await _sayPage();
   }
 
   void _stopHandsFree() {
     _turn++;
+    _askingTime = false;
+    _stopAsking?.cancel();
     unawaited(Native.hush());
-    if (mounted && _handsFree) {
+    if (!_handsFree) return;
+    AppLog.info('Hands-free off', details: _where);
+    if (mounted) {
       setState(() {
         _handsFree = false;
-        _listening = false;
+        _fetching = false;
+        _speaking = false;
       });
     }
   }
+
+  /// Listens on, or [fresh], so the words of the command just taken aren't heard again.
+  void _listen({bool fresh = false}) => unawaited(Native.listen(widget.language, words: commandWords(widget.language), fresh: fresh));
 
   void _onVoiceStopped(String why) {
     AppLog.warning('Hands-free: listening stopped ($why)');
@@ -125,12 +159,21 @@ class _CookScreenState extends State<CookScreen> {
         : 'Your phone stopped listening. Tap the microphone to try again.');
   }
 
-  void _onHeard(String said) {
-    final command = _handsFree && _listening ? commandIn(said) : null;
-    if (command == null) return;
-    AppLog.info('Hands-free: heard "$said"');
-    // the phone repeats what it heard as it goes on listening: one command turns one page
-    if (command != VoiceCommand.back || _page > 0) _listening = false;
+  void _onHeard(Heard heard) {
+    if (!_handsFree || !mounted || _ear.isAnswered(heard)) return;
+    // the last words read can reach the phone's ears a moment after they were said
+    final reading = _speaking || DateTime.now().difference(_quietSince) < const Duration(milliseconds: 2500) ? _reading : '';
+    if (_takeTime(heard, (text) => timerIn(text, reading: reading))) return;
+    final taken = _ear.take(heard, reading: reading);
+    if (taken == null) {
+      if (_askingTime && _takeTime(heard, (text) => isEcho(text, reading) ? null : spokenTime(text))) return;
+      if (heard.finished) _missed(heard, reading);
+      return;
+    }
+    final (command, text) = taken;
+    _tookIn(heard, text, command.name);
+    if (command == VoiceCommand.stop) return _stopHandsFree();
+    _interrupt();
     switch (command) {
       case VoiceCommand.next:
         if (_page < _pageCount - 1) {
@@ -140,22 +183,108 @@ class _CookScreenState extends State<CookScreen> {
           Navigator.of(context).pop(true);
         }
       case VoiceCommand.back:
-        if (_page > 0) _go(_page - 1);
+        if (_page > 0) {
+          _go(_page - 1);
+        } else {
+          unawaited(_sayPage());
+        }
       case VoiceCommand.repeat:
         unawaited(_sayPage());
       case VoiceCommand.ingredients:
         unawaited(_say(_ingredientsAloud()));
       case VoiceCommand.timer:
-        final times = _page == 0 ? const <StepTime>[] : timesIn(widget.recipe.steps[_page - 1].text);
-        if (times.isEmpty) {
-          unawaited(_say(_persian ? 'این مرحله زمان ندارد.' : 'This step has no time in it.'));
+        final times = _page == 0 ? const <StepTime>[] : timesIn(_stepText(_page));
+        unawaited(times.isEmpty ? _askTime() : _setTimer(times.first.duration));
+      case VoiceCommand.stopTimer:
+        final timers = CookTimers.instance.timers;
+        if (timers.isEmpty) {
+          unawaited(_say(_persian ? 'تایمری روشن نیست.' : 'No timer is running.'));
         } else {
-          unawaited(startTimer(context, _timerLabel, times.first.duration));
-          unawaited(_say(_persian ? 'تایمر روشن شد.' : 'Timer started.'));
+          unawaited(CookTimers.instance.cancel(timers.first));
+          unawaited(_say(_persian ? 'خاموش شد.' : "It's off."));
         }
       case VoiceCommand.stop:
-        _stopHandsFree();
+        break;
     }
+  }
+
+  /// Starts a timer when what was heard gives a time. Only once the person is done: "twenty" may become "twenty five".
+  bool _takeTime(Heard heard, Duration? Function(String text) read) {
+    if (!heard.finished) return false;
+    for (final text in heard.texts) {
+      final time = read(text);
+      if (time == null) continue;
+      _ear.answered(heard);
+      _tookIn(heard, text, 'timer for ${shortTime(time)}');
+      _interrupt();
+      unawaited(_setTimer(time));
+      return true;
+    }
+    return false;
+  }
+
+  /// A command was understood: be quiet at once, forget the words, listen for the next one.
+  void _interrupt() {
+    _turn++;
+    _endAsking();
+    if (_speaking) _quietSince = DateTime.now();
+    _speaking = false;
+    unawaited(Native.quiet());
+    _listen(fresh: true);
+  }
+
+  void _tookIn(Heard heard, String text, String as) {
+    final others = heard.texts.where((t) => t != text).take(4).join('", "');
+    AppLog.info('Hands-free: heard "$text" → $as', details: [
+      _where,
+      _speaking ? 'while reading aloud' : (_fetching ? 'while the voice was on its way' : 'while quiet'),
+      if (others.isNotEmpty) 'other guesses: "$others"',
+    ].join(' · '));
+  }
+
+  /// Something was said that isn't a command. Short things go in this phone's log, as they are what a command that
+  /// wasn't understood looks like; a conversation isn't written down.
+  void _missed(Heard heard, String reading) {
+    final text = heard.texts.first;
+    if (isEcho(text, reading)) return;
+    final words = text.trim().split(RegExp(r'\s+')).length;
+    if (reading.isEmpty || !_speaking) {
+      AppLog.info(words <= 3 ? 'Hands-free: heard "$text", not a command' : 'Hands-free: heard $words words, not a command', details: _where);
+    }
+    if (!_askingTime || _speaking || words > 6) return;
+    _notUnderstood++;
+    if (_notUnderstood < 2) {
+      unawaited(_say(_howLongAgain));
+    } else {
+      setState(_endAsking);
+      showMessage(context, 'Tap "Set a timer" to pick a time.');
+    }
+  }
+
+  String get _howLong => _persian ? 'چند دقیقه؟' : 'How many minutes?';
+  String get _howLongAgain => _persian ? 'متوجه نشدم. چند دقیقه؟' : "I didn't catch that. How many minutes?";
+
+  Future<void> _askTime() async {
+    setState(() => _askingTime = true);
+    _notUnderstood = 0;
+    _stopAsking = Timer(const Duration(seconds: 40), () {
+      if (mounted) setState(_endAsking);
+    });
+    await _say(_howLong);
+  }
+
+  void _endAsking() {
+    _askingTime = false;
+    _stopAsking?.cancel();
+    _stopAsking = null;
+  }
+
+  Future<void> _setTimer(Duration time) async {
+    if (!await startTimer(context, _timerLabel, time)) return;
+    if (!mounted || !_handsFree) return;
+    // the time is said back, so a "fifteen" heard as "fifty" is noticed
+    final words = timeInWords(time, persian: _persian);
+    await _say(_persian ? '$words، از همین حالا.' : '$words, starting now.');
   }
 
   String _ingredientsAloud() {
@@ -170,35 +299,69 @@ class _CookScreenState extends State<CookScreen> {
 
   String _pageAloud(int page) {
     if (page > 0) return _stepText(page);
+    // no command in it: the phone would hear itself say "next"
     return _persian
-        ? '${widget.recipe.title}. مواد را آماده کنید و بعد بگویید: بعدی.'
+        ? '${widget.recipe.title}. مواد را آماده کنید. گوشم با شماست.'
         : widget.language == 'en'
-            ? '${widget.recipe.title}. Get your ingredients ready, then say: next.'
+            ? "${widget.recipe.title}. Get your ingredients ready. I'm listening."
             : widget.recipe.title;
   }
 
-  /// Reads [text] aloud, then listens.
+  /// Reads [text] aloud, listening all the while.
   Future<void> _say(String text) async {
     final turn = ++_turn;
-    setState(() => _listening = false);
+    bool gone() => !mounted || !_handsFree || turn != _turn;
+    final what = '$_where, ${text.length} characters';
+    if (_speaking) _quietSince = DateTime.now();
+    unawaited(Native.quiet());
+    _listen();
+    setState(() {
+      _speaking = false;
+      _fetching = true;
+    });
     final state = AppScope.read(context);
     final voice = state.aiEnabled ? _voice ??= StepVoice(state.api, widget.recipe.id, widget.language) : null;
+    final fetching = Stopwatch()..start();
     // a new recipe's first step takes a few seconds; after that the next one is fetched while this one is read
     final sound = await voice?.fetch(text).timeout(const Duration(seconds: 15), onTimeout: () => null);
-    if (!mounted || !_handsFree || turn != _turn) return;
-    if (voice != null && _page < _pageCount - 1) unawaited(voice.fetch(_pageAloud(_page + 1)));
-    setState(() => _aiVoice = sound != null);
+    if (gone()) return;
+    if (voice != null) {
+      if (_page < _pageCount - 1) unawaited(voice.fetch(_pageAloud(_page + 1)));
+      if (widget.language == 'en' || _persian) unawaited(voice.fetch(_howLong)); // so "timer" is answered at once
+    }
+    final waited = '${(fetching.elapsedMilliseconds / 1000).toStringAsFixed(1)} s';
+    setState(() {
+      _fetching = false;
+      _speaking = true;
+      _reading = text;
+    });
+    AppLog.info(
+      sound == null ? "Reading aloud with the phone's own voice" : 'Reading aloud with the AI voice',
+      details: '$what · ${sound == null ? (voice == null ? 'no AI on the server' : 'no AI voice after $waited') : '${sound.length ~/ 1024} KB, ready after $waited'}',
+    );
     var how = sound == null ? 'error' : await Native.play(sound);
-    if (!mounted || !_handsFree || turn != _turn) return;
-    if (how == 'error') how = await Native.speak(text, widget.language);
-    if (!mounted || !_handsFree || turn != _turn) return;
+    if (gone()) return;
+    if (how == 'error') {
+      if (sound != null) AppLog.warning("The AI voice's sound wouldn't play, using the phone's own", details: what);
+      how = await Native.speak(text, widget.language);
+    }
+    if (gone()) return;
     if (how == 'no-voice' && !_toldNoVoice) {
       _toldNoVoice = true;
       final language = recipeLanguages[widget.language] ?? widget.language;
+      AppLog.warning('This phone has no $language voice, so nothing is read aloud');
       showMessage(context, 'Your phone has no $language voice, so it only listens. Translate the recipe to English to have it read aloud.');
     }
-    setState(() => _listening = true);
-    await Native.listen(widget.language);
+    setState(() {
+      _speaking = false;
+      _quietSince = DateTime.now();
+    });
+  }
+
+  String get _hint {
+    if (_askingTime) return _persian ? 'چند دقیقه؟ یک عدد بگویید.' : 'How many minutes? Say a number.';
+    if (_persian) return 'هر وقت خواستید بگویید: بعدی، قبلی، دوباره، تایمر، مواد، بس';
+    return 'Say any time: next, back, repeat, timer, ingredients or stop';
   }
 
   void _showIngredients() {
@@ -318,6 +481,7 @@ class _CookScreenState extends State<CookScreen> {
                 itemCount: _pageCount,
                 onPageChanged: (page) {
                   setState(() => _page = page);
+                  AppLog.info('Cooking: $_where');
                   if (_handsFree) unawaited(_sayPage());
                 },
                 itemBuilder: (context, index) {
@@ -381,13 +545,14 @@ class _CookScreenState extends State<CookScreen> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
                 child: Text(
-                  !_listening
-                      ? (_aiVoice ? 'Reading with an AI voice…' : 'Reading…')
-                      : _persian
-                          ? 'بگویید: بعدی، قبلی، دوباره، تایمر، مواد، بس'
-                          : 'Say: next, back, repeat, timer, ingredients or stop',
-                  textDirection: _persian && _listening ? TextDirection.rtl : null,
-                  style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                  _fetching ? '$_hint…' : _hint,
+                  key: const ValueKey('hands-free-hint'),
+                  textAlign: TextAlign.center,
+                  textDirection: _persian ? TextDirection.rtl : null,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: _askingTime ? theme.colorScheme.primary : theme.colorScheme.onSurfaceVariant,
+                    fontWeight: _askingTime ? FontWeight.w700 : null,
+                  ),
                 ),
               ),
             const TimersBar(),

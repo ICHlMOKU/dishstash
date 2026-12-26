@@ -4,11 +4,11 @@ import '../util/cook_timers.dart';
 import '../util/step_times.dart';
 import 'common.dart';
 
-/// Starts a timer and says so.
-Future<void> startTimer(BuildContext context, String label, Duration time) async {
-  final problem = await CookTimers.instance.start(label, time);
-  if (!context.mounted) return;
-  showMessage(context, problem ?? 'Timer set for ${shortTime(time)}. It rings with the app closed too.');
+/// Starts a timer and says so. False when the phone wouldn't.
+Future<bool> startTimer(BuildContext context, String label, Duration time) async {
+  final (started, note) = await CookTimers.instance.start(label, time);
+  if (context.mounted) showMessage(context, note ?? 'Timer set for ${shortTime(time)}. It rings with the app closed too.');
+  return started;
 }
 
 /// A timer for any time, whether the recipe gives one or not.

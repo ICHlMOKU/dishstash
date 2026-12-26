@@ -32,4 +32,18 @@ void main() {
     expect(clock(const Duration(minutes: 19, seconds: 5)), '19:05');
     expect(clock(const Duration(hours: 1, minutes: 2, seconds: 3)), '1:02:03');
   });
+
+  test('times said or written in words', () {
+    expect(_seconds('Simmer for twenty five minutes'), [1500]);
+    expect(_seconds('Rest an hour and a half'), [5400]);
+    expect(_seconds('بیست و پنج دقیقه بپزید'), [1500]);
+    expect(spokenTime('ten'), const Duration(minutes: 10));
+    expect(spokenTime('5'), const Duration(minutes: 5));
+    expect(spokenTime('half an hour'), const Duration(minutes: 30));
+    expect(spokenTime('یک ساعت و نیم'), const Duration(minutes: 90));
+    expect(spokenTime('ده دقیقه'), const Duration(minutes: 10));
+    expect(spokenTime('I have no idea'), isNull);
+    expect(timeInWords(const Duration(minutes: 90)), '1 hour 30 minutes');
+    expect(timeInWords(const Duration(minutes: 90), persian: true), '1 ساعت و 30 دقیقه');
+  });
 }

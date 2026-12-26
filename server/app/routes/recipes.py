@@ -247,15 +247,16 @@ class Aloud(BaseModel):
 _read_today: set[tuple[int, int, str]] = set()  # (person, recipe, day): one recipe read aloud is one AI use a day
 
 
-def _say_for(user_id: int, text: str, language: str) -> bytes:
+def _say_for(user_id: int, text: str, language: str, about: str) -> bytes:
     with ai_providers.acting_for(user_id):
-        return speech.say(text, language)
+        return speech.say(text, language, about)
 
 
 @router.post("/recipes/{recipe_id}/speech")
 async def read_aloud(recipe_id: int, body: Aloud, user=Depends(auth.current_user)):
     """A step in a natural voice, as an MP3. 503 when no AI with a voice is on: the phone then uses its own."""
-    store.get_visible_recipe(recipe_id, user["id"])
+    row = store.get_visible_recipe(recipe_id, user["id"])
+    about = f"for {user['display_name']}, recipe {recipe_id} \"{row['title']}\", in {body.language}"
     text = " ".join(body.text.split())
     if not text or len(text) > speech.MAX_TEXT:
         raise HTTPException(400, "There's nothing to read, or too much at once.")
@@ -270,12 +271,14 @@ async def read_aloud(recipe_id: int, body: Aloud, user=Depends(auth.current_user
             if refusal:
                 raise HTTPException(429, refusal)
         try:
-            sound = await run_in_threadpool(_say_for, user["id"], text, body.language)
+            sound = await run_in_threadpool(_say_for, user["id"], text, body.language, about)
         except ai.AIUnavailable as exc:
             raise HTTPException(503, str(exc)) from exc
         if counted not in _read_today:
             _read_today.add(counted)
             quota.count_ai(user["id"])
+    else:
+        log.info("Step read aloud from the copy kept on the server (%s KB)\n%s", len(sound) // 1024, about)
     return Response(sound, media_type="audio/mpeg")
 
 

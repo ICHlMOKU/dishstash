@@ -18,6 +18,7 @@ import json
 import logging
 import re
 import socket
+import threading
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -287,6 +288,21 @@ def public(provider: Provider) -> dict:
 
 # --- asking ----------------------------------------------------------------------------------------------------
 
+_purposes: dict[int, str] = {}
+_used = threading.local()
+
+
+def purpose(schema: dict, words: str) -> dict:
+    """What an AI is asked for with this answer shape, for the log."""
+    _purposes[id(schema)] = words
+    return schema
+
+
+def _tokens(sent, received) -> None:
+    if isinstance(sent, int) and isinstance(received, int):
+        _used.text = f"{sent:,} tokens in, {received:,} out"
+
+
 def chat(prompt: str, schema: dict, timeout: float = 240.0) -> dict:
     """Ask the first AI that answers, in the order set in the app."""
     providers = active()
@@ -296,13 +312,19 @@ def chat(prompt: str, schema: dict, timeout: float = 240.0) -> dict:
     whose = _whose()
     for provider in providers:
         started = time.monotonic()
+        _used.text = ""
+        what = _purposes.get(id(schema), "")
         try:
             answer = ask(provider, prompt, schema, timeout)
         except AIUnavailable as exc:
-            log.warning("%s (%s%s) didn't answer: %s", provider.name, provider.model, whose, exc)
+            following = providers[providers.index(provider) + 1:]
+            log.warning("%s (%s%s) didn't answer: %s\n%s", provider.name, provider.model, whose, exc, " · ".join(part for part in (
+                what, f"after {time.monotonic() - started:.1f} s", f"{len(prompt):,} characters asked",
+                f"asking {following[0].name} next" if following else "no other AI to ask") if part))
             problems.append(f"{provider.name}: {exc}")
             continue
-        log.info("Answered by %s (%s%s) in %.1f s", provider.name, provider.model, whose, time.monotonic() - started)
+        log.info("Answered by %s (%s%s) in %.1f s\n%s", provider.name, provider.model, whose, time.monotonic() - started,
+                 " · ".join(part for part in (what, f"{len(prompt):,} characters asked", _used.text) if part))
         return answer
     raise AIUnavailable(" · ".join(problems))
 
@@ -410,6 +432,7 @@ def _ask_ollama(provider: Provider, prompt: str, schema: dict, timeout: float) -
         if answer.get("done_reason") == "length":
             log.warning("Ollama stopped at the %s-token limit; the answer may be cut short", MAX_ANSWER_TOKENS)
         content = answer["message"]["content"]
+        _tokens(answer.get("prompt_eval_count"), answer.get("eval_count"))
     except (KeyError, ValueError, TypeError) as exc:
         raise AIUnavailable("Ollama gave an answer that couldn't be read.") from exc
     return _parse(provider, content)
@@ -427,6 +450,8 @@ def _ask_openai(provider: Provider, prompt: str, schema: dict, timeout: float) -
     }
     data = _send(provider, "POST", f"{OPENAI_URL}/chat/completions", timeout,
                  json=payload, headers={"Authorization": f"Bearer {provider.key}"})
+    usage = data.get("usage") or {}
+    _tokens(usage.get("prompt_tokens"), usage.get("completion_tokens"))
     try:
         choice = data["choices"][0]
         message = choice["message"]
@@ -448,6 +473,8 @@ def _ask_claude(provider: Provider, prompt: str, schema: dict, timeout: float) -
     }
     data = _send(provider, "POST", f"{CLAUDE_URL}/messages", timeout, json=payload,
                  headers={"x-api-key": provider.key, "anthropic-version": CLAUDE_VERSION})
+    usage = data.get("usage") or {}
+    _tokens(usage.get("input_tokens"), usage.get("output_tokens"))
     if data.get("stop_reason") == "max_tokens":
         raise AIUnavailable("Claude stopped before finishing the answer")
     text = "".join(block.get("text", "") for block in data.get("content") or [] if block.get("type") == "text")
@@ -484,6 +511,8 @@ def _ask_gemini(provider: Provider, prompt: str, schema: dict, timeout: float) -
         # Models that only know the earlier form of the same request.
         earlier = {**config, "responseMimeType": "application/json", "responseJsonSchema": schema}
         data = _send(provider, "POST", url, timeout, json={"contents": contents, "generationConfig": earlier}, headers=headers)
+    usage = data.get("usageMetadata") or {}
+    _tokens(usage.get("promptTokenCount"), usage.get("candidatesTokenCount"))
     return _parse(provider, _gemini_text(provider, data))
 
 

@@ -166,7 +166,9 @@ final _serverLog = [
   {'id': 3, 'time': '2026-12-18T03:52:54+10:00', 'level': 'warning', 'source': 'settings',
     'message': 'Testing Google Gemini failed: Google Gemini answered with an error (400): model not found'},
   {'id': 4, 'time': '2026-12-18T03:53:09+10:00', 'level': 'warning', 'source': 'request',
-    'message': '130.102.13.12:0 - "POST /api/settings/ai/gemini/test HTTP/1.1" 400'},
+    'message': 'Sam: POST /api/settings/ai/gemini/test failed (400)\nmodel not found\nGoogle Pixel · 1.2 s'},
+  {'id': 5, 'time': '2026-12-18T03:58:31+10:00', 'level': 'info', 'source': 'jobs',
+    'message': 'Saved "Garlic noodles" (recipe 24) for Sam: read by the AI, video kept\n9 ingredients · 6 steps · serves 2 · 38.2 s in all'},
 ];
 
 final _folders = [
@@ -481,7 +483,10 @@ http.Client _fakeServer() {
       body = _memberSettings ?? _settings;
     } else if (path == '/api/logs') {
       final since = int.tryParse(request.url.queryParameters['since'] ?? '0') ?? 0;
-      body = {'lines': since == 0 ? _serverLog : <Object>[], 'last': 4};
+      body = {
+        'lines': since == 0 ? _serverLog : <Object>[], 'last': 5,
+        'about': {'Server': 'Dishstash 1.14.2, up 3 days', 'AIs': 'ChatGPT (gpt-5-mini), Ollama (gemma3:4b)', 'Kept': '42 recipes, 31 videos (1.8 GB)', 'Disk': '212 GB free'},
+      };
     } else if (path == '/api/auth/status') {
       body = _memberSettings != null
           ? {'setup_needed': false, 'user': {'id': 2, 'username': 'alex', 'display_name': 'Alex', 'is_admin': false}, 'ai_enabled': false}
@@ -957,9 +962,11 @@ void main() {
       calls.add(call.method == 'speak' ? 'speak ${(call.arguments as Map)['text']}' : call.method);
       return switch (call.method) { 'startTimer' => 'ok', 'mayListen' => true, 'speak' || 'play' => 'done', _ => null };
     });
+    var stretch = 0;
     Future<void> hear(String said) async {
+      final heard = jsonEncode({'session': ++stretch, 'final': true, 'texts': [said]});
       await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
-          'dishstash/native', const StandardMethodCodec().encodeMethodCall(MethodCall('heard', said)), (_) {});
+          'dishstash/native', const StandardMethodCodec().encodeMethodCall(MethodCall('heard', heard)), (_) {});
       for (var i = 0; i < 6; i++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
@@ -970,11 +977,22 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('hands-free')));
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pump(const Duration(milliseconds: 100));
-    expect(calls, containsAllInOrder(['mayListen', 'play', 'listen']));
+    expect(calls, containsAllInOrder(['mayListen', 'listen', 'play']));
     expect(_aloud.first, startsWith('Joojeh Kabab'));
     await hear('next');
     await hear('put the next tray in');
     expect(find.text('Step 1 of 4'), findsOneWidget);
+    // a step without a time: "timer" asks how long, and the answer starts it
+    await hear('timer');
+    expect(find.text('How many minutes? Say a number.'), findsOneWidget);
+    expect(_aloud, contains('How many minutes?'));
+    await _shoot(tester, '05d_timer_question');
+    await hear('ten');
+    expect(_aloud.last, '10 minutes, starting now.');
+    expect(CookTimers.instance.timers.single.left.inSeconds, closeTo(600, 5));
+    await hear('stop the timer');
+    expect(CookTimers.instance.timers, isEmpty);
+    expect(AppLog.lines.any((l) => l.title == 'Hands-free: heard "ten" → timer for 10 min'), isTrue);
     await hear('next');
     await hear('next step please');
     expect(find.text('Step 3 of 4'), findsOneWidget);
@@ -1283,6 +1301,8 @@ void main() {
     await tester.pumpWidget(_app(state, const LogsScreen()));
     await _shoot(tester, '12_logs');
     expect(find.textContaining('Testing Google Gemini failed'), findsOneWidget);
+    expect(find.textContaining('9 ingredients · 6 steps'), findsOneWidget, reason: 'details under the line');
+    expect(find.textContaining('212 GB free'), findsOneWidget, reason: 'what the server is, above its log');
     await tester.tap(find.text('Problems'));
     await _settle(tester);
     expect(find.textContaining('Tested Ollama'), findsNothing);

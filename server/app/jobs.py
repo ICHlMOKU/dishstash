@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import secrets
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 from . import ai_providers, db, images, logins, quota, store, videos
@@ -73,9 +75,20 @@ def _name(user_id: int) -> str:
     return row["display_name"] if row else f"person {user_id}"
 
 
+def _what_came_out(recipe, took: float) -> str:
+    return " · ".join(part for part in (
+        f"{len(json.loads(recipe['ingredients'] or '[]'))} ingredients",
+        f"{len(json.loads(recipe['steps'] or '[]'))} steps",
+        f"serves {recipe['servings']}" if recipe["servings"] else "no servings given",
+        "photo kept" if recipe["image"] else "no photo",
+        f"{took:.1f} s in all",
+    ) if part)
+
+
 def _run(job_id: str, user_id: int, kind: str, payload, folder_id: int | None) -> None:
     who = _name(user_id)
     label = payload if kind == "url" else KIND_WORDS.get(kind, kind)
+    started = time.monotonic()
     log.info("Importing %s for %s: %s", KIND_WORDS.get(kind, kind), who, str(label)[:200])
     # the importing person's AI: their own keys, the server's, or none when the admin turned it off for them
     with ai_providers.acting_for(user_id), logins.acting_for(user_id):
@@ -84,18 +97,19 @@ def _run(job_id: str, user_id: int, kind: str, payload, folder_id: int | None) -
     if row is None:
         return
     if row["status"] == "failed":
-        log.warning("Import for %s failed: %s", who, row["message"])
+        log.warning("Import for %s failed: %s\n%s · after %.1f s", who, row["message"], str(label)[:200], time.monotonic() - started)
     elif row["recipe_id"]:
-        recipe = db.one("SELECT title, video, image FROM recipes WHERE id = ?", (row["recipe_id"],))
+        recipe = db.one("SELECT title, video, image, ingredients, steps, servings FROM recipes WHERE id = ?", (row["recipe_id"],))
         if recipe and row["message"] == "You already saved this one.":
             log.info("%s already had \"%s\" (recipe %s)", who, recipe["title"], row["recipe_id"])
         elif recipe:
             log.info(
-                "Saved \"%s\" (recipe %s) for %s: %s, %s%s",
+                "Saved \"%s\" (recipe %s) for %s: %s, %s%s\n%s",
                 recipe["title"], row["recipe_id"], who,
                 "read by the AI" if quota.ai_was_used() else "read without AI",
                 "video kept" if recipe["video"] else "no video",
                 f". {row['message']}" if row["message"] else "",
+                _what_came_out(recipe, time.monotonic() - started),
             )
     db.reset_connection()
 

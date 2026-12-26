@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import logging
+import os
 import time
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
-from .. import ai, ai_providers, auth, cloud, db, images, logbook, logins, quota, settings, videos
+from .. import about, ai, ai_providers, auth, cloud, db, images, logbook, logins, quota, settings, videos
 
 router = APIRouter(prefix="/api")
 log = logging.getLogger("dishstash.settings")
@@ -381,4 +382,7 @@ def change_order(body: ProviderOrder, user=Depends(auth.current_user)):
 def logs(since: int = 0, problems: bool = False, limit: int = 500, user=Depends(auth.admin_user)):
     """The server's recent log for Settings → Logs, newest last. 'since' gives only the lines after that one."""
     lines = logbook.ring.read(since=since, problems_only=problems, limit=max(1, min(limit, 2000)))
-    return {"lines": lines, "last": lines[-1]["id"] if lines else since}
+    answer = {"lines": lines, "last": lines[-1]["id"] if lines else since}
+    if not since:  # when the screen opens, not every few seconds while it is watched
+        answer["about"] = about.facts(os.environ.get("DISHSTASH_VERSION", "dev"))
+    return answer

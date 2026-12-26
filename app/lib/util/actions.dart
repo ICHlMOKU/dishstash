@@ -1,7 +1,8 @@
 /// What a request that changed something did, in plain words, for the phone's log.
 ///
 /// Every change that worked is one line in the phone's log (a change that failed is already there as a warning,
-/// with the server's reason). Reading isn't logged, and neither is what was sent: it can hold passwords and keys.
+/// with the server's reason). Of what is only read, opening a recipe or a folder is logged. What was sent never is: it can
+/// hold passwords and keys.
 library;
 
 final List<(String, RegExp, String)> _actions = [
@@ -113,4 +114,47 @@ String? describeAction(String what) {
     return text;
   }
   return '$method $path';
+}
+
+/// The names of recipes, folders and lists this phone has seen, so the log says which one and not only its number.
+final Map<String, String> _known = {};
+
+/// Takes the names out of what the server sent for [path].
+void rememberNames(String path, dynamic data) {
+  final kind = path.startsWith('/api/lists') ? 'grocery list' : path.startsWith('/api/folders') ? 'folder' : 'recipe';
+  if (kind == 'recipe' && !path.startsWith('/api/recipes') && !path.startsWith('/api/offline')) return;
+  void take(dynamic item, String kind) {
+    if (item is! Map || item['id'] is! num) return;
+    final name = item[kind == 'recipe' ? 'title' : 'name'];
+    if (name is String && name.isNotEmpty) _known['$kind ${item['id']}'] = name.length > 60 ? '${name.substring(0, 60)}…' : name;
+  }
+
+  if (data is List) {
+    for (final item in data) {
+      take(item, kind);
+    }
+  } else if (data is Map) {
+    take(data, kind);
+    if (data['recipes'] is List) {
+      for (final item in data['recipes'] as List) {
+        take(item, 'recipe');
+      }
+    }
+  }
+}
+
+/// "Edited recipe 7" → "Edited recipe 7 \"Garlic noodles\"".
+String withNames(String text) => text.replaceAllMapped(RegExp(r'(recipe|folder|grocery list) \d+'), (found) {
+      final name = _known[found[0]];
+      return name == null ? found[0]! : '${found[0]} "$name"';
+    });
+
+/// Opening a recipe or a folder, for the log. Lists that refresh by themselves would fill it, so they aren't here.
+String? describeRead(String what) {
+  final path = what.split('?').first;
+  final recipe = RegExp(r'^GET /api/recipes/(\d+)$').firstMatch(path);
+  if (recipe != null) return 'Opened recipe ${recipe[1]}';
+  final folder = RegExp(r'^GET /api/folders/(\d+)$').firstMatch(path);
+  if (folder != null) return 'Opened folder ${folder[1]}';
+  return null;
 }

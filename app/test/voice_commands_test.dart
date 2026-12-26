@@ -1,3 +1,4 @@
+import 'package:dishstash/native.dart';
 import 'package:dishstash/util/voice_commands.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -20,5 +21,43 @@ void main() {
     expect(commandIn("I'll be back soon"), isNull);
     expect(commandIn('stop touching that'), isNull);
     expect(commandIn(''), isNull);
+  });
+
+  test('what the phone writes down when it mishears a command on its own', () {
+    expect(commandIn('necks'), VoiceCommand.next);
+    expect(commandIn('connect'), VoiceCommand.next);
+    expect(commandIn('back back'), VoiceCommand.back);
+    expect(commandIn('stop the timer'), VoiceCommand.stopTimer);
+    expect(commandIn('connect the hose'), isNull);
+  });
+
+  const step = 'Grill for 10 minutes, then turn and repeat on the other side';
+
+  test('a command said over the reading voice', () {
+    expect(commandOver('grill for 10 minutes then turn next', step), VoiceCommand.next);
+    expect(commandOver('grill for 10 minutes then turn and repeat', step), isNull, reason: 'the step says that itself');
+    final ear = VoiceEar();
+    expect(ear.take(const Heard(1, ['repeat'], finished: true), reading: step), isNull, reason: 'the phone hearing itself');
+    expect(ear.take(const Heard(1, ['next'], finished: false), reading: step)?.$1, VoiceCommand.next, reason: 'at the first word');
+    expect(ear.take(const Heard(1, ['next next'], finished: true)), isNull, reason: 'one command turns one page');
+    expect(ear.take(const Heard(2, ['next'], finished: true))?.$1, VoiceCommand.next);
+  });
+
+  test('the second guess counts once the phone is sure', () {
+    final ear = VoiceEar();
+    expect(ear.take(const Heard(1, ['mexico', 'next'], finished: false)), isNull);
+    expect(ear.take(const Heard(1, ['mexico', 'next'], finished: true))?.$1, VoiceCommand.next);
+    expect(ear.take(const Heard(2, ['timer'], finished: false)), isNull, reason: 'a time may follow');
+    expect(ear.take(const Heard(2, ['timer'], finished: true))?.$1, VoiceCommand.timer);
+  });
+
+  test('a timer with its time, in one go', () {
+    expect(timerIn('timer ten minutes'), const Duration(minutes: 10));
+    expect(timerIn('set a timer for twenty five minutes'), const Duration(minutes: 25));
+    expect(timerIn('set a 5 minute timer please'), const Duration(minutes: 5));
+    expect(timerIn('تایمر بیست دقیقه'), const Duration(minutes: 20));
+    expect(timerIn('then turn timer 3 minutes', reading: step), const Duration(minutes: 3));
+    expect(timerIn('timer'), isNull);
+    expect(timerIn('my timer broke 3 weeks ago'), isNull);
   });
 }

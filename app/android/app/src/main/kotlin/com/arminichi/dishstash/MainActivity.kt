@@ -133,6 +133,7 @@ class MainActivity : FlutterActivity() {
                     }
                 }
                 // left out of Google's phone backup: the server has it all, and photos would fill the backup's 25 MB
+                "androidVersion" -> result.success(Build.VERSION.RELEASE)
                 "filesFolder" -> result.success(noBackupFilesDir.absolutePath)
                 "startTimer" -> startTimer(
                     call.argument<Int>("id") ?: 0,
@@ -155,7 +156,15 @@ class MainActivity : FlutterActivity() {
                 "speak" -> cookVoice.speak(call.argument<String>("text") ?: "", call.argument<String>("language") ?: "en", result)
                 "play" -> cookVoice.play(call.argument<ByteArray>("sound") ?: ByteArray(0), result)
                 "listen" -> {
-                    cookVoice.listen(call.argument<String>("language") ?: "en")
+                    cookVoice.listen(
+                        call.argument<String>("language") ?: "en",
+                        call.argument<List<String>>("words") ?: emptyList(),
+                        call.argument<Boolean>("fresh") ?: false,
+                    )
+                    result.success(null)
+                }
+                "quiet" -> {
+                    cookVoice.quiet()
                     result.success(null)
                 }
                 "hush" -> {

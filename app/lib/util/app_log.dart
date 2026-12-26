@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// The version this app was built as (the build passes it in); "dev" for a local build.
@@ -29,7 +30,13 @@ class LogLine {
 
   /// What wrote it: "app", "server" (a request to your server) or "crash".
   final String source;
+
+  /// What happened on the first line, and the details under it.
   final String message;
+
+  String get title => message.split('\n').first;
+
+  String get details => message.contains('\n') ? message.substring(message.indexOf('\n') + 1) : '';
 
   /// How many times it happened, from [first] to [time].
   final int count;
@@ -50,16 +57,17 @@ class LogLine {
 
   String asText() {
     final repeats = count > 1 ? ' (×$count since ${_clock(first)})' : '';
-    return '${_clock(time)} ${level.toUpperCase()} $source: $message$repeats';
+    final under = details.isEmpty ? '' : '\n    ${details.replaceAll('\n', '\n    ')}';
+    return '${_clock(time)} ${level.toUpperCase()} $source: $title$repeats$under';
   }
 }
 
 /// What this phone did and what went wrong: failed requests to the server, errors and crashes.
-/// The last 400 lines are kept on the phone, so they are still there after the app restarts.
+/// The last 1,000 lines are kept on the phone, so they are still there after the app restarts.
 class AppLog {
   AppLog._();
 
-  static const _keep = 400;
+  static const _keep = 1000;
   static const _key = 'app_log';
   static const _lookBack = 20;
   static const _repeatWindow = Duration(minutes: 10);
@@ -84,9 +92,21 @@ class AppLog {
     }
   }
 
-  static void info(String message, {String source = 'app'}) => _add('info', source, message);
+  /// What this phone is and what it's connected to, shown above the log and sent with it: "Phone", "Server"…
+  static final facts = ValueNotifier<Map<String, String>>({'App': 'Dishstash $appVersion'});
 
-  static void warning(String message, {String source = 'app'}) => _add('warning', source, message);
+  static void fact(String name, String value) {
+    if (value.isEmpty || facts.value[name] == value) return;
+    facts.value = {...facts.value, name: value.replaceAll(_secrets, '[hidden]')};
+  }
+
+  static String factsText() => facts.value.entries.map((fact) => '${fact.key}: ${fact.value}').join('\n');
+
+  static void info(String message, {String source = 'app', String details = ''}) => _add('info', source, _with(message, details));
+
+  static void warning(String message, {String source = 'app', String details = ''}) => _add('warning', source, _with(message, details));
+
+  static String _with(String message, String details) => details.isEmpty ? message : '$message\n$details';
 
   static void error(Object error, [StackTrace? stack, String source = 'app']) {
     final where = stack == null ? '' : '\n${stack.toString().split('\n').take(8).join('\n')}';
@@ -114,7 +134,7 @@ class AppLog {
     if (level != 'warning' && level != 'error') return null;
     for (var i = _lines.length - 1; i >= 0 && i >= _lines.length - _lookBack; i--) {
       final line = _lines[i];
-      if (line.level == level && line.source == source && line.message == message) {
+      if (line.level == level && line.source == source && line.title == message.split('\n').first) {
         return now.difference(line.time) <= _repeatWindow ? i : null;
       }
     }

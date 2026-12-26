@@ -14,6 +14,7 @@ import logging
 import os
 import re
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -60,6 +61,8 @@ PICK_SCHEMA = {
     },
     "required": ["picks"],
 }
+ai_providers.purpose(WEIGH_SCHEMA, "weighing the ingredients for nutrition")
+ai_providers.purpose(PICK_SCHEMA, "matching the ingredients to the food table")
 
 WEIGH_PROMPT = """Here are the ingredients of the recipe "{title}"{servings_line}, numbered. They may be in any language.
 For every numbered line give:
@@ -286,6 +289,7 @@ def _run_for(recipe_id: int, recipe: dict, user_id: int | None) -> None:
 
 
 def _run(recipe_id: int, recipe: dict) -> None:
+    started = time.monotonic()
     try:
         estimate = work_out(recipe)
     except ai.AIUnavailable as exc:
@@ -299,7 +303,11 @@ def _run(recipe_id: int, recipe: dict) -> None:
             _jobs[recipe_id] = {"status": "failed", "message": f"Couldn't work out nutrition ({exc.__class__.__name__})."}
         return
     db.execute("UPDATE recipes SET nutrition_estimate = ? WHERE id = ?", (json.dumps(estimate), recipe_id))
-    log.info("Nutrition for recipe %s: %s kcal per serving, %s of %s ingredients matched",
-             recipe_id, estimate["per_serving"]["kcal"], estimate["matched"], estimate["total"])
+    each = estimate["per_serving"]
+    left_out = [item["text"] for item in estimate["items"] if not item["food"]]
+    log.info("Nutrition for recipe %s: %s kcal per serving, %s of %s ingredients matched\n%s",
+             recipe_id, each["kcal"], estimate["matched"], estimate["total"],
+             f"\"{recipe.get('title') or ''}\" · protein {each['protein']} g, carbs {each['carbs']} g, fat {each['fat']} g · "
+             f"{time.monotonic() - started:.1f} s" + (f"\nnot matched: {', '.join(left_out)[:300]}" if left_out else ""))
     with _jobs_lock:
         _jobs[recipe_id] = {"status": "done", "message": ""}

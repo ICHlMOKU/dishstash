@@ -903,18 +903,27 @@ def test_the_server_log_is_kept_for_the_app_and_hides_keys(clients):
     assert guest.get("/api/logs").status_code == 403
     access = logging.getLogger("uvicorn.access")
     access.setLevel(logging.INFO)
-    access.info('%s - "%s %s HTTP/%s" %d', "1.2.3.4:0", "GET", "/api/recipes/999999", "1.1", 404)  # kept
+    access.info('%s - "%s %s HTTP/%s" %d', "1.2.3.4:0", "GET", "/videos/gone.mp4", "1.1", 404)  # kept
+    access.info('%s - "%s %s HTTP/%s" %d', "1.2.3.4:0", "GET", "/api/recipes/777777", "1.1", 404)  # the next line has more
+    owner.get("/api/recipes/999999", headers={"X-Dishstash-Device": "Google Pixel"})
     access.info('%s - "%s %s HTTP/%s" %d', "1.2.3.4:0", "GET", "/api/lists/1", "1.1", 200)  # left out
 
     lines = owner.get("/api/logs").json()["lines"]
     texts = [line["message"] for line in lines]
     assert any("Google Gemini didn't answer: key [hidden] was refused" in t for t in texts)
     assert not any("AIzaSy" in t for t in texts)
-    assert any('GET /api/recipes/999999' in t and line["level"] == "warning" for t, line in zip(texts, lines))
+    assert any("/videos/gone.mp4" in t and line["level"] == "warning" for t, line in zip(texts, lines))
+    assert not any("777777" in t for t in texts)
+    refused = next(line for line in lines if "GET /api/recipes/999999 failed (404)" in line["message"])
+    assert refused["level"] == "warning" and refused["message"].startswith("Sam: ")
+    assert "Google Pixel · 0." in refused["message"] and len(refused["message"].split("\n")) == 3  # the reason, then the phone
     assert not any("/api/lists/1" in t for t in texts)  # requests that worked are left out
     problems = owner.get("/api/logs", params={"problems": True}).json()["lines"]
     assert problems and all(line["level"] in ("warning", "error") for line in problems)
+    about = owner.get("/api/logs").json()["about"]
+    assert about["Server"].startswith("Dishstash ") and "recipes" in about["Kept"] and "free of" in about["Disk"]
     last = owner.get("/api/logs").json()["last"]
+    assert "about" not in owner.get("/api/logs", params={"since": last}).json()
     logging.getLogger("dishstash").info("A newer line")
     newer = owner.get("/api/logs", params={"since": last}).json()["lines"]
     assert [line["message"] for line in newer][-1] == "A newer line"
@@ -1277,10 +1286,16 @@ def test_the_server_log_names_who_changed_what(clients):
     assert "Sign-in failed for username 'sam'" in joined and "wrong password" in joined
     assert "not-it-123" not in joined
     assert "Sam wrote a new recipe" in joined
-    assert f"Sam edited recipe {recipe['id']}" in joined
-    assert f"Sam deleted recipe {recipe['id']}" in joined
+    assert f"Sam edited recipe {recipe['id']} \"Log soup\"" in joined
+    assert f"Sam deleted recipe {recipe['id']} \"Log soup 2\"" in joined
     assert "Importing pasted text for Sam" in joined
     assert "Import for Sam failed:" in joined
+    # a password that isn't accepted: what's wrong with it, never the password
+    assert owner.post("/api/users", json={"username": "x", "password": ["my-secret-pw"]}).status_code == 422
+    assert owner.post("/api/invites/code-from-a-link/accept").status_code == 404
+    joined = "\n".join(line["message"] for line in owner.get("/api/logs").json()["lines"])
+    assert "body.password" in joined and "my-secret-pw" not in joined
+    assert "/invites/…/accept" in joined and "code-from-a-link" not in joined
 
 
 def test_a_password_the_admin_made_is_changed_at_first_sign_in_and_settings_follow_the_account(clients):

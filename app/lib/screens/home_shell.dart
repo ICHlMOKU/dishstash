@@ -134,7 +134,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           if (_copiedLink != null) _CopiedLinkBar(url: _copiedLink!, onImport: _importCopied, onDismiss: () => setState(() => _copiedLink = null)),
           _Dock(
             tab: _tab,
-            onTab: (index) => setState(() => _tab = index),
+            onTab: (index) {
+              if (index != _tab) AppLog.info('Opened ${const ['Recipes', 'Folders', 'Plan', 'Groceries'][index]}');
+              setState(() => _tab = index);
+            },
             onAdd: () => showAddSheet(context),
           ),
         ],
