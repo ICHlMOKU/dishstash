@@ -48,6 +48,7 @@ The **Folders** tab lists these under **By diet**. A recipe has one category but
 | **Keto** | 10 g of carbs or less per serving, without the fiber; with flour, sugar or rice in it, the carbs may also be only a tenth of the calories, so one small piece of bread doesn't count |
 | **Low carb** | 25 g or less per serving |
 | **High protein** | 30 g of protein or more per serving |
+| **Mediterranean** | vegetables with olive oil, fish, beans or nuts; chicken, eggs, yoghurt, cheese, bread and rice are fine; no red or processed meat, butter, cream or added sugar |
 | **Vegetarian** | no meat, fish or stock made from them |
 | **Vegan** | no animal foods at all |
 | **Gluten free** | no wheat, barley, rye or oats, nor foods made with them, such as soy sauce |

@@ -19,7 +19,7 @@ from . import db, fridge
 
 NAMES = {
     "carnivore": "Carnivore", "keto": "Keto", "low_carb": "Low carb", "high_protein": "High protein",
-    "vegetarian": "Vegetarian", "vegan": "Vegan", "gluten_free": "Gluten free", "dairy_free": "Dairy free",
+    "mediterranean": "Mediterranean", "vegetarian": "Vegetarian", "vegan": "Vegan", "gluten_free": "Gluten free", "dairy_free": "Dairy free",
 }
 
 KETO_CARBS = 10  # grams per serving, without the fiber
@@ -40,6 +40,8 @@ GUIDE = f"""carnivore: only animal foods (meat, fish, eggs, butter, cheese) and 
 keto: about {KETO_CARBS} g of carbs or less per serving; no flour, sugar, rice, pasta, potato, bread or beans
 low_carb: about {LOW_CARBS} g of carbs or less per serving
 high_protein: {MUCH_PROTEIN} g of protein or more per serving
+mediterranean: vegetables with olive oil, fish, beans or nuts; chicken, eggs, yoghurt, cheese, bread and rice are fine; no \
+red or processed meat, butter, cream or added sugar
 vegetarian: no meat, poultry, fish, or stock made from them
 vegan: vegetarian, and no dairy, eggs or honey
 gluten_free: no wheat, barley or rye, nor soy sauce, breadcrumbs or other foods made with them
@@ -119,6 +121,35 @@ _FOODS = {
 }
 
 
+def _any(words: str) -> re.Pattern:
+    names = sorted((fridge._plain(word) for word in words.split(",")), key=len, reverse=True)
+    return re.compile(rf"(?<!\w)(?:{'|'.join(map(re.escape, names))})(?: ?(?:های|ها|ی))?(?!\w)")
+
+
+# Mediterranean is a way of cooking more than a list of forbidden foods: something typical and vegetables have to be in
+# it, and what it hardly uses has to be out.
+_TYPICAL = _any("olive oil,olive,fish,salmon,tuna,sardine,cod,barramundi,snapper,trout,mackerel,prawn,shrimp,squid,calamari,octopus,"
+                "mussel,seafood,chickpea,lentil,bean,white bean,cannellini,kidney bean,broad bean,hummus,tahini,walnut,almond,pine nut,"
+                "روغن زیتون,زیتون,ماهی,سالمون,تن ماهی,قزل آلا,میگو,نخود,عدس,لوبیا,باقالی,ارده,گردو,بادام")
+_VEGETABLES = _any("tomato,cucumber,capsicum,bell pepper,eggplant,aubergine,zucchini,courgette,spinach,lettuce,rocket,kale,cabbage,"
+                   "cauliflower,broccoli,carrot,celery,leek,artichoke,fennel,mushroom,green bean,pea,asparagus,onion,beetroot,okra,salad,"
+                   "گوجه,گوجه فرنگی,خیار,فلفل دلمه,فلفل دلمه ای,بادمجان,کدو,کدو سبز,اسفناج,کاهو,کلم,گل کلم,بروکلی,هویج,کرفس,قارچ,لوبیا سبز,"
+                   "نخود فرنگی,پیاز,چغندر,سبزی")
+_HARDLY = _any("beef,lamb,mutton,goat,pork,veal,mince,steak,bacon,ham,prosciutto,pancetta,chorizo,salami,pepperoni,sausage,liver,kidney,"
+               "tongue,oxtail,shank,brisket,lard,tallow,suet,butter,ghee,cream,heavy cream,thickened cream,whipped cream,sugar,brown sugar,"
+               "icing sugar,syrup,condensed milk,ice cream,chocolate,"
+               "گوشت,گوسفندی,گوساله,ماهیچه,زبان,جگر,دنبه,سوسیس,کالباس,ژامبون,راسته,فیله,کره,خامه,روغن حیوانی,روغن کرمانشاهی,شکر,پودر قند,شکلات")
+_NOT_BUTTER = _any("peanut butter,almond butter,butter bean,butter lettuce,kidney bean,ice cream bean,کره بادام زمینی,فیله مرغ,فیله ماهی,گوشت مرغ,گوشت ماهی")
+
+
+def _mediterranean(lines: list[str]) -> tuple[bool, bool]:
+    """Whether it is, and whether it still could be (nothing in it speaks against it)."""
+    text = " | ".join(" ".join(fridge._plain(line.replace("\u200c", " ")).split()) for line in lines)
+    beans = "kidney bean" in text or "butter bean" in text
+    possible = not _HARDLY.search(_NOT_BUTTER.sub(" ", text))
+    return possible and bool(_TYPICAL.search(text) or beans) and bool(_VEGETABLES.search(text)), possible
+
+
 def _table() -> dict[str, str]:
     table = {}
     for flags, words in _FOODS.items():
@@ -186,11 +217,13 @@ def work_out(ingredients: list[dict], estimate: dict | None, said: list[str] | N
     kinds = [what_is(line) for line in lines]
     clear = all(kind is not None for kind in kinds)
     has = set("".join(kind or "" for kind in kinds))
+    mediterranean, could_be = _mediterranean(lines)
     allowed = {
         "carnivore": not has & set("pcgh") and bool(has & set("mfe")),
         "keto": "c" not in has,
         "low_carb": "c" not in has,
         "high_protein": False,
+        "mediterranean": mediterranean,
         "vegetarian": not has & set("mf"),
         "vegan": not has & set("mfdeh"),
         "gluten_free": "g" not in has,
@@ -201,6 +234,8 @@ def work_out(ingredients: list[dict], estimate: dict | None, said: list[str] | N
     else:
         # carbs hide in lines nobody recognised, and carnivore can't be told from one known steak
         fits = {name for name in said or [] if allowed.get(name) or name in ("low_carb", "high_protein")}
+        if mediterranean or (could_be and "mediterranean" in (said or [])):
+            fits.add("mediterranean")
     each = (estimate or {}).get("per_serving") or {}
     # an estimate that left ingredients out would call a cake low in carbs
     if each and estimate.get("matched") == estimate.get("total"):

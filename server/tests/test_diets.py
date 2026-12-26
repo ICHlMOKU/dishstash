@@ -47,6 +47,21 @@ def test_the_ingredients_say_which_diets_it_fits(lines, wanted):
     assert fits(lines) == (wanted.split(), "rules")
 
 
+@pytest.mark.parametrize("lines, wanted", [
+    (["4 salmon fillets", "2 tomatoes", "2 tbsp olive oil"], True),
+    (["500g chicken breast", "1 zucchini", "3 tbsp olive oil", "1 cup rice"], True),
+    (["1 can kidney beans", "1 onion", "2 tomatoes"], True),
+    (["۲ عدد بادمجان", "۳ عدد گوجه‌فرنگی", "روغن زیتون"], True),
+    (["۵۰۰ گرم فیله ماهی", "۱ عدد پیاز"], True),
+    (["500g beef mince", "2 tomatoes", "olive oil"], False),
+    (["4 salmon fillets", "2 tomatoes", "50g butter"], False),
+    (["500g chicken breast", "1 onion"], False),  # nothing typical in it
+    (["200g almonds", "1 cup sugar"], False),
+])
+def test_mediterranean(lines, wanted):
+    assert ("mediterranean" in fits(lines)[0]) == wanted
+
+
 def test_an_unknown_ingredient_is_left_to_the_ai_but_never_against_a_known_one():
     lines = ["500g chicken thighs", "1 onion", "2 tbsp gochujang"]
     assert fits(lines) == ([], "unclear")

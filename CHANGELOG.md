@@ -3,6 +3,12 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.18.0] - 2026-12-27
+
+### Added
+- **Mediterranean** among the diets: vegetables with olive oil, fish, beans or nuts, and no red meat, butter, cream or
+  added sugar.
+
 ## [1.17.1] - 2026-12-27
 
 ### Fixed
