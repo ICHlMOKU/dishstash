@@ -15,4 +15,6 @@ How to set up Dishstash and use every part of it. Dishstash is two pieces: a sma
 9. [Backups](Backups): exporting and importing your recipes, the server's nightly backups, restoring, a dead disk.
 10. [Logs and troubleshooting](Logs-and-troubleshooting): what the server and the phone did, where to look when something goes wrong, and what the messages mean.
 
+Dishstash is free for anything that isn't commercial; selling it isn't allowed ([licence](https://github.com/ICHlMOKU/dishstash/blob/main/LICENSE.md)).
+
 What changed in each version: [CHANGELOG](https://github.com/ICHlMOKU/dishstash/blob/main/CHANGELOG.md).

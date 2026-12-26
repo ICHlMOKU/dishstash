@@ -204,7 +204,7 @@ Check it's running: `http://<your-server>:8484/api/health` answers with `"app":"
 
 AI keys and sign-ins stay on the server; the app shows only the last four characters of a key. Hands-free listening is done by the phone's own speech recognition, never by the server.
 
-**In this repository:** `server/` is the server (Python, FastAPI, SQLite) with its tests in `server/tests`; `app/` is the Flutter app for Android; `Dockerfile` and `docker/` build the server's container; `docker-compose.yml` and `unraid/dishstash.xml` run it; `CHANGELOG.md` says what changed in each version, and the app shows it under About → What's new; `docs/` holds the picture above; `wiki/` is the guide, published to the [wiki](https://github.com/ICHlMOKU/dishstash/wiki) on every change; `.github/workflows/` builds the server image and the Android app on every change.
+**In this repository:** `server/` is the server (Python, FastAPI, SQLite) with its tests in `server/tests`; `app/` is the Flutter app for Android; `Dockerfile` and `docker/` build the server's container; `docker-compose.yml` and `unraid/dishstash.xml` run it; `CHANGELOG.md` says what changed in each version, and the app shows it under About → What's new; `docs/` holds the picture above; `LICENSE.md` says what you may do with all of it; `wiki/` is the guide, published to the [wiki](https://github.com/ICHlMOKU/dishstash/wiki) on every change; `.github/workflows/` builds the server image and the Android app on every change.
 
 ## 🧑‍🍳 Made by
 
@@ -213,6 +213,12 @@ AI keys and sign-ins stay on the server; the app shows only the last four charac
 **Armin ([ICHlMOKU](https://github.com/ICHlMOKU))**: design, app and server. Found a problem or have an idea? [Open an issue](https://github.com/ICHlMOKU/dishstash/issues/new); a log from Settings → Logs helps.
 
 **Credits:** nutrition data from USDA FoodData Central (public domain); ingredient pictures from Microsoft's Fluent Emoji (MIT licence); fonts Plus Jakarta Sans, Bricolage Grotesque and Vazirmatn (SIL Open Font License).
+
+## 📄 Licence
+
+Copyright 2026 Armin (ICHlMOKU). Dishstash is under the [PolyForm Noncommercial License 1.0.0](LICENSE.md): use it at home, share it and change it for anything that isn't commercial, and keep the copyright notice with it. **Selling it, or an app or service made from it, isn't allowed.** For a commercial licence, [ask](https://github.com/ICHlMOKU/dishstash/issues/new).
+
+The parts made by others (the credits above, and the open-source libraries and programs Dishstash is built with) keep their own licences. This summary doesn't replace the licence's own text.
 
 ## ⚖️ Good to know
 
