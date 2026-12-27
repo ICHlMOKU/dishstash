@@ -6,13 +6,13 @@
   <Network>bridge</Network>
   <Shell>sh</Shell>
   <Privileged>false</Privileged>
-  <Overview>Dishstash: save recipes from Instagram, TikTok, YouTube, Pinterest and any website, scan cookbook pages, plan meals and share grocery lists. The back end for the Dishstash phone app.</Overview>
+  <Overview>Your own recipe app: this server with its web page (the WebUI button), plus an Android app. Share a post from Instagram, TikTok, YouTube, Facebook, Pinterest or any website and it becomes a clean recipe with its video, nutrition and a grocery list. Recipes sort themselves by dish and diet, steps are read aloud while you cook, and meal plans and lists can be shared with family. Works in any language with an AI switched on (Ollama, or your own Gemini, ChatGPT or Claude key). After installing, click WebUI to make the first account: the setup code it asks for is in this container's log. The Android app is on the project page. Free for noncommercial use.</Overview>
   <Support>https://github.com/ICHlMOKU/dishstash/issues</Support>
   <Project>https://github.com/ICHlMOKU/dishstash</Project>
   <Category>Tools: Productivity:</Category>
   <WebUI>http://[IP]:[PORT:8484]/</WebUI>
   <Icon>https://raw.githubusercontent.com/ICHlMOKU/dishstash/main/app/assets/icon.png</Icon>
-  <Config Name="Port" Target="8484" Default="8484" Mode="tcp" Description="The app connects here." Type="Port" Display="always" Required="true" Mask="false">8484</Config>
+  <Config Name="Port" Target="8484" Default="8484" Mode="tcp" Description="The web page and the app use this port." Type="Port" Display="always" Required="true" Mask="false">8484</Config>
   <Config Name="Data" Target="/data" Default="/mnt/user/appdata/dishstash" Mode="rw" Description="Recipes, photos and settings." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/dishstash</Config>
   <Config Name="Videos" Target="/videos" Default="/mnt/user/recipes/videos" Mode="rw" Description="Where the saved posts' videos are kept, so they play in the app. You choose the share: one on the array keeps your cache free, one on a cache pool is faster. Videos add up over time." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/recipes/videos</Config>
   <Config Name="Ollama address" Target="OLLAMA_URL" Default="" Description="Optional. Your Ollama, e.g. http://192.168.1.20:11434. Can also be set in the app." Type="Variable" Display="always" Required="false" Mask="false"></Config>

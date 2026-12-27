@@ -3,6 +3,24 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.24.0] - 2026-12-27
+
+### Added
+- **Dishstash in the browser.** Open your server's address on a computer, a tablet or an iPhone and sign in with the same
+  username and password: your recipes with their videos, folders, meal plan and grocery lists, laid out for the screen
+  you're on. On Unraid it opens with the WebUI button.
+- Save from there too: paste a link anywhere on the page, or drop in photos of a cookbook page.
+- Cook from there: one big step at a time, with timers, read-aloud and the arrow keys.
+- Drag meals to another day in the week's plan.
+- Add it to an iPhone's or tablet's home screen and it opens like an app.
+- Invites and shared recipes can be opened in the browser, without the app.
+
+### Changed
+- The page a shared recipe opens on has the look of the app.
+
+### Security
+- Other websites can't use your sign-in to change anything on your server, and can't show its pages inside theirs.
+
 ## [1.23.2] - 2026-12-27
 
 ### Changed

@@ -1,4 +1,4 @@
-How to set up Dishstash and use every part of it. Dishstash is two pieces: a small **server** that runs in Docker on a machine you keep on, and the **Android app** that talks to it. Your recipes, photos and videos live on your server (or the photos and videos in your own cloud storage).
+How to set up Dishstash and use every part of it. Dishstash is two pieces: a small **server** that runs in Docker on a machine you keep on, and the **Android app** that talks to it. On any other device, [use it in a browser](Use-it-in-a-browser). Your recipes, photos and videos live on your server (or the photos and videos in your own cloud storage).
 
 <img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/main/docs/how-it-works.png" width="420" alt="The app talks to your server; the server fetches recipes, asks your AI, and keeps videos and photos on its disk or in cloud storage">
 
@@ -6,14 +6,15 @@ How to set up Dishstash and use every part of it. Dishstash is two pieces: a sma
 
 1. [Install the server](Install-the-server): Docker Compose, `docker run` or Unraid, and how to reach it away from home.
 2. [Install the app and connect](Install-the-app): the APK, testing your server's address, the first account, adding a friend, updates.
-3. [Save recipes](Save-recipes): sharing from Instagram, TikTok, Facebook, YouTube and websites; pasting, scanning and writing; categories and diets; videos; signing in to Instagram, TikTok and Facebook; languages.
-4. [Smart import and the AIs](Smart-import): which one to pick, free or cheap; Ollama, Gemini, Claude and ChatGPT; keys and the Test button; the order; listening to videos; nutrition; making a recipe cheaper.
-5. [Cook](Cook): the recipe page, servings, units (metric or US), ingredient pictures, cooking mode, timers, hands-free, favourites and notes, translating, what can I cook, and using it without internet.
-6. [Groceries, meal plan and folders](Groceries-meal-plan-and-folders): lists, picking ingredients, the week's plan, folders, sharing with family.
-7. [People](People): adding accounts, passwords, invite links, limits, everyone's own AI keys.
-8. [Storage](Storage): keeping videos and photos in Backblaze B2, Cloudflare R2, Google Drive, Dropbox or OneDrive, for the server or in each person's own account.
-9. [Backups](Backups): exporting and importing your recipes, the server's nightly backups, restoring, a dead disk.
-10. [Logs and troubleshooting](Logs-and-troubleshooting): what the server and the phone did, where to look when something goes wrong, and what the messages mean.
+3. [Use it in a browser](Use-it-in-a-browser): on a computer, a tablet or an iPhone, with nothing to install.
+4. [Save recipes](Save-recipes): sharing from Instagram, TikTok, Facebook, YouTube and websites; pasting, scanning and writing; categories and diets; videos; signing in to Instagram, TikTok and Facebook; languages.
+5. [Smart import and the AIs](Smart-import): which one to pick, free or cheap; Ollama, Gemini, Claude and ChatGPT; keys and the Test button; the order; listening to videos; nutrition; making a recipe cheaper.
+6. [Cook](Cook): the recipe page, servings, units (metric or US), ingredient pictures, cooking mode, timers, hands-free, favourites and notes, translating, what can I cook, and using it without internet.
+7. [Groceries, meal plan and folders](Groceries-meal-plan-and-folders): lists, picking ingredients, the week's plan, folders, sharing with family.
+8. [People](People): adding accounts, passwords, invite links, limits, everyone's own AI keys.
+9. [Storage](Storage): keeping videos and photos in Backblaze B2, Cloudflare R2, Google Drive, Dropbox or OneDrive, for the server or in each person's own account.
+10. [Backups](Backups): exporting and importing your recipes, the server's nightly backups, restoring, a dead disk.
+11. [Logs and troubleshooting](Logs-and-troubleshooting): what the server and the phone did, where to look when something goes wrong, and what the messages mean.
 
 Dishstash is free for anything that isn't commercial; selling it isn't allowed ([licence](https://github.com/ICHlMOKU/dishstash/blob/main/LICENSE.md)).
 

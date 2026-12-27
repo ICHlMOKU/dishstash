@@ -26,6 +26,10 @@ COPY server/requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r /app/requirements.txt && pip uninstall -y mutagen && deno --version && python -c "import yt_dlp"
 
 COPY server/app /app/app
+# the web page shows the phone app's food pictures
+COPY app/assets/ingredients /app/app/web/pictures/ingredients
+COPY app/assets/categories /app/app/web/pictures/categories
+COPY app/assets/diets /app/app/web/pictures/diets
 COPY --from=foods /foods.json.gz /app/data/foods.json.gz
 COPY docker/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh

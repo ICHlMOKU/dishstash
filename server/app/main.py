@@ -9,7 +9,7 @@ import time
 from fastapi import FastAPI, Request
 from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from starlette.datastructures import Headers
@@ -18,7 +18,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.concurrency import run_in_threadpool
 
 from . import about, activity, auth, categories, cloud, db, drives, first_setup, limits, logbook, logins, media
-from . import backup
+from . import backup, webpage
 from .routes import admin, auth_routes, backups, folders, groceries, imports, invites, plan, recipes, share, storage
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -58,6 +58,8 @@ def _before(request: Request) -> tuple[str | None, dict[str, str]]:
 @app.exception_handler(StarletteHTTPException)
 async def refused(request: Request, exc: StarletteHTTPException):
     request.state.reason = str(exc.detail)  # for the log
+    if exc.status_code == 404 and webpage.wants_page(request):
+        return webpage.page_response(404)
     return await http_exception_handler(request, exc)
 
 
@@ -75,7 +77,13 @@ app.add_middleware(limits.BodyLimit)
 async def no_cache_api(request: Request, call_next):
     path = request.url.path
     if not path.startswith("/api/"):
-        return await call_next(request)
+        response = await call_next(request)
+        for name in ("X-Content-Type-Options", "X-Frame-Options", "Referrer-Policy"):  # no other site may put these in a frame
+            response.headers.setdefault(name, webpage.HEADERS[name])
+        return response
+    if webpage.from_elsewhere(request):
+        _app_log.warning("Refused %s %s: it came from another website (%s)", request.method, path, request.headers.get("origin", "")[:80])
+        return JSONResponse({"detail": "That request came from another website."}, 403)
     began = time.monotonic()
     request.state.reason = ""
     changes = request.method not in ("GET", "HEAD", "OPTIONS")
@@ -150,22 +158,7 @@ app.mount("/images", ServerOrCloud(db.IMAGE_DIR, "images"), name="images")
 app.mount("/videos", ServerOrCloud(db.VIDEO_DIR, "videos"), name="videos")
 
 
-@app.get("/", response_class=HTMLResponse)
-def home():
-    """What Dishstash is, for anyone who opens the server's address in a browser (and the home page Google, Dropbox
-    and Microsoft ask for when the admin makes a sign-in app)."""
-    return share.simple_page(
-        "Dishstash",
-        "<h1>Dishstash</h1>"
-        "<p>This is a Dishstash server: a self-hosted recipe app run by its admin for themselves, their family and "
-        "friends. Save recipes from Instagram, TikTok, YouTube, Facebook and any website, scan cookbook pages, plan "
-        "meals and share grocery lists. Each recipe's video and photo can be kept on this server, or in cloud storage "
-        "such as the person's own Google Drive, Dropbox or OneDrive.</p>"
-        "<p>To use it, install the Dishstash app on an Android phone and enter this page's address. Accounts are made "
-        "by the admin; there is no sign-up here.</p>"
-        '<p><a href="/privacy">Privacy policy</a> · '
-        '<a href="https://github.com/ICHlMOKU/dishstash">Dishstash on GitHub</a></p>',
-    )
+app.include_router(webpage.routes())
 
 
 @app.get("/privacy", response_class=HTMLResponse)

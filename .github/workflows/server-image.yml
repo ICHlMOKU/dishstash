@@ -10,6 +10,10 @@ on:
       - ".github/workflows/server-image.yml"
       # a new app version: the server image is rebuilt to carry the same version number
       - "app/pubspec.yaml"
+      # the web page shows the app's food pictures
+      - "app/assets/ingredients/**"
+      - "app/assets/categories/**"
+      - "app/assets/diets/**"
   schedule:
     # weekly rebuild picks up the newest yt-dlp for Instagram and TikTok
     - cron: "17 3 * * 1"

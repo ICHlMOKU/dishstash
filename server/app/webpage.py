@@ -1,0 +1,108 @@
+"""Dishstash in a web browser: sends the page (app/web) and keeps other websites from using someone's sign-in."""
+
+from __future__ import annotations
+
+import json
+import mimetypes
+import os
+import re
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+
+HERE = Path(__file__).resolve().parent / "web"
+# The food pictures are the phone app's own; the image has a copy (see the Dockerfile), a checkout has the app beside it.
+PICTURES = next((folder for folder in (HERE / "pictures", HERE.parents[2] / "app" / "assets") if folder.is_dir()), HERE / "pictures")
+TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".woff2": "font/woff2", ".png": "image/png",
+         ".webp": "image/webp", ".txt": "text/plain; charset=utf-8"}
+_NAME = re.compile(r"[\w-]+(?:/[\w-]+)*\.(?:js|css|woff2|png|webp|txt)")
+
+# Only this server's own scripts run. Photos and videos can come from the cloud storage they're kept in.
+POLICY = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https:; "
+          "media-src 'self' blob: https:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; "
+          "form-action 'self'; frame-ancestors 'none'")
+HEADERS = {"Content-Security-Policy": POLICY, "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
+           "Referrer-Policy": "same-origin", "Permissions-Policy": "camera=(), microphone=(), geolocation=()"}
+
+# Every address the page has (app/web/app.js). Anything else is "not found", as before.
+PLACES = ("/", "/recipes", "/recipes/{id:int}", "/recipes/{id:int}/edit", "/recipes/{id:int}/cook", "/new", "/at-home", "/folders",
+          "/folders/{id:int}", "/dish/{name}", "/diet/{name}", "/plan", "/groceries", "/settings", "/save", "/shared/{token}", "/invite/{code}")
+
+
+V = re.sub(r"[^\w.-]", "", os.environ.get("DISHSTASH_VERSION", "")) or "dev"
+
+
+def filled(name: str) -> str:
+    return (HERE / name).read_text(encoding="utf-8").replace("{{v}}", V)
+
+
+def page_response(status: int = 200) -> HTMLResponse:
+    return HTMLResponse(filled("index.html"), status, headers={**HEADERS, "Cache-Control": "no-cache"})
+
+
+def wants_page(request: Request) -> bool:
+    """Someone typed an address that doesn't exist: they get the page, which says so and leads back."""
+    return (request.method == "GET" and "text/html" in request.headers.get("accept", "")
+            and not request.url.path.startswith(("/api/", "/web/", "/images/", "/videos/")))
+
+
+def routes() -> APIRouter:
+    router = APIRouter()
+    v = V
+
+    def page():
+        return page_response()
+
+    for place in PLACES:
+        router.add_api_route(place, page, methods=["GET", "HEAD"], include_in_schema=False)
+
+    @router.get("/web/{asked}/{name:path}")
+    def file(asked: str, name: str):
+        if not _NAME.fullmatch(name):
+            raise HTTPException(404)
+        found = PICTURES / name.removeprefix("pictures/") if name.startswith("pictures/") else HERE / name
+        if not found.is_file():
+            raise HTTPException(404)
+        # the version is in the address, so a browser may keep a file until the next update
+        keep = "public, max-age=31536000, immutable" if asked == v and v != "dev" else "no-cache"
+        return FileResponse(found, media_type=TYPES.get(found.suffix) or mimetypes.guess_type(found.name)[0],
+                            headers={"Cache-Control": keep, "X-Content-Type-Options": "nosniff"})
+
+    @router.get("/sw.js")
+    def worker():
+        return Response(filled("sw.js"), media_type="text/javascript", headers={"Cache-Control": "no-cache"})
+
+    @router.get("/manifest.webmanifest")
+    def manifest():
+        icon = f"/web/{v}/icons/icon-"
+        return JSONResponse(json.loads(json.dumps({
+            "name": "Dishstash", "short_name": "Dishstash", "id": "/", "start_url": "/", "scope": "/", "display": "standalone",
+            "background_color": "#F4F6F0", "theme_color": "#F4F6F0", "description": "Your recipes, meal plan and grocery lists.",
+            "icons": [{"src": f"{icon}{size}.png", "sizes": f"{size}x{size}", "type": "image/png", "purpose": "any"} for size in (192, 512)],
+            "share_target": {"action": "/save", "method": "GET", "params": {"title": "title", "text": "text", "url": "url"}},
+        })), media_type="application/manifest+json", headers={"Cache-Control": "no-cache"})
+
+    @router.get("/robots.txt")
+    def robots():
+        return Response("User-agent: *\nDisallow: /\n", media_type="text/plain")
+
+    return router
+
+
+def from_elsewhere(request: Request) -> bool:
+    """A change asked for by another website in the browser of someone signed in here. The phone app sends its own key
+    and no origin; this page's own requests come from the address the server is opened at."""
+    if request.method in ("GET", "HEAD", "OPTIONS") or request.headers.get("authorization"):
+        return False
+    # browsers say it themselves on https; at a plain http address in the house the names are compared
+    if request.headers.get("sec-fetch-site"):
+        return request.headers["sec-fetch-site"] in ("cross-site", "same-site")
+    origin = request.headers.get("origin")
+    if not origin:
+        return False
+    hosts = {request.headers.get("host", "").lower(), request.headers.get("x-forwarded-host", "").lower()} - {""}
+    asked = urlsplit(origin)
+    # behind a proxy the port can be missing on one side, so the names have to match
+    return asked.hostname is None or asked.hostname.lower() not in {urlsplit(f"//{host}").hostname for host in hosts}

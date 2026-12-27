@@ -10,6 +10,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
+from ..webpage import V
 from .. import auth, db, media, store
 
 router = APIRouter()
@@ -113,8 +114,9 @@ def join_page(code: str, request: Request):
     body = (
         f"<h1>{e(inviter['display_name'] if inviter else 'Someone')} shared a {what} with you</h1>"
         f"<p class='big'>{e(target['name'] if target else '')}</p>"
-        f"<a class='save' href='{e(app_link(request, 'join/' + code))}'>Open in Dishstash</a>"
-        "<p class='by'>You need the Dishstash app on your phone. If you don't have an account yet, the app lets you make one.</p>"
+        f"<a class='save' href='{e(app_link(request, 'join/' + code))}'>Open in the app</a> "
+        f"<a class='save quiet' href='/invite/{e(code)}'>Open in this browser</a>"
+        "<p class='by'>If you don't have an account yet, you can make one.</p>"
     )
     return HTMLResponse(simple_page("Invite", body))
 
@@ -164,9 +166,10 @@ def shared_page(token: str, request: Request):
   <p class="by">Shared by {e(recipe['shared_by'])}</p>
   <h1>{e(recipe['title'])}</h1>
   {description}
-  <p class="facts">{e("  ·  ".join(facts))}</p>
+  <p class="facts">{e(", ".join(facts))}</p>
   {source}
-  <a class="save" href="{e(app_link(request, 'shared/' + token))}">Save in Dishstash</a>
+  <a class="save" href="{e(app_link(request, 'shared/' + token))}">Save in the app</a>
+  <a class="save quiet" href="/shared/{e(token)}">Save in this browser</a>
   <h2>Ingredients</h2>
   {''.join(groups)}
   <h2>Method</h2>
@@ -187,28 +190,34 @@ def _page(title: str, body: str, image: str | None = None) -> str:
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{e(title)}</title><meta property="og:title" content="{e(title)}">{og_image}
-
+<link rel="icon" href="/web/{V}/icons/icon-192.png">
 <style>
-:root {{ --ink:#1E2A24; --paper:#FFFFFF; --muted:#5E6B64; --line:#E3E7E1; --saffron:#E39B12; --sage:#F1F4EE; }}
-@media (prefers-color-scheme: dark) {{ :root {{ --ink:#E8EDE9; --paper:#121815; --muted:#9AA79F; --line:#2A332E; --sage:#1A221E; }} }}
+@font-face {{ font-family:Bricolage; src:url(/web/{V}/fonts/BricolageGrotesque-ExtraBold.woff2) format("woff2"); font-weight:800; font-display:swap; }}
+@font-face {{ font-family:Jakarta; src:url(/web/{V}/fonts/PlusJakartaSans-Medium.woff2) format("woff2"); font-weight:500; font-display:swap; }}
+@font-face {{ font-family:Jakarta; src:url(/web/{V}/fonts/PlusJakartaSans-Bold.woff2) format("woff2"); font-weight:700; font-display:swap; }}
+:root {{ color-scheme:light dark; --ink:#16201C; --paper:#F4F6F0; --card:#FFFFFF; --muted:#5C6A63; --line:#DDE3D6; --saffron:#E39B12; --sage:#E8EDE2; --link:#3F6B1F; }}
+@media (prefers-color-scheme: dark) {{ :root {{ --ink:#F3EEE4; --paper:#0F1E1B; --card:#1A2C28; --muted:#A9B8B0; --line:#2C433E; --saffron:#F0A824; --sage:#243A35; --link:#F0A824; }} }}
 * {{ box-sizing:border-box; }}
-body {{ margin:0; font:17px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); background:var(--paper); }}
-.hero {{ width:100%; max-height:420px; object-fit:cover; display:block; }}
-.wrap {{ max-width:680px; margin:0 auto; padding:24px 16px 64px; }}
-h1 {{ font-family:Georgia, serif; font-size:2rem; line-height:1.15; margin:.2em 0 .4em; }}
-h2 {{ font-size:1.15rem; margin:2em 0 .6em; }}
-h3 {{ font-size:1rem; margin:1.2em 0 .3em; color:var(--muted); }}
-.by, .facts, .src {{ color:var(--muted); margin:.3em 0; }}
-.src a {{ color:inherit; }}
-.desc {{ margin:.4em 0 1em; }}
-.save {{ display:inline-block; margin-top:16px; background:var(--saffron); color:#1E1608; font-weight:600; padding:12px 20px; border-radius:999px; text-decoration:none; }}
+body {{ margin:0; font:500 17px/1.6 Jakarta, system-ui, sans-serif; color:var(--ink); background:var(--paper); overflow-wrap:anywhere; }}
+.wrap {{ max-width:720px; margin:0 auto; padding:32px 22px 80px; }}
+.hero {{ width:100%; max-width:720px; aspect-ratio:1/.9; max-height:560px; object-fit:cover; display:block; margin:0 auto; border-radius:0 0 32px 32px; }}
+h1, h2, h3, .big {{ font-family:Bricolage, system-ui, sans-serif; font-weight:800; letter-spacing:-.02em; text-wrap:balance; }}
+h1 {{ font-size:clamp(2.1rem, 1.6rem + 2.4vw, 3.2rem); line-height:1.05; margin:.2em 0 .45em; }}
+h2 {{ font-size:1.6rem; margin:1.8em 0 .5em; }}
+h3 {{ font-size:1.05rem; margin:1.5em 0 .3em; color:var(--link); }}
+.by, .facts, .src {{ color:var(--muted); margin:.4em 0; }}
+.src a, .wrap p a {{ color:var(--link); }}
+.desc {{ margin:.4em 0 1em; color:var(--muted); }}
+.save, form button {{ display:inline-block; margin:18px 8px 0 0; background:var(--saffron); color:#1E1608; font:700 1rem/1.4 Jakarta, system-ui, sans-serif; border:0; padding:14px 24px; border-radius:99px; text-decoration:none; cursor:pointer; }}
+a.quiet {{ background:var(--sage); color:var(--ink); }}
 ul.ing {{ list-style:none; padding:0; margin:0; }}
-ul.ing li {{ padding:10px 0; border-bottom:1px solid var(--line); }}
-ol.steps {{ padding-left:1.4em; }}
-ol.steps li {{ margin:0 0 1em; padding-left:.3em; }}
-.nut {{ display:grid; grid-template-columns:repeat(auto-fill,minmax(140px,1fr)); gap:8px; }}
-.nut div {{ background:var(--sage); border-radius:12px; padding:10px 12px; }}
-.nut dt {{ font-size:.85rem; color:var(--muted); }} .nut dd {{ margin:0; font-weight:600; }}
+ul.ing li {{ padding:12px 0; }} ul.ing li + li {{ border-top:1px solid var(--line); }}
+ol.steps {{ list-style:none; padding:0; margin:1.2em 0 0; }}
+ol.steps li {{ position:relative; margin:0 0 1.5em; padding-left:52px; }}
+ol.steps li::before {{ content:counter(list-item); position:absolute; left:0; top:-.12em; font:800 1.75rem/1.2 Bricolage, system-ui, sans-serif; color:var(--saffron); }}
+.nut {{ display:grid; grid-template-columns:repeat(auto-fill,minmax(140px,1fr)); gap:10px; }}
+.nut div {{ background:var(--card); border-radius:18px; padding:14px 16px; }}
+.nut dt {{ font-size:.875rem; color:var(--muted); }} .nut dd {{ margin:0; font-weight:700; }}
 .notes {{ white-space:pre-wrap; }}
-.big {{ font-family:Georgia, serif; font-size:1.5rem; margin:.2em 0 .6em; }}
+.big {{ font-size:1.5rem; margin:.2em 0 .6em; color:var(--link); }}
 </style></head><body>{body}</body></html>"""

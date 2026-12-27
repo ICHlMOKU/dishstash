@@ -28,7 +28,7 @@
 
 </div>
 
-**Dishstash is a self-hosted recipe app: an Android app plus a small server that runs in Docker on any machine you keep on (a Linux server, a NAS such as Unraid, TrueNAS, Synology or QNAP, a mini PC, or a Raspberry Pi with a 64-bit system). Share a post to it and it becomes a clean recipe with its video, nutrition and a one-tap grocery list. Your recipes, your server, no subscription.**
+**Dishstash is a self-hosted recipe app: an Android app and a web page for every other device, plus a small server that runs in Docker on any machine you keep on (a Linux server, a NAS such as Unraid, TrueNAS, Synology or QNAP, a mini PC, or a Raspberry Pi with a 64-bit system). Share a post to it and it becomes a clean recipe with its video, nutrition and a one-tap grocery list. Your recipes, your server, no subscription.**
 
 <div align="center">
 
@@ -51,6 +51,7 @@
 | Feature | What it does |
 | --- | --- |
 | 📲 **Save from anywhere** | In Instagram, TikTok, YouTube, Facebook, Pinterest or your browser, tap Share → Dishstash. Or paste a link or recipe text, scan a cookbook page with the camera or from photos, or write a recipe yourself. |
+| 💻 **In the browser too** | Open your server's address on a computer, tablet or iPhone: recipes, saving, folders, meal plan, groceries and cooking, laid out for a big screen. Nothing to install. |
 | 🎬 **Videos kept** | The post's video is saved on your server and plays at the top of the recipe. What's said in it is written down and read together with the caption. |
 | ✨ **Smart import** | Ollama, Gemini, Claude or ChatGPT turn messy captions, videos (what's said and the words on the screen) and scanned pages into clean recipes, in the post's own language. Use one or several: the top one is asked first and the next takes over if it fails. |
 | 🌍 **Any language** | With an AI, any language. Without one, English, Spanish, French, German, Italian, Portuguese, Turkish and a few more. |
@@ -102,9 +103,13 @@
 
 <br>
 
+<img src="docs/in-the-browser.webp" width="100%" alt="Or in any browser: the same recipes on your computer, tablet or iPhone">
+
+<br>
+
 More screens, one by one, are in the [guide](https://github.com/ICHlMOKU/dishstash/wiki).
 
-<sub>These pictures are drawn by every build, with sample recipes, so they always show the app as it is now.</sub>
+<sub>The phone pictures are drawn by every build, with sample recipes, so they always show the app as it is now.</sub>
 
 ## 📥 Install
 
@@ -117,6 +122,10 @@ More screens, one by one, are in the [guide](https://github.com/ICHlMOKU/dishsta
 
 > [!NOTE]
 > From 1.10.0 the app is signed with its own release key. Coming from an older version, uninstall it once and install the new one; your recipes are on the server and come straight back.
+
+### 💻 In the browser
+
+Open your server's address (`http://<your-server>:8484`, or the **WebUI** button on Unraid) and sign in with the same username and password. On an iPhone, Share → **Add to Home Screen** makes it open like an app. Setting up AI, people, storage and backups is done in the Android app for now ([more](https://github.com/ICHlMOKU/dishstash/wiki/Use-it-in-a-browser)).
 
 ### 🐳 The server (Docker)
 
@@ -149,7 +158,7 @@ docker run -d --name dishstash --restart unless-stopped \
 
 | Setting | What it's for |
 | --- | --- |
-| Port `8484` | The app connects here. |
+| Port `8484` | The app connects here, and the web page opens here. |
 | `/data` | Recipes, photos, settings and backups. **Back this folder up.** |
 | `/videos` | Saved videos. They add up over time, so pick a disk with room. Without it, videos go inside `/data`. |
 | `PUID`, `PGID` | Who owns the files. Defaults `99`/`100` (Unraid's `nobody:users`); on most Linux machines `1000`/`1000`. |
@@ -175,7 +184,7 @@ Check it's running: `http://<your-server>:8484/api/health` answers with `"app":"
 
 AI keys and sign-ins stay on the server; the app shows only the last four characters of a key. Hands-free listening is done by the phone's own speech recognition, never by the server.
 
-**In this repository:** `server/` is the server (Python, FastAPI, SQLite) with its tests in `server/tests`; `app/` is the Flutter app for Android; `Dockerfile` and `docker/` build the server's container; `docker-compose.yml` and `unraid/dishstash.xml` run it; `CHANGELOG.md` says what changed in each version, and the app shows it under About → What's new; `docs/` holds the picture above; `LICENSE.md` says what you may do with all of it; `wiki/` is the guide, published to the [wiki](https://github.com/ICHlMOKU/dishstash/wiki) on every change; `.github/workflows/` builds the server image and the Android app on every change.
+**In this repository:** `server/` is the server (Python, FastAPI, SQLite) with its tests in `server/tests` and the web page in `server/app/web`; `app/` is the Flutter app for Android; `Dockerfile` and `docker/` build the server's container; `docker-compose.yml` and `unraid/dishstash.xml` run it; `CHANGELOG.md` says what changed in each version, and the app shows it under About → What's new; `docs/` holds two of the pictures above; `LICENSE.md` says what you may do with all of it; `wiki/` is the guide, published to the [wiki](https://github.com/ICHlMOKU/dishstash/wiki) on every change; `.github/workflows/` builds the server image and the Android app on every change.
 
 ## 🧑‍🍳 Made by
 
@@ -183,7 +192,7 @@ AI keys and sign-ins stay on the server; the app shows only the last four charac
 
 **Armin ([ICHlMOKU](https://github.com/ICHlMOKU))**: design, app and server. Found a problem or have an idea? [Open an issue](https://github.com/ICHlMOKU/dishstash/issues/new); a log from Settings → Logs helps.
 
-**Credits:** nutrition data from USDA FoodData Central (public domain); ingredient pictures from Microsoft's Fluent Emoji (MIT licence); fonts Plus Jakarta Sans, Bricolage Grotesque and Vazirmatn (SIL Open Font License).
+**Credits:** nutrition data from USDA FoodData Central (public domain); ingredient pictures from Microsoft's Fluent Emoji (MIT licence); fonts Plus Jakarta Sans, Bricolage Grotesque and Vazirmatn (SIL Open Font License); icons on the web page from Lucide (ISC licence).
 
 ## 📄 Licence
 
