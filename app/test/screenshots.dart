@@ -1175,7 +1175,7 @@ void main() {
     await _shoot(tester, '11c_smart_import_member');
     expect(find.textContaining('read by the AI the admin set up'), findsOneWidget);
     expect(find.byKey(const ValueKey('ai-gemini')), findsNothing);
-    expect(find.text('Listen to videos'), findsNothing, reason: 'listening and sign-ins are the admin\'s');
+    expect(find.text('Read videos'), findsNothing, reason: 'listening and sign-ins are the admin\'s');
     await tester.tap(find.text('My own keys'));
     await _settle(tester);
     expect(_memberSettings!['ai_source'], 'own');

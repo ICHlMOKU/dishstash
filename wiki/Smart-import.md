@@ -42,9 +42,19 @@ Anyone who isn't the admin sees two choices at the top of Smart import:
 
 Your own Ollama has to be reachable over the internet (for example through a Cloudflare tunnel): the server never calls addresses on its own home network, such as `192.168…`, for someone else.
 
-## Listen to videos
+## Read videos
 
-With **Listen to videos** on, the server writes down what's said in each saved video and reads the recipe from it together with the caption. **Fastest**, **Balanced** or **Most accurate**: slower is more accurate and uses more of the server's processor.
+Many posts only say "recipe in the video". With **Read videos** on, Dishstash puts the recipe together from three places:
+
+- **The description** under the post.
+- **The talk.** The server writes down what's said in each saved video.
+- **The screen.** When the description doesn't have the whole recipe, your AI looks at stills from the video, about one a second, and reads the words on them ("2 tbsp paprika", "air fry 12 min") and what the cook does.
+
+An amount that isn't written or said anywhere is left out, not guessed. When part of a recipe came from the screen, the import card says so: check the amounts against the video.
+
+Looking at the screen needs an AI that can see. Gemini, ChatGPT and Claude can; in Ollama, pick a model that ollama.com marks with **vision**. The stills go to that AI, and such an import costs a little more than one with a full description. It still counts as one AI use. Words that are on the screen for less than a second can be missed, and in videos longer than a minute the stills are further apart.
+
+For the talk, choose **Fastest**, **Balanced** or **Most accurate**: slower is more accurate and uses more of the server's processor.
 
 ## Nutrition
 

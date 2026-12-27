@@ -52,7 +52,7 @@
 | --- | --- |
 | 📲 **Save from anywhere** | In Instagram, TikTok, YouTube, Facebook, Pinterest or your browser, tap Share → Dishstash. Or paste a link or recipe text, scan a cookbook page with the camera or from photos, or write a recipe yourself. |
 | 🎬 **Videos kept** | The post's video is saved on your server and plays at the top of the recipe. What's said in it is written down and read together with the caption. |
-| ✨ **Smart import** | Ollama, Gemini, Claude or ChatGPT turn messy captions, spoken videos and scanned pages into clean recipes, in the post's own language. Use one or several: the top one is asked first and the next takes over if it fails. |
+| ✨ **Smart import** | Ollama, Gemini, Claude or ChatGPT turn messy captions, videos (what's said and the words on the screen) and scanned pages into clean recipes, in the post's own language. Use one or several: the top one is asked first and the next takes over if it fails. |
 | 🌍 **Any language** | With an AI, any language. Without one, English, Persian, Spanish, French, German, Italian, Portuguese, Turkish and Arabic, with Persian and Arabic shown right to left. |
 | ⚖️ **Your units** | Amounts as written, metric or US, switched right on the recipe page. Servings scale up and down. |
 | 🥗 **Nutrition** | Calories, protein, carbs and fat per serving, from the USDA FoodData Central table built into the server (an AI weighs the ingredients). |

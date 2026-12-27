@@ -75,7 +75,7 @@ Tap one to open it, then a kind of dish at its top to narrow it down: **Keto**, 
 
 ## Videos
 
-The post's video is saved on your server and plays at the top of the recipe. With **Listen to videos** on (see [Smart import](Smart-import)), what's said in it is written down and read with the caption, which matters for posts that only say the recipe out loud. Videos up to 30 minutes and 150 MB are kept (YouTube in the best quality up to 1080p that fits). A post with pictures and a video saves the video. When a video can't be saved, the recipe still is, and the import card says why.
+The post's video is saved on your server and plays at the top of the recipe. With **Read videos** on (see [Smart import](Smart-import#read-videos)), what's said in it and the words on its screen are read with the description, for the many posts that only have the recipe in the video. Videos up to 30 minutes and 150 MB are kept (YouTube in the best quality up to 1080p that fits). A post with pictures and a video saves the video. When a video can't be saved, the recipe still is, and the import card says why.
 
 ## Instagram, TikTok and Facebook sign-in
 

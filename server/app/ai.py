@@ -136,10 +136,13 @@ TEXT:
 """
 
 RECIPE_PROMPT = """You turn messy text into a clean recipe. The text may be a social media caption, a web page, \
-a spoken video transcript, or a scanned cookbook page.
+a video (what is said in it, what is written on its screen, and what the cook does), or a scanned cookbook page.
 
 Rules:
 - Use only what the text says. Do not invent ingredients or amounts that are not in the text.
+- The caption, the talk and the screen of a video are about the same recipe: list each ingredient once, with its \
+amount if any of them gives one. When they give different amounts, the caption is right, then the screen.
+- An ingredient without an amount in the text is listed without one. Never guess an amount.
 - Include every ingredient the text mentions. Spices listed together in one sentence become separate lines.
 - A line that is only an amount and a food (for example "350g minced beef" or "1 onion, grated") is always an \
 ingredient, never a step.
@@ -281,7 +284,10 @@ def structure_recipe(text: str, hint: str = "") -> dict | None:
     found = parts.split_parts(text)
     if parts.has_several_parts(found):
         log.info("Reading %s parts one at a time: %s", len(found), ", ".join(p.name for p in found))
-        return _structure_parts(text, found, hint_line, language)
+        recipe = _structure_parts(text, found, hint_line, language)
+        if recipe is None or recipe["ingredients"]:
+            return recipe
+        log.info("None of the parts had ingredients, so the text is read as a whole")
 
     data = _chat(RECIPE_PROMPT.format(text=text, hint=hint_line, language=language, category=f"{categories.RULE}\n{diets.RULE}"), RECIPE_SCHEMA)
     if not data.get("is_recipe", True):

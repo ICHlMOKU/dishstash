@@ -57,6 +57,10 @@ def is_plain_ingredients_heading(name: str) -> bool:
     return not rest or (bool(HAS_NUMBER.search(rest)) and len(rest.split()) <= 4)
 # The pipeline puts a video's spoken words after the caption under this line.
 SPOKEN_HEADING = "What is said in the video:"
+# And what an AI saw in it (screen.py).
+WRITTEN_HEADING = "What is written on the screen in the video:"
+DONE_HEADING = "What is done in the video:"
+VIDEO_HEADINGS = (SPOKEN_HEADING, WRITTEN_HEADING, DONE_HEADING)
 NOT_LETTERS = re.compile(r"[^\w\s'’&/\-\u0600-\u06FF\u200c]", re.UNICODE)
 
 
@@ -99,13 +103,13 @@ def split_parts(text: str) -> list[Part]:
 
     def close():
         if name is not None and any(body):
-            if name == SPOKEN_HEADING:
+            if name in VIDEO_HEADINGS:
                 kind = "method"
             elif TIP_WORDS.search(name) or (in_tips and not MAIN_INGREDIENTS.match(name)):
                 kind = "tips"
             else:
                 kind = "method" if METHOD_WORDS.match(name) else "part"
-            if name == SPOKEN_HEADING:
+            if name in VIDEO_HEADINGS:
                 cleaned = "the video"
             elif is_plain_ingredients_heading(name):
                 cleaned = ""
@@ -116,10 +120,10 @@ def split_parts(text: str) -> list[Part]:
     for line in lines:
         if not line:
             continue
-        found = SPOKEN_HEADING if line == SPOKEN_HEADING else heading(line)
+        found = line if line in VIDEO_HEADINGS else heading(line)
         if found is not None:
             close()
-            if found == SPOKEN_HEADING or MAIN_INGREDIENTS.match(found) or METHOD_WORDS.match(found):
+            if found in VIDEO_HEADINGS or MAIN_INGREDIENTS.match(found) or METHOD_WORDS.match(found):
                 in_tips = False
             elif TIP_WORDS.search(found):
                 in_tips = True

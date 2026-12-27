@@ -3,6 +3,18 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.23.0] - 2026-12-27
+
+### Added
+- **Recipes that are only in the video.** When the description doesn't have the whole recipe, your AI now looks at the
+  video too: the words on the screen ("2 tbsp paprika") and what the cook does. Together with the description and what's
+  said, that becomes the recipe. An amount nobody gives is left out, never guessed. Works with Gemini, ChatGPT, Claude,
+  and Ollama models that can see.
+- The import card says when part of a recipe was read from the screen, so you can check the amounts.
+
+### Changed
+- The switch **Listen to videos** in Settings → Smart import is now **Read videos**, for the talk and the screen.
+
 ## [1.22.0] - 2026-12-27
 
 ### Changed

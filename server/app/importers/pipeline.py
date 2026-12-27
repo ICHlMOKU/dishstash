@@ -5,8 +5,8 @@ from __future__ import annotations
 import logging
 import re
 
-from .. import ai, ai_providers, quota, settings, videos
-from ..parts import SPOKEN_HEADING
+from .. import ai, ai_providers, quota, screen, settings, videos
+from ..parts import DONE_HEADING, SPOKEN_HEADING, WRITTEN_HEADING
 from ..text_parser import find_urls, has_recipe, parse_text
 from . import ImportFailed, ocr, social, web
 
@@ -130,6 +130,24 @@ def import_social(url: str, platform: str) -> dict:
     return recipe
 
 
+def _whole(quick: dict | None) -> bool:
+    """The caption already has the recipe, the ingredients as well as the steps, so nobody has to watch the video."""
+    return bool(quick) and has_recipe(quick) and len(quick.get("steps") or []) >= 2
+
+
+def _look(video, caption: str, spoken: str) -> str:
+    """What an AI reads off the video's screen, under headings, or "" when there's nothing or none of them can see."""
+    try:
+        written, done = screen.read(video, caption, ai.language_rule(caption if caption.strip() else spoken))
+    except ai.AIUnavailable as exc:
+        log.warning("Nobody could look at the video's screen: %s", exc)
+        return ""
+    quota.used_ai()
+    if written:
+        quota.note("Partly read from the video's screen, so check the amounts.")
+    return "\n\n".join(f"{heading}\n" + "\n".join(lines) for heading, lines in ((WRITTEN_HEADING, written), (DONE_HEADING, done)) if lines)
+
+
 def _read_social(post: social.Post, platform: str, video: str | None) -> dict:
     platform_name = PLATFORM_NAMES.get(platform, platform.title())
     caption = post.caption or ""
@@ -161,12 +179,12 @@ def _read_social(post: social.Post, platform: str, video: str | None) -> dict:
             return linked
 
     text = caption
-    spoken = ""
+    spoken = seen = ""
     # A video is always listened to: the spoken steps often add what the caption leaves out.
     if video and _ai_on() and settings.transcribe_enabled():
         spoken = social.transcribe(videos.path(video))
-        if spoken:
-            text = f"{caption}\n\n{SPOKEN_HEADING}\n{spoken}" if caption else f"{SPOKEN_HEADING}\n{spoken}"
+        seen = _look(videos.path(video), caption, spoken) if not _whole(quick) else ""
+        text = "\n\n".join(part for part in (caption, seen, f"{SPOKEN_HEADING}\n{spoken}" if spoken else "") if part)
 
     if not text.strip():
         if social.read_problem():
@@ -181,7 +199,7 @@ def _read_social(post: social.Post, platform: str, video: str | None) -> dict:
     if _empty(recipe):
         raise ImportFailed(
             f"That {platform_name} post doesn't include the recipe in its caption"
-            + (" or video." if spoken else ".")
+            + (" or video." if spoken or seen else ".")
         )
     recipe.update(
         source_url=post.url,

@@ -11,6 +11,7 @@ editing() (Settings → Smart import) or acting_for() (an import, nutrition, Mak
 
 from __future__ import annotations
 
+import base64
 import contextvars
 import copy
 import ipaddress
@@ -303,8 +304,8 @@ def _tokens(sent, received) -> None:
         _used.text = f"{sent:,} tokens in, {received:,} out"
 
 
-def chat(prompt: str, schema: dict, timeout: float = 240.0) -> dict:
-    """Ask the first AI that answers, in the order set in the app."""
+def chat(prompt: str, schema: dict, timeout: float = 240.0, pictures: list[bytes] | None = None) -> dict:
+    """Ask the first AI that answers, in the order set in the app. [pictures] are JPEGs to look at with the question."""
     providers = active()
     if not providers:
         raise AIUnavailable(missing_message())
@@ -315,7 +316,7 @@ def chat(prompt: str, schema: dict, timeout: float = 240.0) -> dict:
         _used.text = ""
         what = _purposes.get(id(schema), "")
         try:
-            answer = ask(provider, prompt, schema, timeout)
+            answer = ask(provider, prompt, schema, timeout, pictures) if pictures else ask(provider, prompt, schema, timeout)
         except AIUnavailable as exc:
             following = providers[providers.index(provider) + 1:]
             log.warning("%s (%s%s) didn't answer: %s\n%s", provider.name, provider.model, whose, exc, " · ".join(part for part in (
@@ -324,19 +325,21 @@ def chat(prompt: str, schema: dict, timeout: float = 240.0) -> dict:
             problems.append(f"{provider.name}: {exc}")
             continue
         log.info("Answered by %s (%s%s) in %.1f s\n%s", provider.name, provider.model, whose, time.monotonic() - started,
-                 " · ".join(part for part in (what, f"{len(prompt):,} characters asked", _used.text) if part))
+                 " · ".join(part for part in (
+                     what, f"{len(prompt):,} characters asked", f"{len(pictures)} pictures shown" if pictures else "", _used.text) if part))
         return answer
     raise AIUnavailable(" · ".join(problems))
 
 
-def ask(provider: Provider, prompt: str, schema: dict, timeout: float = 240.0) -> dict:
+def ask(provider: Provider, prompt: str, schema: dict, timeout: float = 240.0, pictures: list[bytes] | None = None) -> dict:
+    shown = [base64.b64encode(picture).decode() for picture in pictures or []]
     if provider.kind == "ollama":
-        return _ask_ollama(provider, prompt, schema, timeout)
+        return _ask_ollama(provider, prompt, schema, timeout, shown)
     if provider.kind == "openai":
-        return _ask_openai(provider, prompt, schema, timeout)
+        return _ask_openai(provider, prompt, schema, timeout, shown)
     if provider.kind == "claude":
-        return _ask_claude(provider, prompt, schema, timeout)
-    return _ask_gemini(provider, prompt, schema, timeout)
+        return _ask_claude(provider, prompt, schema, timeout, shown)
+    return _ask_gemini(provider, prompt, schema, timeout, shown)
 
 
 def strict_schema(schema: dict) -> dict:
@@ -390,23 +393,38 @@ def _parse(provider: Provider, text: str) -> dict:
     return value
 
 
-_thinking: dict[tuple[str, str], bool] = {}
+_capabilities: dict[tuple[str, str], list[str]] = {}
+
+
+def _can(url: str, model: str, what: str) -> bool:
+    """Whether the Ollama model says it can do this ("thinking", "vision")."""
+    key = (url, model)
+    if key not in _capabilities:
+        try:
+            response = httpx.post(url.rstrip("/") + "/api/show", json={"model": model}, timeout=15.0)
+            _capabilities[key] = list(response.json().get("capabilities") or [])
+        except (httpx.HTTPError, ValueError, AttributeError, TypeError):
+            return False
+    return what in _capabilities[key]
 
 
 def _can_think(url: str, model: str) -> bool:
-    """Whether the Ollama model has a thinking mode, which has to be switched off for quick, direct answers."""
-    key = (url, model)
-    if key not in _thinking:
-        try:
-            response = httpx.post(url.rstrip("/") + "/api/show", json={"model": model}, timeout=15.0)
-            capabilities = response.json().get("capabilities") or []
-        except (httpx.HTTPError, ValueError, AttributeError):
-            return False
-        _thinking[key] = "thinking" in capabilities
-    return _thinking[key]
+    """A thinking mode has to be switched off for quick, direct answers."""
+    return _can(url, model, "thinking")
 
 
-def _ask_ollama(provider: Provider, prompt: str, schema: dict, timeout: float) -> dict:
+# A home graphics card holds only a few pictures at once, and each takes it a while.
+OLLAMA_PICTURES = 8
+
+
+def spread(items: list, most: int) -> list:
+    """At most this many of them, evenly from the first to the last."""
+    if len(items) <= most:
+        return items
+    return [items[round(i * (len(items) - 1) / (most - 1))] for i in range(most)]
+
+
+def _ask_ollama(provider: Provider, prompt: str, schema: dict, timeout: float, shown: list[str] | None = None) -> dict:
     if provider.owner is not None:
         _check_public(provider.url)
     url = provider.url.rstrip("/") + "/api/chat"
@@ -418,6 +436,11 @@ def _ask_ollama(provider: Provider, prompt: str, schema: dict, timeout: float) -
         "options": {"temperature": 0, "num_ctx": 8192, "num_predict": MAX_ANSWER_TOKENS},
         "keep_alive": "10m",
     }
+    if shown:
+        if not _can(provider.url, provider.model, "vision"):
+            raise AIUnavailable(f"{provider.model} can't look at pictures")
+        payload["messages"][0]["images"] = spread(shown, OLLAMA_PICTURES)
+        payload["options"]["num_ctx"] = 16384
     if _can_think(provider.url, provider.model):
         payload["think"] = False
     try:
@@ -438,10 +461,11 @@ def _ask_ollama(provider: Provider, prompt: str, schema: dict, timeout: float) -
     return _parse(provider, content)
 
 
-def _ask_openai(provider: Provider, prompt: str, schema: dict, timeout: float) -> dict:
+def _ask_openai(provider: Provider, prompt: str, schema: dict, timeout: float, shown: list[str] | None = None) -> dict:
+    pictures = [{"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{data}"}} for data in shown or []]
     payload = {
         "model": provider.model,
-        "messages": [{"role": "user", "content": prompt}],
+        "messages": [{"role": "user", "content": [*pictures, {"type": "text", "text": prompt}] if pictures else prompt}],
         "response_format": {
             "type": "json_schema",
             "json_schema": {"name": "answer", "schema": strict_schema(schema), "strict": True},
@@ -464,11 +488,12 @@ def _ask_openai(provider: Provider, prompt: str, schema: dict, timeout: float) -
     return _parse(provider, message.get("content") or "")
 
 
-def _ask_claude(provider: Provider, prompt: str, schema: dict, timeout: float) -> dict:
+def _ask_claude(provider: Provider, prompt: str, schema: dict, timeout: float, shown: list[str] | None = None) -> dict:
+    pictures = [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": data}} for data in shown or []]
     payload = {
         "model": provider.model,
         "max_tokens": CLOUD_ANSWER_TOKENS,
-        "messages": [{"role": "user", "content": prompt}],
+        "messages": [{"role": "user", "content": [*pictures, {"type": "text", "text": prompt}] if pictures else prompt}],
         "output_config": {"format": {"type": "json_schema", "schema": strict_schema(schema)}},
     }
     data = _send(provider, "POST", f"{CLAUDE_URL}/messages", timeout, json=payload,
@@ -492,10 +517,11 @@ def _gemini_text(provider: Provider, data: dict) -> str:
     return "".join(part.get("text", "") for part in parts if not part.get("thought"))
 
 
-def _ask_gemini(provider: Provider, prompt: str, schema: dict, timeout: float) -> dict:
+def _ask_gemini(provider: Provider, prompt: str, schema: dict, timeout: float, shown: list[str] | None = None) -> dict:
     url = f"{GEMINI_URL}/models/{provider.model}:generateContent"
     headers = {"x-goog-api-key": provider.key}
-    contents = [{"role": "user", "parts": [{"text": prompt}]}]
+    pictures = [{"inlineData": {"mimeType": "image/jpeg", "data": data}} for data in shown or []]
+    contents = [{"role": "user", "parts": [*pictures, {"text": prompt}]}]
     config = {"temperature": 0, "maxOutputTokens": CLOUD_ANSWER_TOKENS}
     # The current form (GenerationConfig.responseFormat, API reference read 2026-12-18). Its text.mimeType is a named
     # value, APPLICATION_JSON; the MIME text "application/json" is refused with 400 "Invalid value at

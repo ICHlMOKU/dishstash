@@ -318,8 +318,8 @@ class _SmartImportScreenState extends State<SmartImportScreen> {
                         value: _transcribe,
                         activeThumbColor: Palette.saffron,
                         onChanged: (value) => _saveListening(transcribe: value),
-                        title: const Text('Listen to videos'),
-                        subtitle: const Text("Write down what's said in each saved video and read the recipe from it together with the caption."),
+                        title: const Text('Read videos'),
+                        subtitle: const Text("Listen to what's said, and look at the words on the screen when the description doesn't have the whole recipe."),
                       ),
                       if (_transcribe) ...[
                         const SizedBox(height: 4),
