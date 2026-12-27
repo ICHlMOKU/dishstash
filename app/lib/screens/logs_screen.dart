@@ -159,7 +159,22 @@ class _LogsScreenState extends State<LogsScreen> {
                   setState(() {});
                 }
               },
-              child: shown.isEmpty
+              // "nothing logged" is only true once the server has answered
+              child: shown.isEmpty && _serverTab && _server.isEmpty && (_loading || _serverProblem != null)
+                  ? ListView(
+                      children: [
+                        const SizedBox(height: 120),
+                        if (_loading)
+                          const Center(child: CircularProgressIndicator())
+                        else
+                          const EmptyState(
+                            icon: Icons.cloud_off_outlined,
+                            title: "Can't reach the server",
+                            message: 'Its log shows up here when the connection is back. Pull down to try again.',
+                          ),
+                      ],
+                    )
+                  : shown.isEmpty
                   ? ListView(
                       children: [
                         const SizedBox(height: 120),

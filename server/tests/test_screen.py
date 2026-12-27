@@ -143,3 +143,66 @@ def test_no_ai_that_can_see_doesnt_stop_the_import(watching, monkeypatch):
     monkeypatch.setattr(screen, "read", blind)
     pipeline._read_social(post("Garlic Parmesan chicken skewers"), "instagram", "x.mp4")
     assert parts.WRITTEN_HEADING not in watching["prompts"][0]
+
+
+# The description of the skewers reel (27 Dec): no recipe, but a cookbook advert that looks like a list of parts.
+ADVERT = """Garlic Parmesan chicken skewers 🔥
+
+Our cookbook is here 👇
+
+Inside you’ll get:
+✅ 50 recipes made for two
+✅ Campfire and outdoor-grill favorites
+✅ Easy one-skillet meals
+✅ Flavorful foil-packet dinners
+✅ Simple desserts
+✅ Meal-planning, shopping and camping reference pages
+
+1. Comment COOKBOOK
+2. Check your messages for the link"""
+SOLD = ["50 recipes made for two", "Campfire and outdoor-grill favorites", "Easy one-skillet meals", "Simple desserts",
+        "Meal-planning, shopping and camping reference pages"]
+
+
+def test_an_advert_in_the_description_doesnt_hide_the_screen(watching):
+    recipe = pipeline._read_social(post(ADVERT), "instagram", "x.mp4")
+    assert watching["looked"] == 1
+    assert len(watching["prompts"]) == 1  # read as one, not the advert's "parts" on their own
+    assert "2 tbsp paprika" in watching["prompts"][0]
+    assert [i["text"] for i in recipe["ingredients"]] == ["2 tbsp paprika"]
+
+
+def test_an_advert_is_never_the_ingredients_even_when_the_ai_says_so(watching, monkeypatch):
+    answer = {"title": "Skewers", "is_recipe": True, "steps": [], "category": "kebab", "diets": []}
+
+    def fooled(prompt, schema, timeout=240.0):
+        items = [{"section": "Inside you’ll get", "text": line} for line in SOLD]
+        if parts.WRITTEN_HEADING in prompt:
+            items += [{"section": "", "text": "2 tbsp paprika"}, {"section": "", "text": "black pepper"}]
+        return {**answer, "ingredients": items}
+
+    monkeypatch.setattr(ai, "_chat", fooled)
+    recipe = pipeline._read_social(post(ADVERT), "instagram", "x.mp4")
+    assert [i["text"] for i in recipe["ingredients"]] == ["2 tbsp paprika", "black pepper"]
+    # with nothing on the screen or said, it isn't a recipe at all
+    monkeypatch.setattr(screen, "read", lambda *_: ([], []))
+    monkeypatch.setattr(social, "transcribe", lambda path: "")
+    with pytest.raises(pipeline.ImportFailed):
+        pipeline._read_social(post(ADVERT), "instagram", "x.mp4")
+
+
+def test_real_ingredients_are_never_taken_for_an_advert():
+    from app import adverts
+
+    real = [{"group": g, "text": t} for g, t in (
+        ("Chicken", "2 lb chicken breast"), ("Chicken", "2 tbsp paprika"), ("Sauce", "½ cup butter"), ("Sauce", "4 garlic cloves"),
+        (None, "نصف یک سینه مرغ"), (None, "1 cup gochujang"), (None, "2 cups plain flour (see link in bio)"))]
+    assert adverts.without(real) == real
+    assert adverts.lists_food(["500g chicken", "1 onion", "2 tbsp zizzle"])
+    assert not adverts.lists_food(SOLD)
+
+
+def test_a_real_two_part_description_is_still_read_part_by_part(watching):
+    caption = "For the chicken 👇\n500g chicken breast\n2 tbsp paprika\n1 tsp salt\n\nFor the sauce 👇\n100g butter\n4 garlic cloves\n50g parmesan"
+    pipeline._read_social(post(caption), "instagram", "x.mp4")
+    assert len(watching["prompts"]) >= 3

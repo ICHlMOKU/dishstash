@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import logging
 
-from . import ai_providers, categories, diets, parts
+from . import adverts, ai_providers, categories, diets, parts
 from .ai_providers import MAX_ANSWER_TOKENS, AIUnavailable  # noqa: F401  (used by other modules and tests)
 
 log = logging.getLogger("dishstash.ai")
@@ -112,6 +112,8 @@ Rules:
 - List every ingredient in this part, one per line, with its amount first. Spices listed together in one sentence \
 become separate lines.
 - A line that is only an amount and a food is always an ingredient.
+- An advert is not the recipe: if this part only says what a cookbook, course or shop offers, return no ingredients \
+and no steps.
 - If it says to use the same spices or ingredients as another part, keep that as an ingredient line in its own words.
 - List this part's cooking steps in order, only from what the text says. If it gives no steps, return no steps.
 - Remove emoji, hashtags and @mentions.
@@ -156,6 +158,8 @@ heat, flip after five minutes"), turn those tips into steps in a sensible order.
 - Keep each ingredient as one line with its amount first, for example "2 cups plain flour".
 - Put the remaining tips and warnings in notes.
 - Remove hashtags, emoji, @mentions, calls to follow or comment, and promo text.
+- An advert is not the recipe. What a cookbook, course, app or shop offers ("50 recipes made for two", "easy one-skillet \
+meals", "simple desserts") is never an ingredient or a step, even as a list under a heading.
 - The title is the dish's name only: short, with no emoji, no person's name and no date.
 - The description is one short sentence about the dish.
 - Set is_recipe to false only if the text has no ingredients and no cooking method at all.
@@ -267,6 +271,7 @@ def _structure_parts(text: str, found: list[parts.Part], hint_line: str, languag
             steps += [{"text": line, "group": section} for line in _lines(data.get("steps"))]
             if str(data.get("notes") or "").strip():
                 notes.append(str(data["notes"]).strip())
+    ingredients = adverts.without(ingredients)
     if not ingredients and not steps:
         return None
     if not meta.get("is_recipe", True) and not ingredients:
@@ -282,7 +287,12 @@ def structure_recipe(text: str, hint: str = "") -> dict | None:
     hint_line = f"- Extra context: {hint}\n" if hint else ""
     language = language_rule(text)
     found = parts.split_parts(text)
-    if parts.has_several_parts(found):
+    # The video was looked at because the description has no whole recipe, so its headings can be anything, such as an
+    # advert's. Read one by one, only the description's parts give ingredients: the screen's would be lost.
+    watched = parts.WRITTEN_HEADING in text or parts.DONE_HEADING in text
+    one_by_one = not watched or adverts.lists_food(
+        [line for part in found if part.kind == "part" for line in part.text.splitlines()])
+    if one_by_one and parts.has_several_parts(found):
         log.info("Reading %s parts one at a time: %s", len(found), ", ".join(p.name for p in found))
         recipe = _structure_parts(text, found, hint_line, language)
         if recipe is None or recipe["ingredients"]:
@@ -302,6 +312,7 @@ def structure_recipe(text: str, hint: str = "") -> dict | None:
             section = None
         if line:
             ingredients.append({"text": line, "group": section})
+    ingredients = adverts.without(ingredients)
     steps = [{"text": s, "group": None} for s in _lines(data.get("steps"))]
     if not ingredients and not steps:
         return None

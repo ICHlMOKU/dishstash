@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import re
 
-from .. import ai, ai_providers, quota, screen, settings, videos
+from .. import adverts, ai, ai_providers, quota, screen, settings, videos
 from ..parts import DONE_HEADING, SPOKEN_HEADING, WRITTEN_HEADING
 from ..text_parser import find_urls, has_recipe, parse_text
 from . import ImportFailed, ocr, social, web
@@ -42,15 +42,20 @@ def _ai_on() -> bool:
 
 def _structure(text: str, hint: str = "", title_hint: str | None = None) -> dict | None:
     """Use the AI when it's set up; otherwise (or if it fails) read the text with simple rules."""
+    answered = False
     if _ai_on():
         try:
             recipe = ai.structure_recipe(text, hint=hint)
             quota.used_ai()
+            answered = True
             if not _empty(recipe):
                 return recipe
         except ai.AIUnavailable as exc:
             log.warning("Smart import unavailable, using basic reading: %s", exc)
     parsed = parse_text(text, title_hint=title_hint)
+    parsed["ingredients"] = adverts.without(parsed.get("ingredients") or [])
+    if answered and not parsed["ingredients"]:
+        return None  # the AI found no recipe, and "1. Comment COOKBOOK" isn't one either
     return None if _empty(parsed) else parsed
 
 
@@ -132,7 +137,9 @@ def import_social(url: str, platform: str) -> dict:
 
 def _whole(quick: dict | None) -> bool:
     """The caption already has the recipe, the ingredients as well as the steps, so nobody has to watch the video."""
-    return bool(quick) and has_recipe(quick) and len(quick.get("steps") or []) >= 2
+    if not quick or not has_recipe(quick) or len(quick.get("steps") or []) < 2:
+        return False
+    return adverts.lists_food([item["text"] for item in quick["ingredients"]])  # and not what a cookbook has in it
 
 
 def _look(video, caption: str, spoken: str) -> str:
@@ -141,6 +148,7 @@ def _look(video, caption: str, spoken: str) -> str:
         written, done = screen.read(video, caption, ai.language_rule(caption if caption.strip() else spoken))
     except ai.AIUnavailable as exc:
         log.warning("Nobody could look at the video's screen: %s", exc)
+        quota.note("No AI could look at the video, so words on its screen are missing. The server's log says why.")
         return ""
     quota.used_ai()
     if written:

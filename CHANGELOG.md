@@ -3,6 +3,14 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.23.1] - 2026-12-27
+
+### Fixed
+- An advert in a post's description ("Inside you'll get: 50 recipes made for two…") was saved as the ingredients, and the
+  ones on the video's screen were left out. Adverts are now recognised and dropped, and the screen counts.
+- The import card says so when no AI could look at the video.
+- The server's log no longer says "Nothing logged yet" while it's loading or the server can't be reached.
+
 ## [1.23.0] - 2026-12-27
 
 ### Added
