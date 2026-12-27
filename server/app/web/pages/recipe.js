@@ -8,6 +8,7 @@ import { shortTime, timesIn } from '../logic/times.js';
 import { addDays, count, dayKey, dayLabel, grouped, ingredientIcon, minutesText, neat, SOURCES } from '../logic/text.js';
 import { startTimer } from './timers.js';
 import { NutritionCard, useNutrition } from './nutrition.js';
+import { stayedOff } from './pantry.js';
 import { SeeIt, StepVideo, useMoments } from './moments.js';
 
 const SLOTS = ['Breakfast', 'Lunch', 'Dinner', 'Snack'];
@@ -146,7 +147,7 @@ function ToGroceries({ recipe, picked, factor, language, done }) {
     const answer = await attempt(() => api.post(`/api/lists/${list.id}/recipes`, { recipe_id: recipe.id, factor, indexes: picked.length ? picked : null, language }));
     if (!answer) return;
     done();
-    say(`${count(answer.added, 'item')} put on ${list.name}.`, { label: 'Open', to: '/groceries' });
+    say(`${count(answer.added, 'item')} put on ${list.name}.${stayedOff(answer.at_home)}`, { label: 'Open', to: '/groceries' });
   };
   const all = lists.data ?? [];
   return html`<div class="to-groceries"><${Button} icon="shopping-basket" disabled=${!all.length} onClick=${() => (all.length > 1 ? setChoosing(true) : add(all[0]))}>${picked.length ? `Add ${picked.length} to groceries` : 'Add all to groceries'}</${Button}>

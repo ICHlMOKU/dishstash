@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../state/app_state.dart';
 import '../theme.dart';
+import '../util/evening.dart';
 import '../util/app_log.dart';
 import '../util/format.dart';
 import '../widgets/common.dart';
@@ -38,6 +39,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) => _checkClipboard());
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final api = AppScope.read(context).api;
+      await EveningReminder.instance.load();
+      await EveningReminder.instance.refresh(api);
+    });
   }
 
   @override
@@ -61,6 +67,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       final app = AppScope.read(context);
       unawaited(app.loadJobs());
       unawaited(app.keepRecipes());
+      unawaited(EveningReminder.instance.refresh(app.api));
     }
   }
 

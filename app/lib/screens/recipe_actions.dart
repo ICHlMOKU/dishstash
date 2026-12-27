@@ -7,6 +7,7 @@ import '../native.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../util/format.dart';
+import '../util/pantry.dart';
 import '../widgets/category_sheet.dart';
 import '../widgets/common.dart';
 import '../widgets/plan_day_picker.dart';
@@ -162,7 +163,7 @@ class RecipeActions {
         if (language != null) 'language': language,
       }) as Map;
       final added = result['added'] as int? ?? 0;
-      if (context.mounted) showMessage(context, 'Added ${added == 1 ? '1 item' : '$added items'} to ${target.name}.');
+      if (context.mounted) showMessage(context, 'Added ${added == 1 ? '1 item' : '$added items'} to ${target.name}.${stayedOff(result['at_home'])}');
       return true;
     } catch (e) {
       if (context.mounted) showError(context, e);

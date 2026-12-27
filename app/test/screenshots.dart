@@ -224,7 +224,7 @@ List<Map<String, dynamic>> _plan() {
   return [
     {'id': 1, 'day': day(0), 'slot': 'Dinner', 'note': '', 'recipe': recipe(1)},
     {'id': 2, 'day': day(1), 'slot': 'Lunch', 'note': '', 'recipe': recipe(5)},
-    {'id': 3, 'day': day(1), 'slot': 'Dinner', 'note': '', 'recipe': recipe(2)},
+    {'id': 3, 'day': day(1), 'slot': 'Dinner', 'note': '', 'recipe': recipe(2), 'ahead': ['Add the chicken, cover and marinate in the fridge overnight.']},
     {'id': 4, 'day': day(2), 'slot': 'Dinner', 'note': '', 'recipe': recipe(3)},
     {'id': 5, 'day': day(3), 'slot': 'Breakfast', 'note': '', 'recipe': recipe(6)},
     {'id': 6, 'day': day(3), 'slot': 'Dinner', 'note': '', 'recipe': recipe(0)},
@@ -260,6 +260,10 @@ Map<String, dynamic> _anotherIdea(Map<String, dynamic> ask) => {
       ],
     };
 final _planAsks = <Map<String, dynamic>>[];
+
+/// What is always at home, and what was asked while cooking.
+List<String> _pantry = ['Salt', 'Pepper', 'Oil', 'Water'];
+final _questions = <Map<String, dynamic>>[];
 
 /// The steps of recipe 9 in its video: nobody looked until the app asks.
 bool _looking = false;
@@ -534,6 +538,14 @@ http.Client _fakeServer() {
       ];
     } else if (path.startsWith('/api/lists/')) {
       body = _list;
+    } else if (path == '/api/me/pantry') {
+      if (request.method == 'PUT') _pantry = [for (final food in (jsonDecode(request.body) as Map)['foods'] as List) '$food'];
+      body = {'foods': _pantry};
+    } else if (path == '/api/plan/evenings') {
+      body = {'evenings': <Object>[]};
+    } else if (path.endsWith('/ask')) {
+      _questions.add(jsonDecode(request.body) as Map<String, dynamic>);
+      body = {'answer': 'Yes. Use the same amount of plain yogurt, and take the pan off the heat first so it does not split.'};
     } else if (path == '/api/plan/ideas') {
       final ask = jsonDecode(request.body) as Map<String, dynamic>;
       _planAsks.add(ask);
@@ -721,6 +733,62 @@ void main() {
     expect(_planAsks.last['meals'], hasLength(4), reason: 'the open one is not planned');
     expect(find.text('4 meals planned.'), findsOneWidget);
     expect(find.text('Put on groceries'), findsOneWidget);
+    await _finish(tester, state);
+  });
+
+  testWidgets('always at home: tap, type and take off', (tester) async {
+    await _prepare(tester);
+    final state = _state();
+    await tester.pumpWidget(_app(state, const HomeShell()));
+    await _settle(tester);
+    await tester.tap(_tab('Groceries'));
+    await _settle(tester);
+    await tester.tap(find.byType(PopupMenuButton<String>).last);
+    await _settle(tester);
+    await tester.tap(find.text('Always at home'));
+    await _settle(tester);
+    await tester.tap(find.text('Garlic'));
+    await _settle(tester);
+    await tester.enterText(find.byKey(const ValueKey('pantry-add')), 'Saffron');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await _shoot(tester, '08b_always_at_home');
+    expect(_pantry, ['Salt', 'Pepper', 'Oil', 'Water', 'Garlic', 'Saffron']);
+    await tester.tap(find.byTooltip('Take Oil off'));
+    await _settle(tester);
+    expect(_pantry, isNot(contains('Oil')));
+    await _finish(tester, state);
+  });
+
+  testWidgets('the evening before: on the plan, and the reminder', (tester) async {
+    await _prepare(tester);
+    final state = _state();
+    await tester.pumpWidget(_app(state, const HomeShell()));
+    await _settle(tester);
+    await tester.tap(_tab('Plan'));
+    await _settle(tester);
+    expect(find.textContaining('The evening before: Add the chicken', findRichText: true), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('evening')));
+    await _shoot(tester, '07d_evening_before');
+    expect(find.text('Remind me'), findsOneWidget);
+    await _finish(tester, state);
+  });
+
+  testWidgets('ask while you cook: the question goes with the step, the answer stays', (tester) async {
+    await _prepare(tester);
+    final state = _state();
+    await tester.pumpWidget(_app(state, CookScreen(recipe: Recipe.fromJson(Map<String, dynamic>.from(_detail)), factor: 2)));
+    await tester.tap(find.text('Start'));
+    await _settle(tester);
+    _questions.clear();
+    await tester.tap(find.byKey(const ValueKey('ask')));
+    await _settle(tester);
+    await tester.enterText(find.byKey(const ValueKey('ask-field')), 'Can I use cream instead?');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await _shoot(tester, '05d_ask');
+    expect(find.textContaining('same amount of plain yogurt'), findsOneWidget);
+    expect(_questions.single['step'], 0);
+    expect(_questions.single['servings'], '8 servings');
+    expect((_questions.single['steps'] as List).last, contains('4 tbsp melted butter'), reason: 'the amounts being cooked');
     await _finish(tester, state);
   });
 

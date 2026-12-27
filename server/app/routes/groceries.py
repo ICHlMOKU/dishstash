@@ -10,7 +10,7 @@ import re
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
-from .. import auth, db, store, translate
+from .. import auth, db, pantry, store, translate
 from ..ingredients import CATEGORIES, categorize, merge_amounts, to_grocery
 from .invites import create_invite
 
@@ -116,16 +116,23 @@ def add_item(list_id: int, user_id: int, text: str, recipe_id: int | None = None
     )
 
 
-def add_recipe_to_list(list_id: int, user_id: int, recipe_row, factor: float, indexes: list[int] | None) -> int:
+def add_recipe_to_list(list_id: int, user_id: int, recipe_row, factor: float, indexes: list[int] | None) -> tuple[int, list[str]]:
+    """How many went on the list, and what was left off because this person always has it. What was picked by hand always goes on."""
     ingredients = json.loads(recipe_row["ingredients"] or "[]")
-    count = 0
+    count, at_home = 0, []
+    always = pantry.of(user_id)
     for i, item in enumerate(ingredients):
         if indexes is not None and i not in indexes:
+            continue
+        if indexes is None and always.has(item["text"]):
+            name = to_grocery(item["text"]).name
+            if name and name not in at_home:
+                at_home.append(name)
             continue
         add_item(list_id, user_id, item["text"], recipe_row["id"], recipe_row["title"], factor)
         count += 1
     store.touch_list(list_id)
-    return count
+    return count, at_home
 
 
 @router.get("/lists")
@@ -241,9 +248,24 @@ def recipe_to_list(list_id: int, body: RecipeToList, user=Depends(auth.current_u
     if told:
         row = {**dict(row), "title": told["title"], "ingredients": json.dumps(told["ingredients"])}
     factor = body.factor if 0 < body.factor <= 50 else 1.0
-    count = add_recipe_to_list(list_id, user["id"], row, factor, body.indexes)
-    log.info("Added %s item(s) from \"%s\" to grocery list %s", count, row["title"], list_id)
-    return {"added": count}
+    count, at_home = add_recipe_to_list(list_id, user["id"], row, factor, body.indexes)
+    log.info("Added %s item(s) from \"%s\" to grocery list %s%s", count, row["title"], list_id, f"\nalways at home: {', '.join(at_home)}" if at_home else "")
+    return {"added": count, "at_home": at_home}
+
+
+class PantryBody(BaseModel):
+    foods: list[str]
+
+
+@router.get("/me/pantry")
+def get_pantry(user=Depends(auth.current_user)):
+    """What this person always has at home."""
+    return {"foods": pantry.get(user["id"])}
+
+
+@router.put("/me/pantry")
+def put_pantry(body: PantryBody, user=Depends(auth.current_user)):
+    return {"foods": pantry.put(user["id"], body.foods[:300])}
 
 
 @router.put("/lists/{list_id}/items/{item_id}")

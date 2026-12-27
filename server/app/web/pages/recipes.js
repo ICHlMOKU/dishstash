@@ -4,6 +4,7 @@ import { Button, Dialog, Empty, Glance, Icon, IconButton, PageHead, Photo, pictu
 import { api, attempt, go, recipesChanged, session, useData } from '../store.js';
 import { CATEGORIES, DIETS, DIET_MEANINGS, DIET_WARNINGS } from '../logic/data.js';
 import { categoriesOf, count, dietsOf, minutesText, SOURCES } from '../logic/text.js';
+import { PantryWindow } from './pantry.js';
 import { openSave, JobStrip } from './save.js';
 
 const SORTS = { new: 'Newest first', old: 'Oldest first', az: 'A to Z', quick: 'Quickest first', cooked: 'Most cooked' };
@@ -201,6 +202,7 @@ export function AtHome() {
   const [have, setHave] = useState(() => { try { return JSON.parse(sessionStorage.getItem('at-home')) ?? []; } catch { return []; } });
   const [text, setText] = useState('');
   const [found, setFound] = useState(null);
+  const [always, setAlways] = useState(false);
   const keep = (next) => {
     setHave(next);
     sessionStorage.setItem('at-home', JSON.stringify(next));
@@ -222,5 +224,7 @@ export function AtHome() {
     ${found && (found.length ? html`<div class="rows">${found.map((recipe) => html`<a class="row" key=${recipe.id} href=${`/recipes/${recipe.id}`}><${Photo} src=${recipe.image} />
         <span><${Words} as="strong">${recipe.title}</${Words}><small class=${recipe.missing.length ? '' : 'good'}>${recipe.missing.length ? `Missing ${recipe.missing.length}: ${recipe.missing.slice(0, 5).join(', ')}${recipe.missing.length > 5 ? '…' : ''}` : 'You have everything'}</small></span>
         <${Glance} recipe=${recipe} /></a>`)}</div>` : html`<${Empty} icon="refrigerator" title="Nothing fits yet">Add a few more things you have.</${Empty}>`)}
-    ${!have.length && html`<${Empty} icon="refrigerator" title="Start with one ingredient">Salt, pepper, oil and water are taken as always at home.</${Empty}>`}</div>`;
+    ${!have.length && html`<${Empty} icon="refrigerator" title="Start with one ingredient">What you always have doesn't need to be typed.</${Empty}>`}
+    <p class="always-line"><button type="button" class="always" onClick=${() => setAlways(true)}><${Icon} name="house" size=${18} />Change what's always at home</button></p>
+    ${always && html`<${PantryWindow} onClose=${() => { setAlways(false); setHave((now) => [...now]); }} />`}</div>`;
 }

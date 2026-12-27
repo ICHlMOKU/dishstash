@@ -19,3 +19,5 @@ yt-dlp[default,curl-cffi,deno]>=2026.12.12
 websockets>=14
 # messages to a browser when a timer is over (push.py)
 cryptography>=45
+# the time zones of the people who want a reminder in the evening (the slim image has none)
+tzdata>=2026.1

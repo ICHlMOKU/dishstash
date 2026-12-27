@@ -4,8 +4,11 @@ import '../native.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../util/app_log.dart';
+import '../util/evening.dart';
 import '../util/units.dart';
 import '../widgets/common.dart';
+import '../widgets/evening_sheet.dart';
+import '../widgets/pantry_sheet.dart';
 import 'about_screen.dart';
 import 'backups_screen.dart';
 import 'logs_screen.dart';
@@ -93,7 +96,7 @@ class SettingsScreen extends StatelessWidget {
     try {
       final data = await state.api.post('/api/me/import') as Map;
       await Native.openUrl(state.api.imageUrl(data['url'] as String));
-      if (context.mounted) showMessage(context, 'Pick your export file in the browser, then come back here.');
+      if (context.mounted) showMessage(context, 'Pick the file in the browser, then come back here.');
       state.recipesChanged();
     } catch (e) {
       if (context.mounted) showError(context, e);
@@ -193,6 +196,25 @@ class SettingsScreen extends StatelessWidget {
             onTap: () => _chooseUnits(context),
           ),
           ListTile(
+            key: const ValueKey('pantry'),
+            leading: const Icon(Icons.home_outlined),
+            title: const Text('Always at home'),
+            subtitle: const Text('What stays off your grocery lists, like salt and oil'),
+            onTap: () => showPantry(context),
+          ),
+          ListenableBuilder(
+            listenable: EveningReminder.instance,
+            builder: (context, _) => ListTile(
+              key: const ValueKey('evening'),
+              leading: const Icon(Icons.nightlight_outlined),
+              title: const Text('Reminder the evening before'),
+              subtitle: Text(EveningReminder.instance.at == null
+                  ? "When tomorrow's meal has to be soaked, marinated or thawed"
+                  : 'On, at ${EveningReminder.timeOf(EveningReminder.instance.at!)}'),
+              onTap: () => showEvening(context),
+            ),
+          ),
+          ListTile(
             key: const ValueKey('export'),
             leading: const Icon(Icons.download_outlined),
             title: const Text('Export my recipes'),
@@ -203,7 +225,7 @@ class SettingsScreen extends StatelessWidget {
             key: const ValueKey('import'),
             leading: const Icon(Icons.upload_outlined),
             title: const Text('Import recipes'),
-            subtitle: const Text('Load an export back; nothing doubles up'),
+            subtitle: const Text('From Dishstash, Paprika, Mealie or Tandoor; nothing doubles up'),
             onTap: () => _import(context),
           ),
           ListTile(

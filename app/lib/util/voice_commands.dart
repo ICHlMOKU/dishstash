@@ -4,7 +4,7 @@ library;
 import '../native.dart';
 import 'step_times.dart';
 
-enum VoiceCommand { next, back, repeat, timer, ingredients, stopTimer, stop }
+enum VoiceCommand { next, back, repeat, timer, ingredients, stopTimer, stop, ask }
 
 /// Longer things to say come before the shorter ones they contain.
 const _words = <VoiceCommand, List<String>>{
@@ -15,6 +15,7 @@ const _words = <VoiceCommand, List<String>>{
   VoiceCommand.stop: ['stop listening', 'stop', 'quit', 'exit', 'تمام', 'بس', 'توقف', 'استاپ', 'parar', 'stopp'],
   VoiceCommand.timer: ['start the timer', 'start timer', 'set a timer', 'set timer', 'timer', 'تایمر', 'زمان بگیر'],
   VoiceCommand.ingredients: ['ingredients', 'ingredient', 'مواد لازم', 'مواد', 'ingredientes', 'zutaten'],
+  VoiceCommand.ask: ['i have a question', 'ask a question', 'question', 'ask', 'یک سوال دارم', 'سوال دارم', 'سوال', 'سؤال', 'بپرس', 'pregunta', 'frage'],
   VoiceCommand.repeat: ['say again', 'repeat', 'again', 'دوباره', 'تکرار', 'ریپیت', 'repite', 'répète', 'wiederholen'],
   VoiceCommand.back: ['go back', 'previous', 'back', 'قبلی', 'قبل', 'برگرد', 'بک', 'atrás', 'anterior', 'zurück'],
   VoiceCommand.next: ['next step', 'next', 'continue', 'go on', 'بعدی', 'بعد', 'ادامه', 'نکست', 'siguiente', 'suivant', 'weiter', 'avanti', 'التالي'],
@@ -102,6 +103,17 @@ Duration? timerIn(String heard, {String reading = ''}) {
   return spokenTime(words.where((w) => !_timerWord.hasMatch(w)).join(' '));
 }
 
+final _asks = RegExp(r'^(?:(?:ok|okay|hey|dishstash|please|i have a|یک|یه) )*(?:ask|question|سوال|سؤال|بپرس) (.+)$');
+final _asksOver = RegExp(r' (?:ask|question|سوال|سؤال|بپرس) (.+)$');
+
+/// The question in "ask, can I use yogurt instead?", said in one go; null when it isn't that.
+String? questionIn(String heard, {String reading = ''}) {
+  if (_plain(reading).split(' ').any((w) => w == 'ask' || w == 'question')) return null;
+  final text = _plain(heard);
+  final asked = (_asks.firstMatch(text) ?? (reading.isEmpty ? null : _asksOver.firstMatch(text)))?.group(1);
+  return asked != null && asked.contains(' ') && commandIn(text, guess: false) == null ? asked : null;
+}
+
 /// Turns what the phone hears into commands, each once.
 class VoiceEar {
   int _answered = 0;
@@ -112,8 +124,8 @@ class VoiceEar {
   void answered(Heard heard) => _answered = heard.session;
 
   /// The command in [heard] and the words it was in, or null. [reading] is what is being read aloud, or was until a
-  /// moment ago. Page turns are taken at the first word; "timer" and "stop" wait until the person
-  /// is done, as "timer ten minutes" or "stop the timer" may still be coming.
+  /// moment ago. Page turns are taken at the first word; "timer", "stop" and "ask" wait until the
+  /// person is done, as "timer ten minutes" or "stop the timer" may still be coming.
   (VoiceCommand, String)? take(Heard heard, {String reading = ''}) {
     if (isAnswered(heard)) return null;
     // the phone's other guesses are only worth looking at once it has settled on them
@@ -121,7 +133,7 @@ class VoiceEar {
       final alone = isEcho(text, reading) ? null : commandIn(text, guess: heard.finished && reading.isEmpty);
       final command = alone ?? (reading.isEmpty ? null : commandOver(text, reading));
       if (command == null) continue;
-      if ((command == VoiceCommand.timer || command == VoiceCommand.stop) && !heard.finished) return null;
+      if ((command == VoiceCommand.timer || command == VoiceCommand.stop || command == VoiceCommand.ask) && !heard.finished) return null;
       answered(heard);
       return (command, text);
     }

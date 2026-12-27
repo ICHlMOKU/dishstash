@@ -3,6 +3,26 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.27.0] - 2026-12-28
+
+### Added
+- **Ask while you cook.** Tap **Ask** on any step ("can I use yogurt instead?", "how do I know it's done?") and your AI
+  answers in a few sentences, with the recipe, your amounts and the step in front of it. Hands-free, say "ask" and your
+  question, and the answer is read aloud.
+- **Always at home.** Salt, pepper, oil and water, and whatever you add, stay off your grocery list when you add a recipe or
+  a whole week, and never count as missing in What can I cook. The message says what was left off, and an ingredient you
+  tick yourself still goes on. It's in the menu of the grocery list and in Settings.
+- **The evening before.** The plan shows what has to be soaked, marinated overnight or taken out of the freezer, and a
+  reminder tells you in the evening, at the time you pick. On an iPhone, put Dishstash on the home screen first.
+- **Bring your recipes from Paprika, Mealie or Tandoor**, with their photos, times and notes. Paprika's and Mealie's
+  categories become folders. Settings, **Import recipes**.
+- All four are in the app and in the browser.
+
+### Changed
+- Salt, pepper, oil and water no longer go on the grocery list by themselves. Take them off **Always at home** to have them
+  back.
+- The app needs the server of this version for these.
+
 ## [1.26.0] - 2026-12-28
 
 ### Added

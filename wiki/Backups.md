@@ -6,6 +6,18 @@ Settings → **Export my recipes**: one file (`dishstash-recipes-<date>.zip`) wi
 
 Settings → **Import recipes** loads such a file back, on this server or another one: the browser opens a page, you pick the file, and it says what was added. Recipes you already have (the same link, or the same title and ingredients) are skipped, so importing twice doesn't double anything. Folders and grocery lists with the same name are merged.
 
+### From Paprika, Mealie or Tandoor
+
+The same **Import recipes** reads what these apps export. You get the recipes with their photos, times, servings, notes and links; recipes you already have are skipped, and one that can't be read is left out and counted.
+
+| From | How to get the file | Good to know |
+| --- | --- | --- |
+| **Paprika** | Settings → **Export Recipes** → **Paprika Recipe Format** (on a computer: File → Export). You get a `.paprikarecipes` file. | Categories become folders, favourites stay favourites. |
+| **Mealie** | As an admin: Settings → **Admin settings** → **Backups**. Make one and download it. | Categories become folders. A backup holds the recipes of everyone on that Mealie server. |
+| **Tandoor** | **Export**, with **Default** as the format. | Ingredients keep the step they belong to as a heading. |
+
+Pick the file as it is; don't unpack it. Recipes from **Nextcloud Cookbook** (its folder as a zip) work as well.
+
 The download and upload links work once, within 15 minutes; tap the button again for a new one. An import file can be up to 8 GB, the server needs room for it, and videos in it count toward your storage limit; a "video" in it that isn't really one is left out.
 
 ## Server backups (admin)

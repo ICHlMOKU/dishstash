@@ -10,9 +10,9 @@ import secrets
 
 from fastapi import APIRouter, Body, Depends, File, HTTPException, Request, Response, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from .. import ai, ai_providers, auth, categories, cloud, db, diets, fridge, images, moments, nutrition, quota, speech, store, translate, videos
+from .. import ai, ai_providers, auth, categories, cloud, db, diets, fridge, helper, images, moments, nutrition, pantry, quota, speech, store, translate, videos
 
 router = APIRouter(prefix="/api")
 log = logging.getLogger("dishstash.recipes")
@@ -82,7 +82,7 @@ def cookable(body: AtHome, user=Depends(auth.current_user)):
     if not fridge.split(body.have):
         raise HTTPException(400, "Type what you have at home first, like chicken, rice and onions.")
     marks = store.marks(user["id"])
-    found = fridge.cookable(_kept_rows(user["id"]), body.have)
+    found = fridge.cookable(_kept_rows(user["id"]), body.have, pantry.of(user["id"]).has)
     return {"recipes": [
         {**store.recipe_summary(f["row"], marks.get(f["row"]["id"])), "have": f["have"], "total": f["total"],
          "missing": f["missing"], "missing_indexes": f["missing_indexes"]}
@@ -477,3 +477,48 @@ def find_moments(recipe_id: int, user=Depends(auth.current_user)):
 def moments_status(recipe_id: int, user=Depends(auth.current_user)):
     row = store.get_visible_recipe(recipe_id, user["id"])
     return {**moments.status(recipe_id), "moments": moments.shown(row)}
+
+
+class Asked(BaseModel):
+    question: str = Field(max_length=2000)
+    answer: str = Field(max_length=4000)
+
+
+class Question(BaseModel):
+    question: str = Field(max_length=2000)
+    step: int | None = None  # from 0
+    # what is on the screen: the amounts for the servings and units picked, or a translation
+    ingredients: list[str] = Field([], max_length=300)
+    steps: list[str] = Field([], max_length=300)
+    servings: str = Field("", max_length=80)
+    before: list[Asked] = Field([], max_length=20)
+
+
+def _answer_for(user_id: int, title: str, body: Question, ingredients: list[str], steps: list[str], question: str) -> str:
+    with ai_providers.acting_for(user_id):
+        return helper.ask(title, " ".join(body.servings.split()), ingredients, steps, body.step, [(b.question, b.answer) for b in body.before], question)
+
+
+@router.post("/recipes/{recipe_id}/ask")
+async def ask(recipe_id: int, body: Question, user=Depends(auth.current_user)):
+    """A question while cooking, answered with the recipe at hand."""
+    row = store.get_visible_recipe(recipe_id, user["id"])
+    question = " ".join(body.question.split())
+    if not question:
+        raise HTTPException(400, "Type a question first.")
+    if len(question) > helper.MOST_QUESTION:
+        raise HTTPException(400, "That's a long one. Ask it in a sentence or two.")
+    refusal = quota.ai_refusal(user["id"])
+    if refusal:
+        raise HTTPException(429, refusal)
+    ingredients = body.ingredients or [line["text"] for line in json.loads(row["ingredients"] or "[]")]
+    steps = body.steps or [line["text"] for line in json.loads(row["steps"] or "[]")]
+    try:
+        answer = await run_in_threadpool(_answer_for, user["id"], row["title"], body, ingredients, steps, question)
+    except ai.AIUnavailable as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except helper.NoAnswer as exc:
+        raise HTTPException(503, "The AI had no answer. Ask it another way.") from exc
+    quota.count_ai(user["id"])
+    log.info("Answered a question about recipe %s for %s (%s characters)", recipe_id, user["display_name"], len(answer))
+    return {"answer": answer}

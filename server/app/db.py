@@ -185,6 +185,16 @@ CREATE TABLE IF NOT EXISTS push_timers (
     auth TEXT NOT NULL,
     PRIMARY KEY (user_id, key)
 );
+-- browsers that want to hear in the evening what tomorrow's meals need (push.py)
+CREATE TABLE IF NOT EXISTS push_evenings (
+    endpoint TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    p256dh TEXT NOT NULL,
+    auth TEXT NOT NULL,
+    at TEXT NOT NULL,
+    zone TEXT NOT NULL,
+    sent TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS ai_usage (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     day TEXT NOT NULL,

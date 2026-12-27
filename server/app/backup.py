@@ -26,7 +26,7 @@ import zipfile
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import categories, cloud, db, diets, images, limits, quota, settings, store, videos
+from . import categories, cloud, db, diets, images, limits, other_apps, pantry, quota, settings, store, videos
 
 log = logging.getLogger("dishstash.backup")
 
@@ -187,12 +187,58 @@ def _copy_at_most(archive: zipfile.ZipFile, name: str, target: Path, size: int) 
             out.write(chunk)
 
 
+NOT_KNOWN = "That file isn't one Dishstash can read. It reads what Dishstash, Paprika, Mealie and Tandoor export (.zip or .paprikarecipes)."
+
+
+def _import_other(user_id: int, app: str, found) -> dict:
+    """Recipes from another recipe app: its categories become folders, and nothing that is already here doubles up."""
+    have = db.all_rows("SELECT title, source_url, ingredients FROM recipes WHERE owner_id = ?", (user_id,))
+    links = {r["source_url"] for r in have if r["source_url"]}
+    words = {(r["title"], r["ingredients"]) for r in have}
+    result = {"from": app, "recipes": 0, "skipped": 0, "photos": 0, "unreadable": 0, "videos": 0, "videos_skipped": 0, "folders": 0, "lists": 0}
+    folders: dict[str, int] = {r["name"].lower(): r["id"] for r in db.all_rows("SELECT id, name FROM folders WHERE owner_id = ?", (user_id,))}
+    for item in found:
+        if item is None:
+            result["unreadable"] += 1
+            continue
+        recipe, picture = item
+        values = store.recipe_values(recipe)
+        # two recipes of one file can come from one page, so among themselves only the same words count
+        if (values["source_url"] and values["source_url"] in links) or (values["title"], values["ingredients"]) in words:
+            result["skipped"] += 1
+            continue
+        words.add((values["title"], values["ingredients"]))
+        photo = images.save_bytes(picture) if picture else None
+        result["photos"] += bool(photo)
+        recipe_id = store.insert_recipe(user_id, {key: value for key, value in recipe.items() if key not in ("folders", "mine")}, photo)
+        result["recipes"] += 1
+        if (recipe.get("mine") or {}).get("favourite"):
+            db.execute("INSERT INTO recipe_marks (user_id, recipe_id, favourite, note) VALUES (?, ?, 1, '')", (user_id, recipe_id))
+        for name in dict.fromkeys(name[:80] for name in recipe.get("folders") or []):
+            if name.lower() not in folders:
+                folders[name.lower()] = db.execute("INSERT INTO folders (owner_id, name, created_at) VALUES (?, ?, ?)", (user_id, name, db.now())).lastrowid
+                result["folders"] += 1
+            db.execute("INSERT OR IGNORE INTO folder_recipes (folder_id, recipe_id, added_by, added_at) VALUES (?, ?, ?, ?)",
+                       (folders[name.lower()], recipe_id, user_id, db.now()))
+    if not result["recipes"] and not result["skipped"]:
+        raise ImportProblem(f"No recipe in that {app} file could be read.")
+    person = db.one("SELECT display_name FROM users WHERE id = ?", (user_id,))
+    log.info("Imported from %s for %s: %s recipes (%s already there, %s couldn't be read), %s photos, %s new folders", app,
+             person["display_name"] if person else user_id, result["recipes"], result["skipped"], result["unreadable"], result["photos"], result["folders"])
+    return result
+
+
 def import_file(user_id: int, path: Path) -> dict:
-    """Load an export into this person's account. Returns what was added and skipped."""
+    """Load an export into this person's account, Dishstash's own or another app's. Returns what was added and skipped."""
+    if path.stat().st_size <= other_apps.MOST_TEXT:
+        with path.open("rb") as opened:
+            alone = opened.read(2) == b"\x1f\x8b"
+        if alone:
+            return _import_other(user_id, *other_apps.single(path.read_bytes()))
     try:
         archive = zipfile.ZipFile(path)
     except zipfile.BadZipFile as exc:
-        raise ImportProblem("That file isn't a Dishstash export (it should be the .zip you exported).") from exc
+        raise ImportProblem(NOT_KNOWN) from exc
     with archive:
         entries = {info.filename: info for info in archive.infolist()}
         for info in entries.values():
@@ -200,7 +246,12 @@ def import_file(user_id: int, path: Path) -> dict:
             if info.file_size > 50 * limits.MB and info.compress_size and info.file_size / info.compress_size > 200:
                 raise ImportProblem("That file looks damaged (it unpacks to far more than its size).")
         listing = entries.get("export.json")
-        if listing is None or listing.file_size > MAX_LIST_BYTES:
+        if listing is None:
+            other = other_apps.read(archive)
+            if other is None:
+                raise ImportProblem(NOT_KNOWN)
+            return _import_other(user_id, *other)
+        if listing.file_size > MAX_LIST_BYTES:
             raise ImportProblem("That zip isn't a Dishstash export: it has no recipe list in it.")
         video_bytes = sum(i.file_size for n, i in entries.items() if n.startswith("videos/") and i.file_size <= MAX_VIDEO_BYTES)
         if video_bytes + limits.SPARE > limits.free_bytes():
@@ -319,6 +370,9 @@ def import_file(user_id: int, path: Path) -> dict:
         if units in ("asWritten", "metric", "us"):
             db.execute("INSERT INTO user_settings (user_id, key, value) VALUES (?, 'app:units', ?) "
                        "ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value", (user_id, units))
+        always = _json((data.get("settings") or {}).get("pantry"), None) if isinstance(data.get("settings"), dict) else None
+        if isinstance(always, list):
+            pantry.put(user_id, always)
     person = db.one("SELECT display_name FROM users WHERE id = ?", (user_id,))
     log.info("Imported for %s: %s recipes (%s already there), %s photos, %s videos (%s left out, storage full), "
              "%s new folders, %s new grocery lists", person["display_name"] if person else user_id, result["recipes"],
@@ -352,8 +406,8 @@ def _scrub(connection: sqlite3.Connection) -> None:
     tables = {r[0] for r in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     if "user_settings" in tables:
         connection.execute(f"DELETE FROM user_settings WHERE {OWN_SECRETS}")
-    if "push_timers" in tables:
-        connection.execute("DELETE FROM push_timers")  # browsers' message addresses, and long over by the time it's restored
+    for table in {"push_timers", "push_evenings"} & tables:
+        connection.execute(f"DELETE FROM {table}")  # browsers' message addresses
     connection.commit()
     connection.execute("VACUUM")  # rewrites the file, so nothing deleted is left in it
 

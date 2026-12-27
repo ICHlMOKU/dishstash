@@ -8,9 +8,36 @@
 
 The **Groceries** tab. Ingredients added from recipes are sorted into shop aisles and merged with what's already on the list (2 cups of rice plus 1 cup of rice is one row of 3 cups). Tap an item to tick it into the basket; **Remove ticked items** clears them; **Empty the list** removes everything. Make more lists with **New list** (a weekend shop, a party). Without a signal the list still opens and you can tick things off; the ticks are sent when you're back online ([more](Cook#without-internet)).
 
+### Always at home
+
+<p>
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/08b_always_at_home.png" width="40%" alt="Always at home">
+</p>
+
+Nobody has to buy salt for every recipe. What's on this list stays off your grocery list when you add a recipe or a whole week, and never counts as missing in [What can I cook](Cook#what-can-i-cook). It starts with salt, pepper, oil and water; add the rest of your cupboard.
+
+- Find it in the grocery list's menu (⋮), or Settings → **Always at home**.
+- On the list, tap an item and **I always have this at home** to move it there.
+- The message after adding a recipe says what was left off. Run out of something? Tick that ingredient in the recipe, or type it on the list: what you pick yourself always goes on.
+- It means exactly what it says: **sugar** covers white sugar, not brown sugar, and **butter** isn't peanut butter.
+
+The list is yours alone, also when you add to a list you share.
+
 ## Meal plan
 
 The **Plan** tab: pick a day and a meal (breakfast, lunch, dinner, snack), then a recipe or just type a meal. Move meals between days, and **Add this week to groceries** sends the whole week's ingredients to a list.
+
+### The evening before
+
+<p>
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/07d_evening_before.png" width="40%" alt="The reminder the evening before">
+</p>
+
+When a planned recipe says to soak, marinate or rest something overnight (or for four hours or more), or has frozen meat, fish or pastry in it, the plan shows that under the meal. Tap the **bell** at the top of the Plan page to be reminded too: in the evening, at the time you pick, you get "Tonight, for tomorrow" with what to do. On evenings with nothing to do you hear nothing.
+
+- It goes by the recipe's own words, without an AI, in English and a few other languages.
+- **On the phone:** it needs permission to show notifications. The phone looks ahead two weeks each time you open Dishstash, so after changing the plan in a browser, open the app once.
+- **In a browser:** Settings → **This device** → Remind me. It comes with the page closed too; on an iPhone, put Dishstash on the home screen first.
 
 ### Plan my week
 

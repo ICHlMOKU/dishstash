@@ -42,6 +42,8 @@ final List<(String, RegExp, String)> _actions = [
     ('POST', r'/api/recipes/(\d+)/translate', 'Read recipe {0} in another language'),
     ('POST', r'/api/recipes/(\d+)/nutrition', 'Asked for nutrition for recipe {0}'),
     ('POST', r'/api/recipes/(\d+)/moments', 'Asked for the steps of recipe {0} in its video'),
+    ('POST', r'/api/recipes/(\d+)/ask', 'Asked a question about recipe {0}'),
+    ('PUT', r'/api/me/pantry', 'Changed what is always at home'),
     ('POST', r'/api/recipes/(\d+)/cheaper', 'Asked for cheaper swaps for recipe {0}'),
     ('POST', r'/api/recipes/(\d+)/cheaper/apply', 'Applied cheaper swaps to recipe {0}'),
     ('POST', r'/api/recipes/(\d+)/copy', 'Saved a copy of recipe {0}'),

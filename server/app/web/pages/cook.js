@@ -4,13 +4,14 @@ import { Button, Dialog, Field, Icon, IconButton, picture, Problem, Spinner, Wor
 import { api, attempt, back, remember, say, session, units, useData } from '../store.js';
 import { offline } from '../kept.js';
 import { apple, installed, log, secure } from '../log.js';
-import { Ear, isEcho, timerIn } from '../logic/voice.js';
+import { Ear, isEcho, questionIn, timerIn } from '../logic/voice.js';
 import { showIngredient, showStep, splitAmount } from '../logic/amounts.js';
 import { shortTime, spokenTime, timeInWords, timesIn } from '../logic/times.js';
 import { grouped, ingredientIcon, neat } from '../logic/text.js';
 import { amountFor } from './recipe.js';
 import { startTimer, stopTimer, timers } from './timers.js';
 import { SeeIt, StepVideo } from './moments.js';
+import { AskWindow, useQuestions } from './ask.js';
 
 /** Reads a step aloud: an AI's voice when the server has one, else the browser's own. */
 function useVoice(id, language) {
@@ -121,6 +122,7 @@ function useEar({ language, onHeard, onStopped }) {
     on,
     start() { own.wanted = true; own.paused = false; own.tries = 0; setOn(true); begin(); },
     stop() { own.wanted = false; end(); setOn(false); },
+    live: () => own.wanted,
     pause() { if (apple) { own.paused = true; end(); } },
     resume() { if (own.paused) { own.paused = false; begin(); } },
   };
@@ -161,6 +163,7 @@ function Steps({ recipe, original, language }) {
   const last = steps.length;
   const text = at < last ? showStep(steps[at].text, { factor, units: measure }) : '';
   const [told, setTold] = useState(''); // what was heard last, shown for a moment
+  const [thinking, setThinking] = useState(false);
   const asking = useRef(0); // until when a time said on its own is for a timer
   const understand = useRef(new Ear()).current;
   const now = useRef({});
@@ -180,6 +183,18 @@ function Steps({ recipe, original, language }) {
   } });
   const speak = (words) => { ear.pause(); voice.read(words, ear.resume); };
   const timer = (seconds) => { startTimer(seconds, label(), { quiet: true }); speak(`Timer set for ${timeInWords(seconds)}.`); };
+  const smart = session.get()?.ai_enabled;
+  const questions = useQuestions(recipe.id, () => ({ step: now.current.at < last ? now.current.at : null, servings: original.servings ? `${Math.round(original.servings * factor)} servings` : '',
+    steps: steps.map((step) => showStep(step.text, { factor, units: measure })), ingredients: recipe.ingredients.map((line, i) => showIngredient(line.text, { factor, units: measure, grams: weight(i) })) }));
+  const wondering = useRef(0); // until when what is said is a question
+  const question = async (words) => {
+    if (!smart) { speak('Turn on an AI in the settings first, then I can answer questions.'); return; }
+    if (offline.get()) { speak("I can't answer without a connection."); return; }
+    setThinking(true);
+    const { answer } = await questions.ask(words);
+    setThinking(false);
+    if (ear.live()) speak(answer);
+  };
   const page = () => (now.current.text ? speak(now.current.text) : speak("That was the last step. Enjoy your meal."));
 
   function onHeard(heard) {
@@ -188,11 +203,14 @@ function Steps({ recipe, original, language }) {
     const act = (words, as) => {
       understand.answered(heard);
       asking.current = 0;
+      wondering.current = 0;
       voice.stop();
       setTold(`“${words}”`);
       log.info(`Heard "${words}": ${as}`, { source: 'voice', details: `step ${now.current.at + 1} of ${last}` });
     };
     if (heard.finished) {
+      const asked = questionIn(heard.texts[0] ?? '', { reading }) ?? (wondering.current > Date.now() && !isEcho(heard.texts[0] ?? '', reading) && (heard.texts[0] ?? '').trim().split(/\s+/).length > 1 ? heard.texts[0] : null);
+      if (asked) { act(asked, 'a question'); question(asked); return; }
       for (const words of heard.texts) {
         const seconds = timerIn(words, { reading }) ?? (asking.current > Date.now() && !isEcho(words, reading) ? spokenTime(words) : null);
         if (seconds) { act(words, `timer for ${shortTime(seconds)}`); timer(seconds); return; }
@@ -209,6 +227,7 @@ function Steps({ recipe, original, language }) {
     if (command === 'next') { if (now.current.at < last) move(1); else page(); }
     if (command === 'back') { if (now.current.at > 0) move(-1); else page(); }
     if (command === 'repeat') page();
+    if (command === 'ask') { wondering.current = Date.now() + 20000; speak('What do you want to know?'); }
     if (command === 'ingredients') speak(`You need: ${recipe.ingredients.map((line, i) => showIngredient(line.text, { factor, units: measure, grams: weight(i) })).join('. ')}.`);
     if (command === 'timer') {
       const [seconds] = timesIn(now.current.text);
@@ -266,15 +285,16 @@ function Steps({ recipe, original, language }) {
     <div class="cook-main"><aside><h2>Ingredients</h2>${ingredients}</aside>
       <main>${at < last ? html`<div class="step" key=${at}><p class="step-number"><b>${at + 1}</b><span>of ${last}</span></p>${steps[at].group && html`<${Words} as="h3">${steps[at].group}</${Words}>`}<${Words} as="p" class="step-text">${text}</${Words}>
           <div class="step-tools"><${SeeIt} moment=${original.step_moments?.[at]} onClick=${() => { voice.stop(); setShowing('video'); }} />${times.map((seconds) => html`<${Button} kind="main" icon="timer" onClick=${() => startTimer(seconds, `Step ${at + 1}, ${recipe.title}`)}>Start ${shortTime(seconds)}</${Button}>`)}
-            <${Button} icon="timer" onClick=${() => setShowing('timer')}>${times.length ? 'Other time' : 'Set a timer'}</${Button}>${aloud && html`<${Button} icon="volume-2" busy=${voice.reading} onClick=${() => { voice.read(text); }}>Read again</${Button}>`}</div></div>`
+            <${Button} icon="timer" onClick=${() => setShowing('timer')}>${times.length ? 'Other time' : 'Set a timer'}</${Button}>${smart && html`<${Button} icon="message-circle-question-mark" onClick=${() => { voice.stop(); setShowing('ask'); }}>Ask</${Button}>`}${aloud && html`<${Button} icon="volume-2" busy=${voice.reading} onClick=${() => { voice.read(text); }}>Read again</${Button}>`}</div></div>`
         : html`<div class="step finished"><span class="empty-icon"><${Icon} name="cooking-pot" size=${34} /></span><h2>${last ? "That's the last step" : 'This recipe has no steps written down'}</h2><p>${last ? 'Enjoy it.' : 'The ingredients are here, and the video shows how when there is one.'}</p><${Button} kind="main" onClick=${done}>I cooked it</${Button}></div>`}</main></div>
-    ${ear.on && html`<p class="hearing" role="status"><span class="hearing-dot" />${told || (apple && voice.reading ? 'Reading. I listen when the step is read.' : 'Say next, back, repeat, ingredients, “timer ten minutes” or stop')}</p>`}
+    ${ear.on && html`<p class="hearing" role="status"><span class="hearing-dot" />${thinking ? 'Looking for the answer…' : told || (apple && voice.reading ? 'Reading. I listen when the step is read.' : `Say next, back, repeat, ingredients, “timer ten minutes”${smart ? ', “ask” and a question' : ''} or stop`)}</p>`}
     <footer><${Button} icon="chevron-left" disabled=${at === 0} onClick=${() => move(-1)}>Back</${Button}><${Button} kind="main" disabled=${at >= last} onClick=${() => move(1)}>${at === last - 1 ? 'Finish' : 'Next step'}</${Button}></footer>
     ${showing === 'video' && html`<${StepVideo} video=${original.video} moment=${original.step_moments[at]} number=${at + 1} text=${text} onClose=${() => setShowing(null)} />`}
+    ${showing === 'ask' && html`<${AskWindow} questions=${questions} onClose=${() => setShowing(null)} />`}
     ${showing === 'ingredients' && html`<${Dialog} title="Ingredients" onClose=${() => setShowing(null)}>${ingredients}</${Dialog}>`}
     ${showing === 'hands' && html`<${Dialog} title="Cook hands-free" onClose=${() => setShowing(null)} actions=${html`<${Button} kind="main" icon="mic" onClick=${() => { remember.set('hands-told', true); setShowing(null); hands(); }}>Start listening</${Button}>`}>
       <p>Each step is read aloud. ${apple ? 'Once it has been read, say what you want' : 'Say what you want at any moment'}:</p>
-      <ul class="says">${[['Next', 'the next step'], ['Back', 'the step before'], ['Repeat', 'read it again'], ['Ingredients', 'what you need'], ['Timer ten minutes', 'or just “timer”, for the time in the step'], ['Stop', 'stop listening']].map(([word, what]) => html`<li><b>${word}</b><span>${what}</span></li>`)}</ul>
+      <ul class="says">${[['Next', 'the next step'], ['Back', 'the step before'], ['Repeat', 'read it again'], ['Ingredients', 'what you need'], ['Timer ten minutes', 'or just “timer”, for the time in the step'], ...(smart ? [['Ask, can I use yogurt?', 'any question, answered aloud']] : []), ['Stop', 'stop listening']].map(([word, what]) => html`<li><b>${word}</b><span>${what}</span></li>`)}</ul>
       <p class="hint">Your browser turns speech into words, and may send it to its maker (Google, Apple or Microsoft) for that. Dishstash itself keeps no sound.</p></${Dialog}>`}
     ${showing === 'timer' && html`<${SetTimer} onClose=${() => setShowing(null)} onStart=${(seconds) => { startTimer(seconds, at < last ? `Step ${at + 1}, ${recipe.title}` : recipe.title); setShowing(null); }} />`}
   </div>`;

@@ -60,6 +60,7 @@
 | 👩‍🍳 **Cooking mode** | One step at a time in big type, and the screen stays on. |
 | ⏱️ **Timers** | A step that says how long gets a **Start 10 min** button, and **Set a timer** is there on every other one. Run several at once; they ring with the app closed too. |
 | 🎙️ **Hands-free** | Steps are read aloud in a natural voice while the phone listens: say "next", "back", "repeat", "ingredients" or "timer ten minutes" at any moment. |
+| 💬 **Ask while you cook** | "Can I use yogurt instead?" "How do I know it's done?" Tap **Ask**, or just say it: your AI answers with the recipe, your amounts and the step in front of it, and reads the answer aloud. |
 | 🧊 **What can I cook?** | Type what's at home and see which of your recipes fit, and what's missing. |
 | 🈯 **Translate** | Read a recipe in any of 18 languages; the original stays. |
 | ❤️ **Favourites and notes** | Favourites, how often you cooked it, and your own notes, seen only by you. |
@@ -67,13 +68,15 @@
 | 🏷️ **Categories by themselves** | Each recipe lands in its own kind: rice, kebabs, pizza, breads, sauces, cakes and more, all in the Folders tab. Move a recipe with a tap if it's in the wrong one. |
 | 🥑 **Diets by themselves** | Sixteen of them, worked out from the ingredients: carnivore, keto, low carb, low calorie, high protein, paleo, Mediterranean, pescatarian, vegetarian, vegan, and free of gluten, dairy, egg, nuts, or pork and alcohol. Combine them with a category: keto sauces, vegan breads. |
 | 🗂️ **Folders** | Sort recipes into folders and share a folder with family: everyone can see and add to it. |
-| 🛒 **Grocery lists** | A recipe's ingredients are sorted into shop aisles and merged with what's already there. Shared lists tick off together. |
+| 🛒 **Grocery lists** | A recipe's ingredients are sorted into shop aisles and merged with what's already there. Shared lists tick off together. What's **always at home**, like salt and oil, stays off. |
 | 📅 **Plan my week** | Say what you feel like ("light on Monday, eating out Friday"), pick a diet or a time limit, and the week is filled from your own recipes, with dishes that share ingredients so you buy less. Swap what you don't like, then send the whole week to a grocery list. |
+| 🌙 **The evening before** | "Tonight, for tomorrow: soak the beans." The plan shows what has to be soaked, marinated or thawed, and a reminder comes in the evening, at your time. |
 | 🎬 **See a step in the video** | A **See it** button on the steps plays just that bit of the saved video, over and over, also while you cook. |
 | 💸 **Make it cheaper** | The AI suggests cheaper ingredient swaps; switch each on or off and apply. |
 | 🔗 **Share a recipe** | A link anyone can open; people with Dishstash can save it. |
 | 👥 **People and limits** | Add family and friends. Per person: AI uses per day, storage, and whether they can use your AI. Anyone can use their own AI keys instead. |
 | ☁️ **Cloud storage** | Keep videos and photos in Backblaze B2, Cloudflare R2, Google Drive, Dropbox or OneDrive instead of the server's disk, with a limit and a warning at 80%. Each person can also keep theirs in their own Google Drive, Dropbox or OneDrive. |
+| 🚚 **Bring your recipes** | Coming from Paprika, Mealie or Tandoor? Import their export file: recipes, photos, times and notes, with categories as folders. |
 | 💾 **Backups** | The server backs itself up every night (to cloud storage too) and restores in one tap. Everyone can export their own recipes and import them anywhere. |
 | 📋 **Logs** | What the server and the phone did, how long it took and why something failed, readable in the app, with keys and passwords always hidden. |
 | 🔒 **Private by design** | Your server, your data. AI keys stay on the server, photos and videos open only with the server's grant, backups hold no secrets, and imports only reach the public internet. |

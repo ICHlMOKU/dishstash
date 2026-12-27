@@ -126,7 +126,8 @@ def _match(have: str, line: str) -> bool:
     return True
 
 
-names = _names  # also for planning a week (weekplan.py)
+names = _names  # also for planning a week (weekplan.py) and what's always at home (pantry.py)
+plain = _plain
 
 
 def staple(text: str) -> bool:
@@ -144,8 +145,8 @@ def split(have: list[str]) -> list[str]:
     return out[:60]
 
 
-def cookable(rows, have: list[str]) -> list[dict]:
-    """The recipes that use something at home, fewest missing ingredients first."""
+def cookable(rows, have: list[str], always=staple) -> list[dict]:
+    """The recipes that use something at home, fewest missing ingredients first. What is [always] at home isn't counted."""
     at_home = [names for names in (_names(item) for item in split(have)) if names]
     if not at_home:
         return []
@@ -162,7 +163,7 @@ def cookable(rows, have: list[str]) -> list[dict]:
         for index, line in enumerate(lines):
             text = line.get("text", "")
             name = to_grocery(text).name or text
-            if staple(name):
+            if always(name):
                 continue
             counted += 1
             names = _names(name)

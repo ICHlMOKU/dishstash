@@ -5,6 +5,7 @@ import '../api/models.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/pantry_sheet.dart';
 import 'recipe_screen.dart';
 
 /// What can I cook? Type what's at home, and see which of your recipes use it and what they still need.
@@ -127,7 +128,21 @@ class _FridgeScreenState extends State<FridgeScreen> {
     final found = _found;
     final suggestions = _common.where((c) => !_have.any((h) => h.toLowerCase() == c)).take(12).toList();
     return Scaffold(
-      appBar: AppBar(title: const Text('What can I cook?')),
+      appBar: AppBar(
+        title: const Text('What can I cook?'),
+        actions: [
+          IconButton(
+            key: const ValueKey('pantry'),
+            tooltip: 'Always at home',
+            icon: const Icon(Icons.home_outlined),
+            onPressed: () async {
+              await showPantry(context);
+              await _look();
+            },
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
         children: [
@@ -185,7 +200,7 @@ class _FridgeScreenState extends State<FridgeScreen> {
           else if (found != null) ...[
             for (final cookable in found) _row(theme, cookable),
             const SizedBox(height: 8),
-            Text('Salt, pepper, oil and water are taken as always at home.', style: theme.textTheme.bodySmall),
+            Text("What you always have at home isn't counted as missing.", style: theme.textTheme.bodySmall),
           ],
         ],
       ),

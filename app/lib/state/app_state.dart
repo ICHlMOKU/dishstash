@@ -10,6 +10,7 @@ import '../api/api.dart';
 import '../api/models.dart';
 import '../native.dart';
 import '../util/app_log.dart';
+import '../util/evening.dart';
 import '../util/foreground.dart';
 import '../util/kept.dart';
 import '../util/kept_image.dart';
@@ -212,6 +213,7 @@ class AppState extends ChangeNotifier {
     _poller?.cancel();
     await kept.clear();
     await PhotoStore.clear();
+    await EveningReminder.instance.forget();
     await _save();
   }
 

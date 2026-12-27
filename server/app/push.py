@@ -1,10 +1,11 @@
-"""Kitchen timers that ring on a phone or computer whose Dishstash page is closed.
+"""Messages to a phone or computer whose Dishstash page is closed: a kitchen timer that is over, and what to do the
+evening before a planned meal.
 
 A browser that allowed messages gives this server an address at its maker's push service (Apple, Google, Mozilla or
 Microsoft). When a timer started on the web page is over, the server sends that address a short message, encrypted so
 that only that browser can read it (RFC 8291), signed with this server's own key (RFC 8292).
 
-The Android app doesn't use this: its timers run on the phone.
+The Android app doesn't use this: its timers and reminders run on the phone.
 """
 
 from __future__ import annotations
@@ -16,7 +17,9 @@ import os
 import re
 import threading
 import time
+from datetime import datetime, timezone
 from urllib.parse import urlparse
+from zoneinfo import ZoneInfo
 
 import httpx
 from cryptography.hazmat.primitives import hashes, serialization
@@ -25,7 +28,7 @@ from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
-from . import db, settings
+from . import ahead, db, settings
 
 log = logging.getLogger("dishstash.push")
 
@@ -99,7 +102,7 @@ def check(subscription: dict) -> dict:
     keys = subscription.get("keys") if isinstance(subscription.get("keys"), dict) else {}
     where = urlparse(endpoint)
     if where.scheme != "https" or where.port not in (None, 443) or where.username or len(endpoint) > 2000 or not SERVICES.fullmatch(where.hostname or ""):
-        raise PushProblem("This browser's message service isn't one Dishstash knows, so timers only ring with the page open.")
+        raise PushProblem("This browser's message service isn't one Dishstash knows, so it can't be sent any.")
     try:
         p256dh, auth = str(keys.get("p256dh") or ""), str(keys.get("auth") or "")
         ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), _bytes(p256dh))
@@ -120,14 +123,15 @@ def send(subscription: dict, message: dict, client: httpx.Client | None = None) 
         with client or httpx.Client(timeout=15, follow_redirects=False) as opened:
             answer = opened.post(subscription["endpoint"], content=body, headers=headers)
     except httpx.HTTPError as exc:
-        log.warning("A timer's message couldn't be sent through %s: %s", host, exc.__class__.__name__)
+        log.warning("A message couldn't be sent through %s: %s", host, exc.__class__.__name__)
         return False
     if answer.status_code in (404, 410):
-        log.info("A browser no longer takes messages (%s): its timers were removed", host)
+        log.info("A browser no longer takes messages (%s): what it was waiting for was removed", host)
         db.execute("DELETE FROM push_timers WHERE endpoint = ?", (subscription["endpoint"],))
+        db.execute("DELETE FROM push_evenings WHERE endpoint = ?", (subscription["endpoint"],))
         return False
     if answer.status_code >= 300:
-        log.warning("A timer's message was refused by %s: %s %s", host, answer.status_code, answer.text[:160])
+        log.warning("A message was refused by %s: %s %s", host, answer.status_code, answer.text[:160])
         return False
     return True
 
@@ -159,6 +163,67 @@ def ring_due(now: float | None = None) -> int:
     return sent
 
 
+# --- the evening before ----------------------------------------------------------------------------------------------
+
+EVENING_LATE = 3 * 60  # minutes: the server was off, but there's still time to soak the beans
+
+
+def _zone(name: str) -> ZoneInfo:
+    try:
+        return ZoneInfo(name)
+    except (KeyError, ValueError, OSError) as exc:  # not found, or no name at all
+        raise PushProblem("This device's time zone isn't one the server knows.") from exc
+
+
+def set_evening(user_id: int, at: str, zone: str, subscription: dict) -> None:
+    """This browser is told at [at] ("19:00", its own time) when something has to be done for tomorrow's meals."""
+    found = check(subscription)
+    _zone(zone)
+    db.execute("INSERT INTO push_evenings (endpoint, user_id, p256dh, auth, at, zone, sent) VALUES (?, ?, ?, ?, ?, ?, '') ON CONFLICT(endpoint) DO UPDATE SET "
+               "user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth, at = excluded.at, zone = excluded.zone",
+               (found["endpoint"], user_id, found["p256dh"], found["auth"], at, zone))
+
+
+def stop_evening(user_id: int, endpoint: str) -> None:
+    db.execute("DELETE FROM push_evenings WHERE user_id = ? AND endpoint = ?", (user_id, endpoint))
+
+
+def evening_of(user_id: int, endpoint: str) -> str | None:
+    row = db.one("SELECT at FROM push_evenings WHERE user_id = ? AND endpoint = ?", (user_id, endpoint))
+    return row["at"] if row else None
+
+
+def remind_due(now: datetime | None = None) -> int:
+    """Sends the reminders whose time has come, each at most once a day. How many were sent."""
+    now = now or datetime.now(timezone.utc)
+    sent = 0
+    for row in db.all_rows("SELECT * FROM push_evenings"):
+        try:
+            there = now.astimezone(_zone(row["zone"]))
+        except PushProblem:
+            continue
+        hour, minute = map(int, row["at"].split(":"))
+        late = there.hour * 60 + there.minute - hour * 60 - minute
+        today = there.date()
+        if not 0 <= late <= EVENING_LATE or row["sent"] == today.isoformat():
+            continue
+        db.execute("UPDATE push_evenings SET sent = ? WHERE endpoint = ?", (today.isoformat(), row["endpoint"]))
+        tonight = [e for e in ahead.evenings(row["user_id"], today, 1) if e["day"] == today.isoformat()]
+        if tonight and send(dict(row), {"title": tonight[0]["title"], "body": tonight[0]["body"], "tag": f"evening-{today}", "url": "/plan"}):
+            sent += 1
+            log.info("Reminded a browser of what tomorrow's meals need")
+    return sent
+
+
+def _evenings() -> None:
+    while True:
+        try:
+            remind_due()
+        except Exception:
+            log.exception("Looking for what tomorrow's meals need failed")
+        time.sleep(60 - time.time() % 60)
+
+
 def _run() -> None:
     while True:
         try:
@@ -173,3 +238,4 @@ def _run() -> None:
 
 def start() -> None:
     threading.Thread(target=_run, daemon=True, name="push-timers").start()
+    threading.Thread(target=_evenings, daemon=True, name="evening-reminders").start()

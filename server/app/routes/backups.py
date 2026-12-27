@@ -67,7 +67,7 @@ def _upload_page(title: str, lead: str, accept: str, action: str, button: str) -
     return simple_page(title, f"""<h1>{e(title)}</h1><p>{e(lead)}</p>
 <form method="post" action="{e(action)}" enctype="multipart/form-data"
       onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent='Working… keep this page open';">
-<p><input type="file" name="file" accept="{e(accept)}" required></p>
+<p><input type="file" name="file"{f' accept="{e(accept)}"' if accept else ''} required></p>
 <p><button class="save" type="submit" style="border:0;font-size:1rem">{e(button)}</button></p>
 </form>""")
 
@@ -91,8 +91,10 @@ def import_page(token: str):
     if backup.use_link(token, "import") is None:
         return _gone()
     return _upload_page("Import recipes into Dishstash",
-                        "Pick the .zip you exported from Dishstash. Recipes you already have are skipped, so nothing doubles up.",
-                        ".zip,application/zip", f"/import/{token}", "Import")
+                        "Pick the file you exported from Dishstash, Paprika (.paprikarecipes), Mealie (a backup) or Tandoor. "
+                        "Recipes you already have are skipped, so nothing doubles up.",
+                        "",  # phones don't know what a .paprikarecipes is, and would grey it out
+                        f"/import/{token}", "Import")
 
 
 @router.post("/import/{token}", response_class=HTMLResponse)
@@ -110,11 +112,13 @@ async def import_upload(token: str, request: Request, file: UploadFile = File(..
         return HTMLResponse(simple_page("Couldn't import", f"<h1>Couldn't import</h1><p>{html.escape(str(exc))}</p>"), status_code=400)
     finally:
         path.unlink(missing_ok=True)
-    lines = [f"{result['recipes']} recipes added", f"{result['skipped']} you already had"]
+    lines = [f"{result['recipes']} recipe{'' if result['recipes'] == 1 else 's'} added" + (f" from {result['from']}" if result.get("from") else ""), f"{result['skipped']} you already had"]
+    if result.get("unreadable"):
+        lines.append(f"{result['unreadable']} couldn't be read")
     if result["videos"] or result["videos_skipped"]:
         lines.append(f"{result['videos']} videos" + (f" ({result['videos_skipped']} left out: your storage is full, or not a video)" if result["videos_skipped"] else ""))
     if result["folders"]:
-        lines.append(f"{result['folders']} folders")
+        lines.append(f"{result['folders']} folder{'' if result['folders'] == 1 else 's'}")
     if result["lists"]:
         lines.append(f"{result['lists']} grocery lists")
     if _wants_data(request):

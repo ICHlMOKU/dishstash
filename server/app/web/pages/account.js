@@ -4,6 +4,7 @@ import { Button, Field, Icon, Problem, Spinner } from '../ui.js';
 import { api, attempt, forget, go, jobs, loadSession, recipesChanged, Refused, remember, say, session, useData } from '../store.js';
 import { wipe } from '../kept.js';
 import { followJobs } from './save.js';
+import { stopEvening } from './timers.js';
 
 function Welcome({ title, children, note }) {
   useEffect(() => { document.title = `${title} · Dishstash`; }, [title]);
@@ -65,6 +66,7 @@ export function NewPassword() {
 }
 
 export async function signOut() {
+  await stopEvening().catch(() => {});
   await api.post('/api/auth/logout').catch(() => {});
   await wipe();
   forget();

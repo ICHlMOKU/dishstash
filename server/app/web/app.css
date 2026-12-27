@@ -404,6 +404,16 @@ input[type=checkbox]:checked { opacity: 1; border-color: var(--saffron); backgro
 .add-meal { display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 46px; border-radius: 16px; color: var(--muted); font-weight: 600; font-size: .875rem; margin-top: auto; }
 .add-meal:hover { background: var(--sage); color: var(--ink); }
 
+/* Always at home, questions, the evening before */
+.always { display: inline-flex; text-decoration: none; align-items: center; gap: 9px; color: var(--link); font-weight: 700; font-size: .9375rem; min-height: 40px; } .always-line { margin-top: 26px; }
+.dialog-content .pills.pantry { margin: 18px 0 22px; } .pills.asks { margin: 4px 0 20px; }
+.asked { display: grid; gap: 10px; margin-bottom: 20px; max-height: 46vh; overflow-y: auto; } .dialog-content .asked p { margin: 0; padding: 12px 17px; border-radius: 20px 20px 20px 6px; background: var(--sage); color: var(--ink); justify-self: start; max-width: 88%; }
+.dialog-content .asked .mine { justify-self: end; border-radius: 20px 20px 6px 20px; background: var(--glow); color: var(--on-glow); font-weight: 600; } .dialog-content .asked .failed { background: none; border: 1px solid var(--line); color: var(--muted); }
+.ahead { display: flex; gap: 6px; margin: 0; padding: 0 5px 4px; font-size: .78rem; line-height: 1.35; color: var(--good); font-weight: 600; min-width: 0; } .ahead .icon { flex: none; margin-top: 2px; } .ahead > :last-child { display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; min-width: 0; }
+.thinking .spin { display: block; margin: 3px 2px; }
+.evening { display: flex; gap: 10px; align-items: center; margin-top: 12px; } .state .evening .button { margin: 0; } .evening input { font: 700 1rem var(--body); padding: 8px 14px; border-radius: 14px; background: var(--sage); color: var(--ink); border: 0; min-height: 40px; }
+.apps { list-style: none; display: grid; gap: 10px; margin: 4px 0 18px; padding: 0; } .apps li { display: grid; grid-template-columns: 92px 1fr; gap: 12px; font-size: .9375rem; } .apps span { color: var(--muted); }
+
 /* Plan my week */
 .day-row { display: grid !important; grid-template-columns: repeat(7, 1fr); gap: 8px !important; }
 .day-row button { display: grid; justify-items: center; gap: 1px; padding: 9px 0 10px; border-radius: 16px; background: var(--sage); transition: background .15s; } .day-row span { font-size: .8125rem; font-weight: 600; opacity: .7; } .day-row b { font: 800 1.1875rem/1.2 var(--title); }

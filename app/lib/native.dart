@@ -97,6 +97,12 @@ class Native {
 
   static Future<void> cancelTimer(int id) => _ask<void>('cancelTimer', {'id': id});
 
+  /// Asks to show notifications. False when the person said no.
+  static Future<bool> mayNotify() async => await _ask<bool>('mayNotify') ?? false;
+
+  /// The evening reminders to set, instead of the ones there were: [{"at": milliseconds, "title", "body"}].
+  static Future<void> setEvenings(String evenings) => _ask<void>('setEvenings', {'evenings': evenings});
+
   /// Asks to use the microphone. False when the person said no, or this phone can't recognise speech.
   static Future<bool> mayListen() async => await _ask<bool>('mayListen') ?? false;
 

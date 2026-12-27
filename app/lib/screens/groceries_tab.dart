@@ -9,6 +9,7 @@ import '../state/app_state.dart';
 import '../theme.dart';
 import '../util/foreground.dart';
 import '../widgets/common.dart';
+import '../widgets/pantry_sheet.dart';
 import '../widgets/people_sheet.dart';
 import 'grocery_item_editor.dart';
 
@@ -175,6 +176,14 @@ class _GroceriesTabState extends State<GroceriesTab> with WidgetsBindingObserver
     final result = await editGroceryItem(context, item, list.categories);
     if (result == null) return;
     try {
+      if (result['always'] == true) {
+        final now = await api.get('/api/me/pantry') as Map;
+        await api.put('/api/me/pantry', {'foods': [...now['foods'] as List, item.name]});
+        await api.delete('/api/lists/${list.id}/items/${item.id}');
+        await _refresh();
+        if (mounted) showMessage(context, '${item.name} is always at home now, so recipes leave it off your list.');
+        return;
+      }
       await api.put('/api/lists/${list.id}/items/${item.id}', result);
       await _refresh();
     } catch (e) {
@@ -231,6 +240,8 @@ class _GroceriesTabState extends State<GroceriesTab> with WidgetsBindingObserver
     final path = '/api/lists/${list.id}';
     try {
       switch (value) {
+        case 'pantry':
+          await showPantry(context);
         case 'invite':
           await shareInvite(context, path, list.name, 'grocery list');
         case 'people':
@@ -304,6 +315,7 @@ class _GroceriesTabState extends State<GroceriesTab> with WidgetsBindingObserver
                       onSelected: _menu,
                       itemBuilder: (_) => [
                         const PopupMenuItem(value: 'people', child: Text('Who can see this')),
+                        const PopupMenuItem(value: 'pantry', child: Text('Always at home')),
                         const PopupMenuItem(value: 'clear_checked', child: Text('Remove ticked items')),
                         const PopupMenuItem(value: 'clear_all', child: Text('Empty the list')),
                         if (list.isOwner) const PopupMenuItem(value: 'rename', child: Text('Rename')),

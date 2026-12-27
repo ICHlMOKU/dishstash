@@ -39,8 +39,9 @@ It opens in Safari, so sign in there once too. Settings → This device has the 
 
 - **Save a recipe:** the button at the top left, or just paste a link anywhere on the page. Text and photos of a cookbook page work too; on a computer you can drop them in.
 - **Read and cook:** ingredients stay beside the steps. Change the servings or units, tick ingredients to put only those on the grocery list, and start a timer from any step that says how long. **Start cooking** shows one big step at a time: use the arrow keys or the space bar.
-- **Hands-free:** while cooking, tap the microphone and say next, back, repeat, ingredients, "timer ten minutes" or stop. On an iPhone, wait until the step has been read; if the home screen app can't listen, open Dishstash in Safari. The browser turns speech into words and may send the sound to its maker for that.
+- **Hands-free:** while cooking, tap the microphone and say next, back, repeat, ingredients, "timer ten minutes", "ask" with a question, or stop. On an iPhone, wait until the step has been read; if the home screen app can't listen, open Dishstash in Safari. The browser turns speech into words and may send the sound to its maker for that.
 - **Timers:** allow notifications and they also ring with the page closed.
+- **The evening before:** Settings → **This device** → Remind me, for a message when tomorrow's meal has to be soaked, marinated or thawed ([more](Groceries-meal-plan-and-folders#the-evening-before)).
 - **Without internet:** recipes, folders, the plan and lists open with no signal, and ticks are sent later. Signing out removes the copy from that device.
 - **Folders, groceries and people:** as in the app, with sharing by link.
 - **Meal plan:** the whole week beside each other on a computer. Drag a meal to another day, or let [Plan my week](Groceries-meal-plan-and-folders#plan-my-week) fill it.

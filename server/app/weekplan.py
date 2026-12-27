@@ -12,7 +12,7 @@ import logging
 import random
 from datetime import date, datetime, timedelta
 
-from . import ai, ai_providers, categories, db, diets, fridge
+from . import ai, ai_providers, categories, db, diets, fridge, pantry
 from .ingredients import to_grocery
 
 log = logging.getLogger("dishstash.plan")
@@ -58,8 +58,8 @@ RECIPES (number | name | kind | minutes | main ingredients | notes):
 """
 
 
-def foods(row) -> list[str]:
-    """What has to be bought fresh for a recipe, by its usual name, without the salt and oil everyone has."""
+def foods(row, always=fridge.staple) -> list[str]:
+    """What has to be bought fresh for a recipe, by its usual name, without what is [always] at home."""
     out: list[str] = []
     try:
         lines = json.loads(row["ingredients"] or "[]")
@@ -67,7 +67,7 @@ def foods(row) -> list[str]:
         return out
     for line in lines:
         name = to_grocery(line.get("text", "")).name or line.get("text", "")
-        if fridge.staple(name):
+        if fridge.staple(name) or always(name):
             continue
         names = fridge.names(name)
         if names:
@@ -85,12 +85,12 @@ def _days_ago(stamp: str | None, today: date) -> int | None:
 
 
 class Dish:
-    def __init__(self, row, mark: dict, last: int | None):
+    def __init__(self, row, mark: dict, last: int | None, always=fridge.staple):
         self.id, self.title, self.kind, self.minutes, self.row = row["id"], row["title"], row["category"] or "other", row["total_minutes"], row
-        self.foods, self.favourite, self.last = foods(row), bool(mark.get("favourite")), last
+        self.foods, self.favourite, self.last = foods(row, always), bool(mark.get("favourite")), last
 
 
-def fitting(rows, marks: dict[int, dict], cooked: dict[int, str], wanted: list[str], max_minutes: int, today: date) -> tuple[list[Dish], int]:
+def fitting(rows, marks: dict[int, dict], cooked: dict[int, str], wanted: list[str], max_minutes: int, today: date, always=fridge.staple) -> tuple[list[Dish], int]:
     """The recipes that fit the diets and the time, and how many were left out for not saying how long they take."""
     out, unknown = [], 0
     for row in rows:
@@ -101,7 +101,7 @@ def fitting(rows, marks: dict[int, dict], cooked: dict[int, str], wanted: list[s
             continue
         if max_minutes and row["total_minutes"] > max_minutes:
             continue
-        out.append(Dish(row, marks.get(row["id"]) or {}, _days_ago(cooked.get(row["id"]), today)))
+        out.append(Dish(row, marks.get(row["id"]) or {}, _days_ago(cooked.get(row["id"]), today), always))
     return out, unknown
 
 
@@ -195,6 +195,7 @@ def ideas(user_id: int, meals: list[tuple[str, str]], wanted: list[str], max_min
     otherwise only for a meal nothing else is left for. Returns the picks as {(day, slot): Dish or None}, why, notes and whether an AI did it."""
     dice = dice or random.Random()
     today = date.today()
+    always = pantry.of(user_id).has
     cooked = {r["recipe_id"]: r["last"] for r in db.all_rows("SELECT recipe_id, MAX(cooked_at) AS last FROM recipe_cooked WHERE user_id = ? GROUP BY recipe_id", (user_id,))}
     days = [date.fromisoformat(day) for day, _ in meals]
     taken = db.all_rows("SELECT day, slot, recipe_id, note FROM meal_plan WHERE user_id = ? AND day BETWEEN ? AND ?",
@@ -203,10 +204,10 @@ def ideas(user_id: int, meals: list[tuple[str, str]], wanted: list[str], max_min
     open_meals = [meal for meal in meals if meal not in full]
     by_id = {row["id"]: row for row in rows}
     week = {(min(days) + timedelta(days=n)).isoformat() for n in range(-3, (max(days) - min(days)).days + 4)}
-    near = [(t["day"], Dish(by_id[t["recipe_id"]], {}, None)) for t in taken if t["day"] in week and t["recipe_id"] in by_id]
-    near += [(day, Dish(by_id[i], {}, None)) for day, i in others if i in by_id]
+    near = [(t["day"], Dish(by_id[t["recipe_id"]], {}, None, always)) for t in taken if t["day"] in week and t["recipe_id"] in by_id]
+    near += [(day, Dish(by_id[i], {}, None, always)) for day, i in others if i in by_id]
     used = {dish.id for _, dish in near} | avoid
-    dishes, unknown = fitting([r for r in rows if r["id"] not in used], marks, cooked, wanted, max_minutes, today)
+    dishes, unknown = fitting([r for r in rows if r["id"] not in used], marks, cooked, wanted, max_minutes, today, always)
 
     chosen: dict[tuple[str, str], Dish] = {}
     left_open: set = set()
@@ -224,7 +225,7 @@ def ideas(user_id: int, meals: list[tuple[str, str]], wanted: list[str], max_min
     pick(dishes, [meal for meal in open_meals if meal not in left_open], chosen, dice)
     if avoid and not strict:
         kept = avoid - {dish.id for _, dish in near}
-        pick(fitting([r for r in rows if r["id"] in kept], marks, cooked, wanted, max_minutes, today)[0], [meal for meal in open_meals if meal not in left_open], chosen, dice)
+        pick(fitting([r for r in rows if r["id"] in kept], marks, cooked, wanted, max_minutes, today, always)[0], [meal for meal in open_meals if meal not in left_open], chosen, dice)
 
     empty = [meal for meal in open_meals if meal not in chosen and meal not in left_open]
     if empty:

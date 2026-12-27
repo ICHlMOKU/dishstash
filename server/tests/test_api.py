@@ -279,7 +279,7 @@ def test_meal_plan_to_list(clients):
     assert week["entries"][0]["slot"] == "Breakfast"
     new_list = owner.post("/api/lists", json={"name": "Weekend shop"}).json()
     result = owner.post("/api/plan/to-list", json={"start": "2026-12-21", "days": 7, "list_id": new_list["id"]}).json()
-    assert result == {"recipes": 1, "items": 2}
+    assert result == {"recipes": 1, "items": 2, "at_home": []}
     entry_id = week["entries"][1]["id"]
     owner.put(f"/api/plan/{entry_id}", json={"day": "2026-12-23"})
     assert owner.get("/api/plan", params={"start": "2026-12-23", "days": 1}).json()["entries"][0]["note"] == "Leftovers"
@@ -937,8 +937,9 @@ def test_persian_ingredients_each_get_their_own_grocery_row(clients):
     list_id = owner.post("/api/lists", json={"name": "Lasagne"}).json()["id"]
     lines = ["پیاز", "کرفس", "هویج", "رب گوجه ۳ قاشق غذاخوری", "کره ۲۰ گرم", "آرد گندم ۴ ق‌غ", "نمک ۱ ق‌چ", "کره ۱۰ گرم"]
     recipe = owner.post("/api/recipes", json={"title": "لازانیا", "ingredients": lines}).json()
+    owner.put("/api/me/pantry", json={"foods": []})  # so the salt goes on too
     r = owner.post(f"/api/lists/{list_id}/recipes", json={"recipe_id": recipe["id"]})
-    assert r.json() == {"added": 8}
+    assert r.json() == {"added": 8, "at_home": []}
     items = owner.get(f"/api/lists/{list_id}").json()["items"]
     names = sorted(item["name"] for item in items)
     assert names == sorted(["پیاز", "کرفس", "هویج", "رب گوجه", "کره", "آرد گندم", "نمک"]), names
@@ -1390,7 +1391,7 @@ def test_export_my_recipes_and_import_them_back(clients):
     second = again.post(other.post("/api/me/import").json()["url"], files={"file": ("export.zip", response.content, "application/zip")})
     assert "0 recipes added" in second.text and "2 you already had" in second.text
     bad = TestClient(owner.app).post(other.post("/api/me/import").json()["url"], files={"file": ("notes.zip", b"not a zip", "application/zip")})
-    assert bad.status_code == 400 and "a Dishstash export" in bad.text
+    assert bad.status_code == 400 and "one Dishstash can read" in bad.text
 
 
 def _sign_in_again(owner, guest):

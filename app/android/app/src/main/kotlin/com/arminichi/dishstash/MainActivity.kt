@@ -16,7 +16,7 @@ import io.flutter.plugin.common.MethodChannel
 /**
  * Hands links shared from other apps (Instagram, TikTok, Chrome) and dishstash:// links to the Flutter app,
  * and gives it a few phone features: the share sheet, opening a link, keeping the screen on while cooking,
- * cooking timers, and reading steps aloud and listening for "next".
+ * cooking timers, evening reminders, and reading steps aloud and listening for "next".
  */
 class MainActivity : FlutterActivity() {
     private var channel: MethodChannel? = null
@@ -144,6 +144,17 @@ class MainActivity : FlutterActivity() {
                 )
                 "cancelTimer" -> {
                     CookTimers.cancel(applicationContext, call.argument<Int>("id") ?: 0)
+                    result.success(null)
+                }
+                "mayNotify" -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        withPermission(Manifest.permission.POST_NOTIFICATIONS) { result.success(CookTimers.mayNotify(this)) }
+                    } else {
+                        result.success(CookTimers.mayNotify(this))
+                    }
+                }
+                "setEvenings" -> {
+                    Evenings.set(applicationContext, call.argument<String>("evenings") ?: "[]")
                     result.success(null)
                 }
                 "mayListen" -> {

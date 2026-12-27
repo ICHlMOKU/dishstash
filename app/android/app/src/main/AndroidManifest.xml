@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <!-- evening reminders are set again after the phone restarts (no prompt: a normal permission) -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <!-- hands-free cooking: hear "next". Asked for the first time it's switched on -->
@@ -63,6 +65,13 @@
             android:windowSoftInputMode="adjustResize" />
         <!-- rings a cooking timer, also with the app closed -->
         <receiver android:name=".TimerReceiver" android:exported="false" />
+        <!-- the reminder the evening before; the phone forgets its alarms when it restarts or the app is updated, so they are set again -->
+        <receiver android:name=".EveningReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />

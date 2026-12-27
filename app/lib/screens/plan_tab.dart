@@ -1,10 +1,15 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
+import '../util/evening.dart';
 import '../util/format.dart';
+import '../util/pantry.dart';
 import '../widgets/common.dart';
+import '../widgets/evening_sheet.dart';
 import '../widgets/plan_day_picker.dart';
 import 'plan_week_screen.dart';
 import 'recipe_picker.dart';
@@ -44,6 +49,7 @@ class _PlanTabState extends State<PlanTab> {
         _entries = listOf((data as Map)['entries'], PlanEntry.fromJson);
         _error = null;
       });
+      unawaited(EveningReminder.instance.refresh(AppScope.read(context).api)); // the plan may have changed
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
     }
@@ -179,7 +185,7 @@ class _PlanTabState extends State<PlanTab> {
         target = picked;
       }
       final result = await state.api.post('/api/plan/to-list', {'start': dayKey(_week), 'days': 7, 'list_id': target.id}) as Map;
-      if (mounted) showMessage(context, 'Added ${result['items']} items from ${result['recipes']} recipes to ${target.name}.');
+      if (mounted) showMessage(context, 'Added ${result['items']} items from ${result['recipes']} recipes to ${target.name}.${stayedOff(result['at_home'])}');
     } catch (e) {
       if (mounted) showError(context, e);
     }
@@ -231,6 +237,15 @@ class _PlanTabState extends State<PlanTab> {
                   child: Row(
                     children: [
                       const Expanded(child: PageTitle('Meal plan')),
+                      ListenableBuilder(
+                        listenable: EveningReminder.instance,
+                        builder: (context, _) => IconButton(
+                          key: const ValueKey('evening'),
+                          tooltip: 'Remind me the evening before',
+                          onPressed: () => showEvening(context),
+                          icon: Icon(EveningReminder.instance.at == null ? Icons.notifications_none_rounded : Icons.notifications_active_rounded),
+                        ),
+                      ),
                       IconButton(
                         tooltip: 'Add this week to groceries',
                         onPressed: entries == null || entries.every((e) => e.recipe == null) ? null : _weekToGroceries,
@@ -360,6 +375,25 @@ class _PlanTabState extends State<PlanTab> {
                             overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.titleMedium,
                           ),
+                          if (entry.ahead.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 3),
+                              child: Text.rich(
+                                TextSpan(children: [
+                                  WidgetSpan(
+                                    alignment: PlaceholderAlignment.middle,
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(right: 5),
+                                      child: Icon(Icons.nightlight_outlined, size: 14, color: theme.colorScheme.tertiary),
+                                    ),
+                                  ),
+                                  TextSpan(text: 'The evening before: ${entry.ahead.join(' ')}'),
+                                ]),
+                                maxLines: 4,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.tertiary),
+                              ),
+                            ),
                         ],
                       ),
                     ),

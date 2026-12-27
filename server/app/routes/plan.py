@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from .. import ai, ai_providers, auth, db, diets, quota, store, weekplan
+from .. import ahead, ai, ai_providers, auth, db, diets, quota, store, weekplan
 from .groceries import add_recipe_to_list
 
 router = APIRouter(prefix="/api")
@@ -54,7 +54,7 @@ def get_plan(start: str, days: int = 7, user=Depends(auth.current_user)):
     days = max(1, min(days, 31))
     last = first + timedelta(days=days - 1)
     rows = db.all_rows(
-        "SELECT p.*, r.title, r.image, r.total_minutes, r.source_kind FROM meal_plan p "
+        "SELECT p.*, r.title, r.image, r.total_minutes, r.source_kind, r.ingredients, r.steps FROM meal_plan p "
         "LEFT JOIN recipes r ON r.id = p.recipe_id WHERE p.user_id = ? AND p.day BETWEEN ? AND ? ORDER BY p.day, p.created_at",
         (user["id"], first.isoformat(), last.isoformat()),
     )
@@ -68,6 +68,7 @@ def get_plan(start: str, days: int = 7, user=Depends(auth.current_user)):
                 "day": r["day"],
                 "slot": r["slot"],
                 "note": r["note"],
+                "ahead": ahead.of(r) if r["recipe_id"] else [],  # what to do the evening before
                 "recipe": {
                     "id": r["recipe_id"],
                     "title": r["title"],
@@ -79,6 +80,12 @@ def get_plan(start: str, days: int = 7, user=Depends(auth.current_user)):
             for r in rows
         ],
     }
+
+
+@router.get("/plan/evenings")
+def plan_evenings(start: str, days: int = 14, user=Depends(auth.current_user)):
+    """The evenings from [start] on which something has to be done for the next day's meals, for the phone to remind of."""
+    return {"evenings": ahead.evenings(user["id"], date.fromisoformat(_day(start)), max(1, min(days, 31)))}
 
 
 @router.post("/plan")
@@ -180,13 +187,16 @@ def plan_to_list(body: PlanToList, user=Depends(auth.current_user)):
     )
     recipes = 0
     items = 0
+    at_home: list[str] = []
     for r in rows:
         try:
             recipe = store.get_visible_recipe(r["recipe_id"], user["id"])
         except HTTPException:
             continue
-        items += add_recipe_to_list(body.list_id, user["id"], recipe, 1.0, None)
+        added, always = add_recipe_to_list(body.list_id, user["id"], recipe, 1.0, None)
+        items += added
+        at_home += [name for name in always if name not in at_home]
         recipes += 1
     if recipes == 0:
         raise HTTPException(400, "There are no recipes planned for those days.")
-    return {"recipes": recipes, "items": items}
+    return {"recipes": recipes, "items": items, "at_home": at_home}

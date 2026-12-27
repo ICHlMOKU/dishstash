@@ -11,6 +11,7 @@ const WORDS = {
   stop: ['stop listening', 'stop', 'quit', 'exit', 'تمام', 'بس', 'توقف', 'استاپ', 'parar', 'stopp'],
   timer: ['start the timer', 'start timer', 'set a timer', 'set timer', 'timer', 'تایمر', 'زمان بگیر'],
   ingredients: ['ingredients', 'ingredient', 'مواد لازم', 'مواد', 'ingredientes', 'zutaten'],
+  ask: ['i have a question', 'ask a question', 'question', 'ask', 'یک سوال دارم', 'سوال دارم', 'سوال', 'سؤال', 'بپرس', 'pregunta', 'frage'],
   repeat: ['say again', 'repeat', 'again', 'دوباره', 'تکرار', 'ریپیت', 'repite', 'répète', 'wiederholen'],
   back: ['go back', 'previous', 'back', 'قبلی', 'قبل', 'برگرد', 'بک', 'atrás', 'anterior', 'zurück'],
   next: ['next step', 'next', 'continue', 'go on', 'بعدی', 'بعد', 'ادامه', 'نکست', 'siguiente', 'suivant', 'weiter', 'avanti', 'التالي'],
@@ -86,6 +87,16 @@ export function timerIn(heard, { reading = '' } = {}) {
   return spokenTime(words.filter((w) => !TIMER.test(w)).join(' '));
 }
 
+const ASKS = /^(?:(?:ok|okay|hey|dishstash|please|i have a|یک|یه) )*(?:ask|question|سوال|سؤال|بپرس) (.+)$/;
+
+/** The question in "ask, can I use yogurt instead?", said in one go; null when it isn't that. */
+export function questionIn(heard, { reading = '' } = {}) {
+  if (plain(reading).split(' ').some((w) => w === 'ask' || w === 'question')) return null;
+  const text = plain(heard);
+  const asked = ASKS.exec(text)?.[1] ?? (reading ? / (?:ask|question|سوال|سؤال|بپرس) (.+)$/.exec(text)?.[1] : null); // after the end of the step being read
+  return asked && asked.split(' ').length > 1 && !commandIn(text, { guess: false }) ? asked : null;
+}
+
 /** Turns what is heard into commands, each once. heard: {session, texts, finished}. */
 export class Ear {
   #answered = 0;
@@ -94,15 +105,15 @@ export class Ear {
 
   answered(heard) { this.#answered = heard.session; }
 
-  /** [command, the words it was in], or null. Page turns are taken at the first word; "timer" and "stop" wait until
-   * the person is done, as "timer ten minutes" or "stop the timer" may still be coming. */
+  /** [command, the words it was in], or null. Page turns are taken at the first word; "timer", "stop" and "ask"
+   * wait until the person is done, as "timer ten minutes" or "stop the timer" may still be coming. */
   take(heard, { reading = '' } = {}) {
     if (this.isAnswered(heard)) return null;
     for (const text of heard.finished ? heard.texts : heard.texts.slice(0, 1)) {
       const alone = isEcho(text, reading) ? null : commandIn(text, { guess: heard.finished && !reading });
       const command = alone ?? (reading ? commandOver(text, reading) : null);
       if (!command) continue;
-      if ((command === 'timer' || command === 'stop') && !heard.finished) return null;
+      if ((command === 'timer' || command === 'stop' || command === 'ask') && !heard.finished) return null;
       this.answered(heard);
       return [command, text];
     }

@@ -10,10 +10,10 @@ How to set up Dishstash and use every part of it. Dishstash is two pieces: a sma
 4. [Save recipes](Save-recipes): sharing from Instagram, TikTok, Facebook, YouTube and websites; pasting, scanning and writing; categories and diets; videos; signing in to Instagram, TikTok and Facebook; languages.
 5. [Smart import and the AIs](Smart-import): which one to pick, free or cheap; Ollama, Gemini, Claude and ChatGPT; keys and the Test button; the order; listening to videos; nutrition; making a recipe cheaper.
 6. [Cook](Cook): the recipe page, servings, units (metric or US), ingredient pictures, cooking mode, timers, hands-free, favourites and notes, translating, what can I cook, and using it without internet.
-7. [Groceries, meal plan and folders](Groceries-meal-plan-and-folders): lists, picking ingredients, the week's plan, folders, sharing with family.
+7. [Groceries, meal plan and folders](Groceries-meal-plan-and-folders): lists, what's always at home, the week's plan, the evening before, folders, sharing with family.
 8. [People](People): adding accounts, passwords, invite links, limits, everyone's own AI keys.
 9. [Storage](Storage): keeping videos and photos in Backblaze B2, Cloudflare R2, Google Drive, Dropbox or OneDrive, for the server or in each person's own account.
-10. [Backups](Backups): exporting and importing your recipes, the server's nightly backups, restoring, a dead disk.
+10. [Backups](Backups): exporting and importing your recipes, bringing them from Paprika, Mealie or Tandoor, the server's nightly backups, restoring, a dead disk.
 11. [Logs and troubleshooting](Logs-and-troubleshooting): what the server and the phone did, where to look when something goes wrong, and what the messages mean.
 
 Dishstash is free for anything that isn't commercial; selling it isn't allowed ([licence](https://github.com/ICHlMOKU/dishstash/blob/main/LICENSE.md)).

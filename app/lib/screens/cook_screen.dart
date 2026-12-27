@@ -9,11 +9,13 @@ import '../theme.dart';
 import '../util/app_log.dart';
 import '../util/cook_timers.dart';
 import '../util/format.dart';
+import '../util/questions.dart';
 import '../util/step_amounts.dart';
 import '../util/step_times.dart';
 import '../util/step_voice.dart';
 import '../util/units.dart';
 import '../util/voice_commands.dart';
+import '../widgets/ask_sheet.dart';
 import '../widgets/common.dart';
 import '../widgets/see_it.dart';
 import '../widgets/timer_sheet.dart';
@@ -59,6 +61,11 @@ class _CookScreenState extends State<CookScreen> {
   /// "Timer" was said without a time, so the next number is the answer to "How many minutes?".
   bool _askingTime = false;
   int _notUnderstood = 0;
+
+  /// "Ask" was said on its own, so what comes next, until then, is the question.
+  DateTime _wonderingUntil = DateTime(2000);
+  bool _thinking = false;
+  Questions? _questions;
   Timer? _stopAsking;
 
   final _cooking = Stopwatch()..start();
@@ -92,6 +99,7 @@ class _CookScreenState extends State<CookScreen> {
     _stopped?.cancel();
     if (_handsFree) unawaited(Native.hush());
     Native.keepScreenOn(false);
+    _questions?.dispose();
     _pages.dispose();
     super.dispose();
   }
@@ -102,6 +110,48 @@ class _CookScreenState extends State<CookScreen> {
 
   String _stepText(int page) =>
       showStep(widget.recipe.steps[page - 1].text, factor: widget.factor, units: AppScope.read(context).units);
+
+  // questions --------------------------------------------------------------------------------------------------------
+
+  Questions get _asking => _questions ??= Questions(AppScope.read(context).api, widget.recipe.id, () {
+        final units = AppScope.read(context).units;
+        final servings = widget.recipe.servings;
+        return {
+          'step': _page == 0 ? null : _page - 1,
+          'servings': servings == null ? '' : '${(servings * widget.factor).round()} servings',
+          'steps': [for (final step in widget.recipe.steps) showStep(step.text, factor: widget.factor, units: units)],
+          'ingredients': [
+            for (final line in widget.recipe.ingredients) showIngredient(line.text, factor: widget.factor, units: units, grams: _weights[line.text]),
+          ],
+        };
+      });
+
+  /// Asked aloud, so answered aloud.
+  Future<void> _answer(String question) async {
+    if (!AppScope.read(context).aiEnabled) {
+      return _say(_persian ? 'برای پاسخ به سوال، اول یک هوش مصنوعی را در تنظیمات روشن کنید.' : 'Turn on an AI in the settings first, then I can answer questions.');
+    }
+    final turn = ++_turn;
+    setState(() => _thinking = true);
+    final answer = await _asking.ask(question);
+    if (!mounted) return;
+    setState(() => _thinking = false);
+    if (_handsFree && turn == _turn) await _say(answer);
+  }
+
+  /// Starts answering when what was heard is a question. Only once the person is done talking.
+  bool _takeQuestion(Heard heard, String reading) {
+    if (!heard.finished || heard.texts.isEmpty) return false;
+    final text = heard.texts.first;
+    final waited = _wonderingUntil.isAfter(DateTime.now()) && !isEcho(text, reading) && text.trim().contains(' ');
+    final question = questionIn(text, reading: reading) ?? (waited ? text.trim() : null);
+    if (question == null) return false;
+    _ear.answered(heard);
+    _tookIn(heard, text, 'a question');
+    _interrupt();
+    unawaited(_answer(question));
+    return true;
+  }
 
   // timers -----------------------------------------------------------------------------------------------------------
 
@@ -164,6 +214,7 @@ class _CookScreenState extends State<CookScreen> {
     if (!_handsFree || !mounted || _ear.isAnswered(heard)) return;
     // the last words read can reach the phone's ears a moment after they were said
     final reading = _speaking || DateTime.now().difference(_quietSince) < const Duration(milliseconds: 2500) ? _reading : '';
+    if (_takeQuestion(heard, reading)) return;
     if (_takeTime(heard, (text) => timerIn(text, reading: reading))) return;
     final taken = _ear.take(heard, reading: reading);
     if (taken == null) {
@@ -191,6 +242,9 @@ class _CookScreenState extends State<CookScreen> {
         }
       case VoiceCommand.repeat:
         unawaited(_sayPage());
+      case VoiceCommand.ask:
+        _wonderingUntil = DateTime.now().add(const Duration(seconds: 25));
+        unawaited(_say(_persian ? 'چه می‌خواهید بدانید؟' : 'What do you want to know?'));
       case VoiceCommand.ingredients:
         unawaited(_say(_ingredientsAloud()));
       case VoiceCommand.timer:
@@ -228,6 +282,7 @@ class _CookScreenState extends State<CookScreen> {
   void _interrupt() {
     _turn++;
     _endAsking();
+    _wonderingUntil = DateTime(2000);
     if (_speaking) _quietSince = DateTime.now();
     _speaking = false;
     unawaited(Native.quiet());
@@ -361,8 +416,10 @@ class _CookScreenState extends State<CookScreen> {
 
   String get _hint {
     if (_askingTime) return _persian ? 'چند دقیقه؟ یک عدد بگویید.' : 'How many minutes? Say a number.';
-    if (_persian) return 'هر وقت خواستید بگویید: بعدی، قبلی، دوباره، تایمر، مواد، بس';
-    return 'Say any time: next, back, repeat, timer, ingredients or stop';
+    if (_thinking) return _persian ? 'در حال فکر کردن' : 'Looking for the answer';
+    final smart = AppScope.read(context).aiEnabled;
+    if (_persian) return 'هر وقت خواستید بگویید: بعدی، قبلی، دوباره، تایمر، مواد، ${smart ? 'سوال، ' : ''}بس';
+    return 'Say any time: next, back, repeat, timer, ingredients, ${smart ? '"ask" and a question, ' : ''}or stop';
   }
 
   void _showIngredients() {
@@ -540,6 +597,16 @@ class _CookScreenState extends State<CookScreen> {
                     label: Text(times.isEmpty ? 'Set a timer' : 'Other time'),
                     onPressed: () => pickTimer(context, _timerLabel),
                   ),
+                  if (AppScope.of(context).aiEnabled)
+                    ActionChip(
+                      key: const ValueKey('ask'),
+                      avatar: const Icon(Icons.contact_support_outlined, size: 20),
+                      label: const Text('Ask'),
+                      onPressed: () {
+                        if (_handsFree) _stopHandsFree();
+                        showAsk(context, _asking);
+                      },
+                    ),
                 ],
               ),
             ),
@@ -547,7 +614,7 @@ class _CookScreenState extends State<CookScreen> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
                 child: Text(
-                  _fetching ? '$_hint…' : _hint,
+                  _fetching || _thinking ? '$_hint…' : _hint,
                   key: const ValueKey('hands-free-hint'),
                   textAlign: TextAlign.center,
                   textDirection: _persian ? TextDirection.rtl : null,

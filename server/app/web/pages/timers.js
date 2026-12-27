@@ -72,6 +72,33 @@ export async function address(asking) {
   return (await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(key) })).toJSON();
 }
 
+// The evening before: the server writes to this browser when something has to be done for tomorrow's meals.
+
+async function evenings() { // this browser's address, only when it already has one
+  if (!mayRingClosed()) return null;
+  const worker = await Promise.race([navigator.serviceWorker.ready, new Promise((done) => { setTimeout(done, 3000); })]);
+  return (await worker?.pushManager.getSubscription())?.toJSON() ?? null;
+}
+
+/** The time this browser is reminded at ("19:00"), or null. */
+export async function eveningTime() {
+  const mine = await evenings();
+  return mine ? (await api.post('/api/push/evening/now', { endpoint: mine.endpoint })).at : null;
+}
+
+/** False when the browser doesn't allow messages. */
+export async function setEvening(at) {
+  const subscription = await address(true);
+  if (!subscription) return false;
+  await api.put('/api/push/evening', { at, zone: Intl.DateTimeFormat().resolvedOptions().timeZone, subscription });
+  return true;
+}
+
+export async function stopEvening() {
+  const mine = await evenings();
+  if (mine) await api.post('/api/push/evening/stop', { endpoint: mine.endpoint });
+}
+
 async function tellServer(id, label, ends, asking) {
   try {
     const subscription = await address(asking);

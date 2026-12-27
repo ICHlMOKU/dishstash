@@ -4,7 +4,8 @@ import '../api/models.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 
-/// Change an item's name, amount or aisle. Returns the changes, or null when cancelled.
+/// Change an item's name, amount or aisle. Returns the changes, {'always': true} for something that is always at home,
+/// or null when cancelled.
 Future<Map<String, dynamic>?> editGroceryItem(BuildContext context, GroceryItem item, List<String> categories) {
   return openSheet<Map<String, dynamic>>(context, (_) => _ItemEditor(item: item, categories: categories));
 }
@@ -74,6 +75,15 @@ class _ItemEditorState extends State<_ItemEditor> {
                   'category': _category,
                 }),
                 child: const Text('Save'),
+              ),
+              const SizedBox(height: 6),
+              Center(
+                child: TextButton.icon(
+                  key: const ValueKey('always-at-home'),
+                  onPressed: () => Navigator.pop(context, {'always': true}),
+                  icon: const Icon(Icons.home_outlined),
+                  label: const Text('I always have this at home'),
+                ),
               ),
             ],
           ),

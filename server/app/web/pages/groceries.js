@@ -5,6 +5,7 @@ import { api, attempt, remember, say, session, useData } from '../store.js';
 import { tick as tickItem } from '../kept.js';
 import { count } from '../logic/text.js';
 import { NameWindow } from './folders.js';
+import { PantryWindow } from './pantry.js';
 import { People } from './people.js';
 
 export function Groceries() {
@@ -61,13 +62,14 @@ function List({ id, lists, pick }) {
   return html`<div class="page groceries"><${PageHead} title=${list.name} note=${[openItems.length ? `${count(openItems.length, 'thing')} to buy` : 'Nothing to buy', others.length && `shared with ${others.join(', ')}`].filter(Boolean).join(', ')}>
       ${lists.data.length > 1 && html`<${Menu} trigger=${(props) => html`<${Button} icon="arrow-up-down" ...${props}>Other list</${Button}>`} items=${lists.data.map((other) => ({ icon: 'shopping-basket', label: other.name, on: other.id === id, run: () => pick(other.id) }))} />`}
       <${Button} icon="user-plus" onClick=${() => setOpen('people')}>Share</${Button}>
-      <${Menu} items=${[{ icon: 'plus', label: 'New list', run: () => setOpen('new') }, { icon: 'copy', label: 'Copy as text', run: copy }, owner && { icon: 'pencil', label: 'Rename', run: () => setOpen('rename') }, null,
+      <${Menu} items=${[{ icon: 'plus', label: 'New list', run: () => setOpen('new') }, { icon: 'copy', label: 'Copy as text', run: copy }, { icon: 'house', label: 'Always at home', run: () => setOpen('pantry') }, owner && { icon: 'pencil', label: 'Rename', run: () => setOpen('rename') }, null,
         { icon: 'trash-2', label: 'Empty the list', danger: true, run: () => setOpen('empty') }, owner ? lists.data.length > 1 && { icon: 'x', label: 'Delete this list', danger: true, run: () => setOpen('delete') } : { icon: 'log-out', label: 'Leave this list', danger: true, run: () => setOpen('leave') }]} /></${PageHead}>
     <form class="add-row big" onSubmit=${add}><${Icon} name="plus" size=${21} /><input ref=${box} value=${text} onInput=${(event) => setText(event.target.value)} placeholder="Add an item, like 2 lemons" aria-label="Add an item" enterkeyhint="done" /><${Button} kind="main" type="submit" disabled=${!text.trim()}>Add</${Button}></form>
     ${!list.items.length && html`<${Empty} icon="shopping-basket" title="Your list is empty">Add things here, or open a recipe and add its ingredients. They're sorted by aisle.</${Empty}>`}
     <div class="aisles">${aisles.map(([name, items]) => html`<section key=${name}><h2>${name}<small>${items.length}</small></h2><ul>${items.map(row)}</ul></section>`)}</div>
     ${done.length > 0 && html`<section class="bought"><div class="section-head"><h2>In the basket</h2><${Button} small onClick=${() => clear('checked')}>Clear ${count(done.length, 'item')}</${Button}></div><ul>${done.map(row)}</ul></section>`}
     ${editing && html`<${EditItem} item=${editing} categories=${list.categories} onClose=${() => setEditing(null)} onSave=${(body) => send(() => api.put(`${path}/items/${editing.id}`, body))} onDelete=${() => send(() => api.delete(`${path}/items/${editing.id}`))} />`}
+    ${open === 'pantry' && html`<${PantryWindow} onClose=${() => setOpen(null)} />`}
     ${open === 'people' && html`<${People} what="list" path=${path} thing=${list} onClose=${() => setOpen(null)} onChange=${load} />`}
     ${open === 'new' && html`<${NameWindow} title="New list" label="Name" action="Make list" onClose=${() => setOpen(null)} onSave=${async (name) => { const made = await api.post('/api/lists', { name }); await lists.load(); pick(made.id); }} />`}
     ${open === 'rename' && html`<${NameWindow} title="Rename list" label="Name" value=${list.name} action="Save" onClose=${() => setOpen(null)} onSave=${async (name) => { await api.put(path, { name }); load(); lists.load(); }} />`}
@@ -80,7 +82,15 @@ function EditItem({ item, categories, onClose, onSave, onDelete }) {
   const [name, setName] = useState(item.name);
   const [amount, setAmount] = useState(item.amount);
   const [category, setCategory] = useState(item.category);
+  const always = async () => {
+    const now = await attempt(() => api.get('/api/me/pantry'));
+    if (!now || !await attempt(() => api.put('/api/me/pantry', { foods: [...now.foods, item.name] }))) return;
+    await onDelete();
+    onClose();
+    say(`${item.name} is always at home now, so recipes leave it off your list.`);
+  };
   return html`<${Dialog} title="Change item" onClose=${onClose} actions=${html`<${Button} kind="plain" icon="trash-2" onClick=${async () => { await onDelete(); onClose(); }}>Take off</${Button}><${Button} kind="main" onClick=${async () => { await onSave({ name, amount, category }); onClose(); }}>Save</${Button}>`}>
     <${Field} label="Item" value=${name} onInput=${setName} /><${Field} label="Amount" value=${amount} onInput=${setAmount} />
-    <label class="field"><span>Aisle</span><select value=${category} onChange=${(event) => setCategory(event.target.value)}>${categories.map((c) => html`<option value=${c}>${c}</option>`)}</select></label></${Dialog}>`;
+    <label class="field"><span>Aisle</span><select value=${category} onChange=${(event) => setCategory(event.target.value)}>${categories.map((c) => html`<option value=${c}>${c}</option>`)}</select></label>
+    <button type="button" class="always" onClick=${always}><${Icon} name="house" size=${18} />I always have this at home</button></${Dialog}>`;
 }

@@ -40,6 +40,18 @@ Recipes you save now get this by themselves, a minute or so after they're saved.
 
 It needs an [AI](Smart-import). One that can look at pictures (ChatGPT, Gemini, Claude, or a vision model in Ollama) finds the most; it also uses what is said in the video. Finding the steps of an older recipe is one AI use.
 
+### Ask while you cook
+
+<p>
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/05d_ask.png" width="40%" alt="A question while cooking, and its answer">
+</p>
+
+Tap **Ask** on any step and type what you want to know: "can I use yogurt instead?", "how do I know it's done?", "can I make this ahead?". The answer is a few sentences, and goes by this recipe, the amounts you're cooking and the step you're at. You can ask on; it remembers what was said until you stop cooking.
+
+Hands-free, say **ask** and your question in one go ("ask, can I use yogurt instead?"), or just **ask**, and it says "What do you want to know?". The answer is read aloud.
+
+It needs an [AI](Smart-import), and each question is one AI use. An AI can be wrong: when in doubt about whether food is safe, go by its temperature.
+
 ### Timers
 
 When a step has a time in it ("simmer for 20 minutes"), a **Start 20 min** button appears under it, in the **Steps** tab and in cooking mode, also when the time is written in words ("twenty-five minutes"). Cooking mode also always has **Set a timer** (or **Other time**), for any time you like. The timer rings like an alarm, also with Dishstash closed or the phone locked, until you tap **Stop**. For "10 to 12 minutes" it runs for 10, so you look in time. Several can run at once; they show at the bottom of the app.
@@ -59,11 +71,12 @@ Tap the **microphone** at the top. Dishstash reads each step aloud and listens a
 | **timer ten minutes** | starts that timer straight away |
 | **stop the timer** | stops the timer that ends first, or the one that is ringing |
 | **ingredients** | reads the ingredients |
+| **ask**, and a question | answers it aloud ([more](#ask-while-you-cook)) |
 | **stop** | turns hands-free off |
 
 It says the time of a timer back, so you notice if it misheard. Only the command on its own counts, so talking in the kitchen doesn't turn the page. While a step is being read, a word that is in that step itself doesn't count, because the phone hears its own voice too: say it again when it's quiet, or tap.
 
-The listening is your phone's own: which languages it understands depends on the phone, and some phones beep when they start listening. What you say is never sent to your server. The phone's own log ([Logs](Logs-and-troubleshooting)) notes the commands it heard and anything up to three words that it didn't understand, to find out why a command didn't work; a conversation isn't written down.
+The listening is your phone's own: which languages it understands depends on the phone, and some phones beep when they start listening. No sound is ever sent to your server; only a question you ask goes there, as text, for the AI to answer. The phone's own log ([Logs](Logs-and-troubleshooting)) notes the commands it heard and anything up to three words that it didn't understand, to find out why a command didn't work; a conversation isn't written down.
 
 **It doesn't hear you?** Turn the phone toward you and the volume down a little, so its own voice doesn't cover yours. Settings → Logs → **This phone** shows what it heard.
 
@@ -87,7 +100,7 @@ These are yours alone, also on recipes in a shared folder, and they are part of 
 <img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/19_what_can_i_cook.png" width="40%" alt="What can I cook?">
 </p>
 
-The **What's at home?** button on the Recipes tab. Type what you have (**chicken, rice, onions**), and your recipes are listed with the fewest missing ingredients first. The basket button puts only what's missing on your grocery list. Salt, pepper, oil and water are taken as always at home. It uses no AI.
+The **What's at home?** button on the Recipes tab. Type what you have (**chicken, rice, onions**), and your recipes are listed with the fewest missing ingredients first. The basket button puts only what's missing on your grocery list. What is [always at home](Groceries-meal-plan-and-folders#always-at-home) is never missing (the house at the top changes that list). It uses no AI.
 
 ## Without internet
 

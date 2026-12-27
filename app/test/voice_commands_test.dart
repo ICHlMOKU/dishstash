@@ -60,4 +60,16 @@ void main() {
     expect(timerIn('timer'), isNull);
     expect(timerIn('my timer broke 3 weeks ago'), isNull);
   });
+
+  test('a question, in one go or after "ask"', () {
+    expect(questionIn('ask can I use yogurt instead of cream'), 'can i use yogurt instead of cream');
+    expect(questionIn('ok, question: how do I know it is done?'), 'how do i know it is done');
+    expect(questionIn('سوال به جای خامه چی بریزم'), 'به جای خامه چی بریزم');
+    expect(questionIn('then turn ask how hot should it be', reading: step), 'how hot should it be');
+    expect(questionIn('ask'), isNull);
+    expect(questionIn('ask a question'), isNull);
+    expect(questionIn('did you ask your brother about it'), isNull);
+    expect(questionIn('ask how hot', reading: 'Ask your butcher to cut it'), isNull);
+    expect(commandIn('I have a question'), VoiceCommand.ask);
+  });
 }

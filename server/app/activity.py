@@ -74,6 +74,11 @@ _ACTIONS: list[tuple[str, str, str | None]] = [
     ("DELETE", r"/api/plan/(\d+)", "took meal {0} off the plan"),
     ("POST", r"/api/plan/ideas", "asked for ideas for the week"),
     ("POST", r"/api/plan/many", "put a week of ideas on the plan"),
+    ("PUT", r"/api/me/pantry", "changed what is always at home"),
+    ("POST", r"/api/recipes/(\d+)/ask", "asked a question about recipe {0}"),
+    ("PUT", r"/api/push/evening", "turned on evening reminders in a browser"),
+    ("POST", r"/api/push/evening/now", ""),
+    ("POST", r"/api/push/evening/stop", "turned off evening reminders in a browser"),
     ("POST", r"/api/plan/to-list", "added the plan's ingredients to a grocery list"),
     ("POST", r"/api/users", "added a person"),
     ("PUT", r"/api/users/(\d+)/password", "set a new password for person {0}"),
@@ -152,7 +157,7 @@ def _named(words: str, known: dict[str, str]) -> str:
 
 
 SLOW = 4.0  # seconds after which a request that worked is worth a line
-_TAKES_ITS_TIME = re.compile(r"/api/(recipes/\d+/(translate|speech|cheaper)|settings/|storage|me/storage|backups|imports/photos)")
+_TAKES_ITS_TIME = re.compile(r"/api/(recipes/\d+/(translate|speech|cheaper|ask)|settings/|storage|me/storage|backups|imports/photos)")
 
 
 def record(method: str, path: str, status: int, who: str | None, *, known: dict[str, str] | None = None,

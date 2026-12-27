@@ -567,7 +567,7 @@ class GroceryListDetail {
 }
 
 class PlanEntry {
-  PlanEntry({required this.id, required this.day, required this.slot, required this.note, this.recipe});
+  PlanEntry({required this.id, required this.day, required this.slot, required this.note, this.recipe, this.ahead = const []});
 
   factory PlanEntry.fromJson(Map<String, dynamic> json) {
     final recipe = json['recipe'];
@@ -576,6 +576,7 @@ class PlanEntry {
       day: _str(json['day']),
       slot: _str(json['slot']),
       note: _str(json['note']),
+      ahead: [for (final line in (json['ahead'] as List? ?? const [])) _str(line)],
       recipe: recipe is Map ? RecipeSummary.fromJson(Map<String, dynamic>.from(recipe)) : null,
     );
   }
@@ -585,6 +586,9 @@ class PlanEntry {
   final String slot;
   final String note;
   final RecipeSummary? recipe;
+
+  /// What to do the evening before: soak, marinate, take out of the freezer.
+  final List<String> ahead;
 }
 
 /// A meal "Plan my week" suggests; nothing is planned yet.

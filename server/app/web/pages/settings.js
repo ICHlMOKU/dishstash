@@ -4,7 +4,7 @@ import { Button, Confirm, Dialog, Field, Icon, IconButton, PageHead, Problem, Se
 import { api, attempt, loadSession, recipesChanged, say, saveUnits, session, units, useData } from '../store.js';
 import { copyCount, sync, waiting } from '../kept.js';
 import { apple, installed, log, secure } from '../log.js';
-import { address, canRingClosed, mayRingClosed } from './timers.js';
+import { address, canRingClosed, eveningTime, mayRingClosed, setEvening, stopEvening } from './timers.js';
 import { canListen } from './cook.js';
 import { Form, signOut } from './account.js';
 import { Avatar } from './people.js';
@@ -15,7 +15,7 @@ import { Logs } from './logs.js';
 
 const SECTIONS = [
   ['you', 'users', 'You', 'Name, password, units, look, where you are signed in', You],
-  ['device', 'smartphone', 'This device', 'Home screen, timers and use without internet', Device],
+  ['device', 'smartphone', 'This device', 'Home screen, timers, reminders and use without internet', Device],
   ['files', 'archive', 'Export and import', 'All your recipes in one file, and back', Files],
   ['smart-import', 'sparkles', 'Smart import', 'The AI that reads your recipes, and your sign-ins', SmartImport],
   ['my-storage', 'cloud', 'My storage', 'Your videos and photos in your own Google Drive, Dropbox or OneDrive', MyStorage],
@@ -97,11 +97,22 @@ function Device() {
     setRings(mayRingClosed());
     say(got ? 'Timers now ring with the page closed too.' : 'Notifications are blocked for this page. Allow them in the browser\'s or the phone\'s settings.');
   };
+  const [evening, setEveningNow] = useState(null);
+  useEffect(() => { eveningTime().then(setEveningNow, () => {}); }, []);
+  const remind = async (at) => {
+    if (at === null) { await attempt(stopEvening); setEveningNow(null); return; }
+    const got = await attempt(() => setEvening(at));
+    setRings(mayRingClosed());
+    if (got) setEveningNow(at);
+    else if (got === false) say('Notifications are blocked for this page. Allow them in the browser\'s or the phone\'s settings.');
+  };
   const install = async () => { if (!offer) { setOpen('install'); return; } await offer.prompt(); offer = null; };
   return html`<section class="states">
     ${!secure && html`<p class="caution">This page was opened without https, so a browser doesn't allow the things below. Open Dishstash with your server's https address.</p>`}
     <${State} ok=${installed} icon="square-plus" title=${installed ? 'Installed' : 'Put it on your home screen'} action=${!installed && secure && html`<${Button} small onClick=${install}>${offer ? 'Install' : 'Show me how'}</${Button}>`}>${installed ? 'Dishstash opens in its own window, like an app.' : 'It gets its own icon and opens like an app. There is nothing to download from a store.'}</${State}>
     <${State} ok=${rings} icon="bell" title="Timers ring with the page closed" action=${!rings && canRingClosed() && html`<${Button} small onClick=${allow}>Allow notifications</${Button}>`}>${rings ? 'You get a message when a timer is over, even with the phone locked.' : apple && !installed ? 'On an iPhone or iPad this works once Dishstash is on the home screen.' : canRingClosed() ? 'Dishstash needs to be allowed to send you a message.' : "This browser can't do this. Timers ring while the page is open."}</${State}>
+    <${State} ok=${evening} icon="moon" title="Reminder the evening before" action=${canRingClosed() && (evening ? html`<div class="evening"><input type="time" value=${evening} aria-label="When" onChange=${(event) => event.target.value && remind(event.target.value)} /><${Button} small onClick=${() => remind(null)}>Turn off</${Button}></div>` : html`<${Button} small icon="bell" onClick=${() => remind('19:00')}>Remind me</${Button}>`)}>${evening ? 'When a meal on tomorrow\'s plan has to be soaked, marinated or taken out of the freezer tonight, you get a message at this time.'
+      : canRingClosed() ? 'A message in the evening when something on tomorrow\'s plan has to be soaked, marinated overnight or taken out of the freezer.' : apple && !installed ? 'On an iPhone or iPad this works once Dishstash is on the home screen.' : "This browser can't do this. The meal plan shows what to do the evening before."}</${State}>
     <${State} ok=${secure && 'serviceWorker' in navigator} icon="wifi-off" title="Use it without internet" action=${secure && html`<${Button} small icon="refresh-cw" onClick=${async () => { await sync(api); say('Up to date.'); }}>Bring up to date</${Button}>`}>${secure ? `Your recipes and lists open with no signal${copies ? `: ${copies} recipes are kept here` : ''}. Ticks are sent later${waits ? ` (${waits} waiting)` : ''}. Signing out removes them from this device.` : "Needs your server's https address."}</${State}>
     <${State} ok=${canListen()} icon="mic" title="Hands-free cooking">${canListen() ? 'While cooking, tap the microphone and say next, back or timer.' : "This browser can't listen. Chrome, Edge and Safari can, with your server's https address."}</${State}>
     ${apple && html`<${State} icon="share-2" title="Save from Instagram's Share button" action=${html`<${Button} small onClick=${() => setOpen('share')}>Show me how</${Button}>`}>A one-time setup of a minute, in the iPhone's own Shortcuts app.</${State}>`}</section>
@@ -147,6 +158,13 @@ export function sendFile(path, file, onPart) {
 
 export const Bar = ({ part }) => html`<progress class="bar" max="1" value=${part} />`;
 
+const APPS = [
+  ['Dishstash', 'The file from Download, above.'],
+  ['Paprika', 'In Paprika: Settings, Export Recipes, Paprika Recipe Format. On a computer: File, Export. Its categories become folders.'],
+  ['Mealie', 'As a Mealie admin: Settings, Admin settings, Backups. Make one and download it. Its categories become folders.'],
+  ['Tandoor', 'In Tandoor: Export, with Default as the format. Choose the .zip here as it is.'],
+];
+
 function Files() {
   const [videos, setVideos] = useState(false);
   const [going, setGoing] = useState(null); // how much of the file has gone up
@@ -167,12 +185,13 @@ function Files() {
   return html`<section><h3>Export my recipes</h3><p class="hint">One file with all your recipes, their photos, your folders, grocery lists and settings. Keep it somewhere safe.</p>
       <${Switch} on=${videos} onChange=${setVideos} label="Include videos" hint="A much bigger file" />
       <${Button} icon="download" onClick=${() => attempt(async () => { const { url } = await api.post('/api/me/export', { videos }); location.assign(url); say('Getting the file ready. A big one takes a while.'); })}>Download</${Button}></section>
-    <section><h3>Import recipes</h3><p class="hint">Load such a file back, on this server or another one. Recipes you already have are skipped, so nothing doubles up.</p>
+    <section><h3>Import recipes</h3><p class="hint">A file from Dishstash, or from another recipe app. Recipes you already have are skipped, so nothing doubles up.</p>
+      <ul class="apps">${APPS.map(([name, how]) => html`<li key=${name}><b>${name}</b><span>${how}</span></li>`)}</ul>
       <${Button} icon="upload" busy=${going != null} onClick=${() => picker.current.click()}>${going == null ? 'Choose the file' : going < 1 ? `Sending, ${Math.round(going * 100)}%` : 'Reading it'}</${Button}>
       ${going != null && html`<${Bar} part=${going} />`}
       ${result?.lines && html`<div class="done-box"><${Icon} name="check" size=${20} /><div><strong>Done</strong>${result.lines.map((line) => html`<p>${line}</p>`)}</div></div>`}
       ${result?.problem && html`<p class="problem" role="alert"><${Icon} name="circle-alert" size=${18} />${result.problem}</p>`}
-      <input ref=${picker} type="file" accept=".zip,application/zip" hidden onChange=${(event) => { if (event.target.files[0]) bring(event.target.files[0]); event.target.value = ''; }} /></section>`;
+      <input ref=${picker} type="file" accept=${apple ? undefined : '.zip,.paprikarecipes,.paprikarecipe,application/zip'} hidden onChange=${(event) => { if (event.target.files[0]) bring(event.target.files[0]); event.target.value = ''; }} /></section>`;
 }
 
 /** The changelog, as versions with their groups of points. */
