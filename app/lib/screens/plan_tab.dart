@@ -6,6 +6,7 @@ import '../theme.dart';
 import '../util/format.dart';
 import '../widgets/common.dart';
 import '../widgets/plan_day_picker.dart';
+import 'plan_week_screen.dart';
 import 'recipe_picker.dart';
 import 'recipe_screen.dart';
 
@@ -184,6 +185,20 @@ class _PlanTabState extends State<PlanTab> {
     }
   }
 
+  Future<void> _planWeek() async {
+    final planned = await Navigator.of(context).push<int>(MaterialPageRoute(builder: (_) => PlanWeekScreen(week: _week)));
+    if (planned == null || !mounted) return;
+    await _load();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text('$planned meal${planned == 1 ? '' : 's'} planned.'),
+        behavior: SnackBarBehavior.floating,
+        action: SnackBarAction(label: 'Put on groceries', onPressed: _weekToGroceries),
+      ));
+  }
+
   static IconData _slotIcon(String slot) {
     switch (slot) {
       case 'Breakfast':
@@ -262,6 +277,15 @@ class _PlanTabState extends State<PlanTab> {
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
                 sliver: SliverList.list(
                   children: [
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 14),
+                      child: FilledButton.icon(
+                        key: const ValueKey('plan-week'),
+                        onPressed: _planWeek,
+                        icon: const Icon(Icons.auto_awesome_rounded),
+                        label: const Text('Plan my week'),
+                      ),
+                    ),
                     for (var i = 0; i < 7; i++) _day(theme, _week.add(Duration(days: i)), today, entries),
                   ],
                 ),

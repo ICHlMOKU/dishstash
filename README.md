@@ -68,7 +68,8 @@
 | 🥑 **Diets by themselves** | Sixteen of them, worked out from the ingredients: carnivore, keto, low carb, low calorie, high protein, paleo, Mediterranean, pescatarian, vegetarian, vegan, and free of gluten, dairy, egg, nuts, or pork and alcohol. Combine them with a category: keto sauces, vegan breads. |
 | 🗂️ **Folders** | Sort recipes into folders and share a folder with family: everyone can see and add to it. |
 | 🛒 **Grocery lists** | A recipe's ingredients are sorted into shop aisles and merged with what's already there. Shared lists tick off together. |
-| 📅 **Meal plan** | Plan breakfast, lunch, dinner and snacks for the week, then send the whole week to a grocery list. |
+| 📅 **Plan my week** | Say what you feel like ("light on Monday, eating out Friday"), pick a diet or a time limit, and the week is filled from your own recipes, with dishes that share ingredients so you buy less. Swap what you don't like, then send the whole week to a grocery list. |
+| 🎬 **See a step in the video** | A **See it** button on the steps plays just that bit of the saved video, over and over, also while you cook. |
 | 💸 **Make it cheaper** | The AI suggests cheaper ingredient swaps; switch each on or off and apply. |
 | 🔗 **Share a recipe** | A link anyone can open; people with Dishstash can save it. |
 | 👥 **People and limits** | Add family and friends. Per person: AI uses per day, storage, and whether they can use your AI. Anyone can use their own AI keys instead. |

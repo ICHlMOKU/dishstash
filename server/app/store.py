@@ -6,7 +6,7 @@ import json
 
 from fastapi import HTTPException
 
-from . import categories, cloud, db, diets, images, media, translate, videos
+from . import categories, cloud, db, diets, images, media, moments, translate, videos
 
 
 def _json(value, default):
@@ -84,6 +84,7 @@ def recipe_full(row, user_id: int) -> dict:
         "total_minutes": row["total_minutes"],
         "ingredients": _json(row["ingredients"], []),
         "steps": _json(row["steps"], []),
+        "step_moments": moments.shown(row),
         "nutrition": _json(row["nutrition"], {}),
         "nutrition_estimate": _json(row["nutrition_estimate"], None),
         "notes": row["notes"],
@@ -237,7 +238,9 @@ def copy_recipe(row, user_id: int) -> int:
     data["ingredients"] = _json(row["ingredients"], [])
     data["steps"] = _json(row["steps"], [])
     data["nutrition"] = _json(row["nutrition"], {})
-    return insert_recipe(user_id, data, row["image"])
+    copied = insert_recipe(user_id, data, row["image"])
+    db.execute("UPDATE recipes SET step_moments = ? WHERE id = ?", (row["step_moments"], copied))  # it keeps the same video
+    return copied
 
 
 # folders ------------------------------------------------------------------

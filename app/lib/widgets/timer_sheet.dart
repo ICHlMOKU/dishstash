@@ -55,7 +55,10 @@ Future<void> pickTimer(BuildContext context, String label) async {
 
 /// A Start button for every time written in a step.
 class StepTimers extends StatelessWidget {
-  const StepTimers({super.key, required this.step, required this.label});
+  const StepTimers({super.key, required this.step, required this.label, this.first});
+
+  /// Another button in front of them.
+  final Widget? first;
 
   final String step;
   final String label;
@@ -63,13 +66,14 @@ class StepTimers extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final times = timesIn(step);
-    if (times.isEmpty) return const SizedBox.shrink();
+    if (times.isEmpty && first == null) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(top: 10),
       child: Wrap(
         spacing: 8,
         runSpacing: 4,
         children: [
+          ?first,
           for (final time in times)
             ActionChip(
               avatar: const Icon(Icons.timer_outlined, size: 18),

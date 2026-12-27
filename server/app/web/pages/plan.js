@@ -4,6 +4,7 @@ import { Button, Dialog, Field, Icon, IconButton, Menu, PageHead, Photo, Problem
 import { api, attempt, go, say, useData } from '../store.js';
 import { addDays, count, dayKey, startOfWeek, weekday, weekLabel } from '../logic/text.js';
 import { RecipePicker } from './folders.js';
+import { WeekWindow } from './week.js';
 
 const SLOTS = ['Breakfast', 'Lunch', 'Dinner', 'Snack'];
 let week = null;
@@ -16,6 +17,7 @@ export function Plan() {
   const [adding, setAdding] = useState(null);
   const [listing, setListing] = useState(false);
   const [over, setOver] = useState(null);
+  const [filling, setFilling] = useState(false);
   const shown = useRef(false);
   useEffect(() => { // on a phone the days are under each other, so start at today
     if (!data || shown.current) return;
@@ -47,15 +49,18 @@ export function Plan() {
     <small>${entry.slot}</small>${entry.recipe ? html`<a href=${`/recipes/${entry.recipe.id}`} draggable="false"><${Photo} src=${entry.recipe.image} /><strong dir="auto">${entry.recipe.title}</strong></a>` : html`<strong dir="auto">${entry.note}</strong>`}
     <${Menu} icon="ellipsis" label=${`Change ${entry.recipe?.title ?? entry.note}`} items=${[...SLOTS.filter((slot) => slot !== entry.slot).map((slot) => ({ icon: 'clock', label: `Make it ${slot.toLowerCase()}`, run: () => move(entry.id, entry.day, slot) })),
       { icon: 'arrow-right', label: 'Move to the next day', run: () => move(entry.id, dayKey(addDays(new Date(`${entry.day}T12:00`), 1))) }, null, { icon: 'trash-2', label: 'Take it off the plan', danger: true, run: () => remove(entry) }]} /></article>`;
+  const groceries = () => (all.length > 1 ? setListing(true) : toList(all[0]));
   return html`<div class="page plan"><${PageHead} title="Meal plan" note=${thisWeek ? `This week, ${weekLabel(start)}` : weekLabel(start)}>
       <div class="week"><${IconButton} icon="chevron-left" label="The week before" onClick=${() => setStart(addDays(start, -7))} />${!thisWeek && html`<${Button} small onClick=${() => setStart(startOfWeek(new Date()))}>This week</${Button}>`}<${IconButton} icon="chevron-right" label="The next week" onClick=${() => setStart(addDays(start, 7))} /></div>
-      <${Button} icon="shopping-basket" disabled=${!planned || !all.length} onClick=${() => (all.length > 1 ? setListing(true) : toList(all[0]))}>Put on groceries</${Button}></${PageHead}>
+      <${Button} icon="shopping-basket" disabled=${!planned || !all.length} onClick=${groceries}>Put on groceries</${Button}>
+      <${Button} kind="main" icon="sparkles" onClick=${() => setFilling(true)}>Plan my week</${Button}></${PageHead}>
     ${!data ? html`<${Spinner} />` : html`<div class="days">${Array.from({ length: 7 }, (_, i) => addDays(start, i)).map((date) => {
       const key = dayKey(date);
       const meals = data.entries.filter((e) => e.day === key).sort((a, b) => SLOTS.indexOf(a.slot) - SLOTS.indexOf(b.slot));
       return html`<section key=${key} class=${`${key === today ? 'today' : ''} ${over === key ? 'over' : ''}`} onDragOver=${(event) => { event.preventDefault(); if (over !== key) setOver(key); }} onDragLeave=${(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setOver(null); }}
           onDrop=${(event) => { event.preventDefault(); setOver(null); const id = /^meal:(\d+)$/.exec(event.dataTransfer.getData('text/plain'))?.[1]; if (id) move(Number(id), key); }}>
         <h2><span>${weekday(date)}</span><b>${date.getDate()}</b></h2>${meals.map(meal)}<button type="button" class="add-meal" onClick=${() => setAdding(date)}><${Icon} name="plus" size=${17} /><span>Add a meal</span></button></section>`; })}</div>`}
+    ${filling && html`<${WeekWindow} start=${start} onClose=${() => setFilling(false)} onDone=${load} onGroceries=${groceries} />`}
     ${adding && html`<${AddMeal} date=${adding} onClose=${() => setAdding(null)} onDone=${load} />`}
     ${listing && html`<${Dialog} title="Which list?" onClose=${() => setListing(false)}><div class="pick-list">${all.map((list) => html`<button type="button" onClick=${() => toList(list)}><${Icon} name="shopping-basket" /><span>${list.name}</span></button>`)}</div></${Dialog}>`}</div>`;
 }

@@ -155,6 +155,23 @@ class FolderRef {
   final String name;
 }
 
+/// When a step is shown in the recipe's video.
+class Moment {
+  const Moment(this.from, this.to);
+
+  static Moment? read(Object? value) {
+    if (value is! Map || value['at'] is! num || value['to'] is! num) return null;
+    Duration time(Object? seconds) => Duration(milliseconds: ((seconds! as num) * 1000).round());
+    return Moment(time(value['at']), time(value['to']));
+  }
+
+  final Duration from;
+  final Duration to;
+}
+
+/// One entry for each step, null for a step the video doesn't show; null when nobody looked yet.
+List<Moment?>? momentsFrom(Object? value) => value is List ? value.map(Moment.read).toList() : null;
+
 class Recipe {
   Recipe({
     required this.id,
@@ -189,6 +206,7 @@ class Recipe {
     this.categoryPicked = false,
     this.diets,
     this.dietsPicked = false,
+    this.moments,
   });
 
   factory Recipe.fromJson(Map<String, dynamic> json) {
@@ -232,6 +250,7 @@ class Recipe {
       categoryPicked: _str(json['category_from']) == 'you',
       diets: json['diets'] is List ? _diets(json['diets']) : null,
       dietsPicked: _str(json['diets_from']) == 'you',
+      moments: momentsFrom(json['step_moments']),
     );
   }
 
@@ -307,7 +326,13 @@ class Recipe {
         categoryPicked: categoryPicked,
         diets: diets,
         dietsPicked: dietsPicked,
+        moments: moments,
       );
+
+  /// Where the video shows each step.
+  final List<Moment?>? moments;
+
+  Moment? momentOf(int step) => video != null && moments != null && step < moments!.length ? moments![step] : null;
 
   /// The kind of dish, and whether the owner picked it rather than the server.
   final String category;
@@ -559,6 +584,28 @@ class PlanEntry {
   final String day;
   final String slot;
   final String note;
+  final RecipeSummary? recipe;
+}
+
+/// A meal "Plan my week" suggests; nothing is planned yet.
+class MealIdea {
+  MealIdea({required this.day, required this.slot, required this.why, this.recipe});
+
+  factory MealIdea.fromJson(Map<String, dynamic> json) {
+    final recipe = json['recipe'];
+    return MealIdea(
+      day: _str(json['day']),
+      slot: _str(json['slot']),
+      why: _str(json['why']),
+      recipe: recipe is Map ? RecipeSummary.fromJson(Map<String, dynamic>.from(recipe)) : null,
+    );
+  }
+
+  final String day;
+  final String slot;
+
+  /// "Shares yogurt with Monday", or nothing.
+  final String why;
   final RecipeSummary? recipe;
 }
 

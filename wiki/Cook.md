@@ -32,6 +32,14 @@ Weights and liquids convert directly. Cups and spoons of common ingredients (flo
 <img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/05c_pick_timer.png" width="32%" alt="Picking any time">
 </p>
 
+### See a step in the video
+
+A recipe saved with its video has a **See it** button on the steps, with the time in the video. It plays just that bit, again and again, until you close it; **Play on from here** goes on with the rest. It is under **Steps** on the recipe page and in cooking mode.
+
+Recipes you save now get this by themselves, a minute or so after they're saved. For older ones open **Steps** and tap **Find each step in the video**. Not every step is shown in every video: those have no button.
+
+It needs an [AI](Smart-import). One that can look at pictures (ChatGPT, Gemini, Claude, or a vision model in Ollama) finds the most; it also uses what is said in the video. Finding the steps of an older recipe is one AI use.
+
 ### Timers
 
 When a step has a time in it ("simmer for 20 minutes"), a **Start 20 min** button appears under it, in the **Steps** tab and in cooking mode, also when the time is written in words ("twenty-five minutes"). Cooking mode also always has **Set a timer** (or **Other time**), for any time you like. The timer rings like an alarm, also with Dishstash closed or the phone locked, until you tap **Stop**. For "10 to 12 minutes" it runs for 10, so you look in time. Several can run at once; they show at the bottom of the app.

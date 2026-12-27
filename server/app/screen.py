@@ -70,9 +70,26 @@ def _change(one: Image.Image, other: Image.Image) -> int:
 NOTHING_NEW = 14
 
 
+_taken: dict[str, tuple[list[tuple[float, bytes]], float]] = {}  # the last few videos' stills, for moments.py
+
+
+def taken(name: str) -> tuple[list[tuple[float, bytes]], float] | None:
+    """The stills just taken of this video, once."""
+    return _taken.pop(name, None)
+
+
 def stills(video: Path) -> tuple[list[bytes], float]:
-    """JPEGs of what the video shows, in order, and its length in seconds. Raises OSError, ValueError or
-    subprocess.SubprocessError when the video can't be read."""
+    """JPEGs of what the video shows, in order, and its length in seconds."""
+    found = stills_at(video)
+    while len(_taken) >= 4:
+        _taken.pop(next(iter(_taken)))
+    _taken[video.name] = found
+    return [data for _, data in found[0]], found[1]
+
+
+def stills_at(video: Path) -> tuple[list[tuple[float, bytes]], float]:
+    """The same, each with its second. Raises OSError, ValueError or subprocess.SubprocessError when the video can't
+    be read."""
     seconds = _seconds(video)
     taken = min(MOST * 2, max(FEWEST, round(seconds / SECONDS_EACH)))
     rate = taken / max(seconds, 1.0)
@@ -83,16 +100,17 @@ def stills(video: Path) -> tuple[list[bytes], float]:
              "-vf", f"fps={rate:.5f},scale={SIDE}:{SIDE}:force_original_aspect_ratio=decrease", "-frames:v", str(taken + 1),
              "-q:v", "4", f"{folder}/%04d.jpg"],
             capture_output=True, timeout=240, check=True)
-        found: list[tuple[Image.Image, bytes]] = []
-        for file in sorted(Path(folder).glob("*.jpg")):
+        found: list[tuple[Image.Image, float, bytes]] = []
+        for number, file in enumerate(sorted(Path(folder).glob("*.jpg"))):
             data = file.read_bytes()
             gray = Image.open(io.BytesIO(data)).convert("L")
             small = gray.resize((max(1, gray.width // 4), max(1, gray.height // 4)), Image.BOX)
             if found and _change(small, found[-1][0]) < NOTHING_NEW:
                 continue
-            found.append((small, data))
+            # ffmpeg gives still n the last frame that rounds to it, so it shows half a still later than n / rate
+            found.append((small, min(seconds, (number + 0.5) / rate) if number else 0.0, data))
     # Picking the "most different" ones instead lost words: a moving camera changes more than a new line of text does.
-    return [data for _, data in ai_providers.spread(found, MOST)], seconds
+    return [(at, data) for _, at, data in ai_providers.spread(found, MOST)], seconds
 
 
 def _lines(values) -> list[str]:

@@ -10,6 +10,7 @@ import { shortTime, spokenTime, timeInWords, timesIn } from '../logic/times.js';
 import { grouped, ingredientIcon, neat } from '../logic/text.js';
 import { amountFor } from './recipe.js';
 import { startTimer, stopTimer, timers } from './timers.js';
+import { SeeIt, StepVideo } from './moments.js';
 
 /** Reads a step aloud: an AI's voice when the server has one, else the browser's own. */
 function useVoice(id, language) {
@@ -264,11 +265,12 @@ function Steps({ recipe, original, language }) {
       <${IconButton} icon="list" size=${23} class="narrow-only" label="Ingredients" onClick=${() => setShowing('ingredients')} /></header>
     <div class="cook-main"><aside><h2>Ingredients</h2>${ingredients}</aside>
       <main>${at < last ? html`<div class="step" key=${at}><p class="step-number"><b>${at + 1}</b><span>of ${last}</span></p>${steps[at].group && html`<${Words} as="h3">${steps[at].group}</${Words}>`}<${Words} as="p" class="step-text">${text}</${Words}>
-          <div class="step-tools">${times.map((seconds) => html`<${Button} kind="main" icon="timer" onClick=${() => startTimer(seconds, `Step ${at + 1}, ${recipe.title}`)}>Start ${shortTime(seconds)}</${Button}>`)}
+          <div class="step-tools"><${SeeIt} moment=${original.step_moments?.[at]} onClick=${() => { voice.stop(); setShowing('video'); }} />${times.map((seconds) => html`<${Button} kind="main" icon="timer" onClick=${() => startTimer(seconds, `Step ${at + 1}, ${recipe.title}`)}>Start ${shortTime(seconds)}</${Button}>`)}
             <${Button} icon="timer" onClick=${() => setShowing('timer')}>${times.length ? 'Other time' : 'Set a timer'}</${Button}>${aloud && html`<${Button} icon="volume-2" busy=${voice.reading} onClick=${() => { voice.read(text); }}>Read again</${Button}>`}</div></div>`
         : html`<div class="step finished"><span class="empty-icon"><${Icon} name="cooking-pot" size=${34} /></span><h2>${last ? "That's the last step" : 'This recipe has no steps written down'}</h2><p>${last ? 'Enjoy it.' : 'The ingredients are here, and the video shows how when there is one.'}</p><${Button} kind="main" onClick=${done}>I cooked it</${Button}></div>`}</main></div>
     ${ear.on && html`<p class="hearing" role="status"><span class="hearing-dot" />${told || (apple && voice.reading ? 'Reading. I listen when the step is read.' : 'Say next, back, repeat, ingredients, “timer ten minutes” or stop')}</p>`}
     <footer><${Button} icon="chevron-left" disabled=${at === 0} onClick=${() => move(-1)}>Back</${Button}><${Button} kind="main" disabled=${at >= last} onClick=${() => move(1)}>${at === last - 1 ? 'Finish' : 'Next step'}</${Button}></footer>
+    ${showing === 'video' && html`<${StepVideo} video=${original.video} moment=${original.step_moments[at]} number=${at + 1} text=${text} onClose=${() => setShowing(null)} />`}
     ${showing === 'ingredients' && html`<${Dialog} title="Ingredients" onClose=${() => setShowing(null)}>${ingredients}</${Dialog}>`}
     ${showing === 'hands' && html`<${Dialog} title="Cook hands-free" onClose=${() => setShowing(null)} actions=${html`<${Button} kind="main" icon="mic" onClick=${() => { remember.set('hands-told', true); setShowing(null); hands(); }}>Start listening</${Button}>`}>
       <p>Each step is read aloud. ${apple ? 'Once it has been read, say what you want' : 'Say what you want at any moment'}:</p>

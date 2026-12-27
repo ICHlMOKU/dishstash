@@ -8,7 +8,7 @@ import secrets
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from . import ai_providers, categories, db, diets, images, logins, quota, store, videos
+from . import ai, ai_providers, categories, db, diets, images, logins, moments, quota, settings, store, videos
 from .importers import ImportFailed, pipeline
 
 log = logging.getLogger("dishstash.jobs")
@@ -162,6 +162,8 @@ def _work(job_id: str, user_id: int, kind: str, payload, folder_id: int | None) 
             quota.note(f"Read with {whose}.")
         if quota.ai_was_used() or asked:
             quota.count_ai(user_id)
+        if recipe.get("video") and recipe.get("steps") and quota.ai_ok() and ai.configured() and settings.transcribe_enabled():
+            moments.start(recipe_id, user_id)  # part of reading the video, so not another AI use
         # "Read without AI: today's AI limit is used up." and the like, shown on the import card
         _set(job_id, status="done", recipe_id=recipe_id, message=quota.notes())
     except ImportFailed as exc:

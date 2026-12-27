@@ -363,8 +363,8 @@ def test_speech_is_written_down_from_the_saved_video(monkeypatch, tmp_path):
     media.write_bytes(b"\x00\x00\x00\x18ftypmp42")
 
     class Segment:
-        def __init__(self, text):
-            self.text = text
+        def __init__(self, text, start, end):
+            self.text, self.start, self.end = text, start, end
 
     class Info:
         language = "fa"
@@ -372,10 +372,12 @@ def test_speech_is_written_down_from_the_saved_video(monkeypatch, tmp_path):
     class Model:
         def transcribe(self, path, **kwargs):
             assert path == str(media)
-            return iter([Segment(" حرارت از اول بالا "), Segment("بعد کره و زعفران")]), Info()
+            return iter([Segment(" حرارت از اول بالا ", 0.5, 3.0), Segment("بعد کره و زعفران", 3.0, 6.0)]), Info()
 
     monkeypatch.setattr(social, "_get_whisper", lambda: Model())
     assert social.transcribe(media) == "حرارت از اول بالا بعد کره و زعفران"
+    assert [(start, end) for start, end, _ in social.heard("media.mp4")] == [(0.5, 3.0), (3.0, 6.0)]
+    assert social.heard("media.mp4") is None  # handed over once
 
 
 def test_language_rule():

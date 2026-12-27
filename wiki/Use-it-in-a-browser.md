@@ -43,7 +43,7 @@ It opens in Safari, so sign in there once too. Settings → This device has the 
 - **Timers:** allow notifications and they also ring with the page closed.
 - **Without internet:** recipes, folders, the plan and lists open with no signal, and ticks are sent later. Signing out removes the copy from that device.
 - **Folders, groceries and people:** as in the app, with sharing by link.
-- **Meal plan:** the whole week beside each other on a computer. Drag a meal to another day.
+- **Meal plan:** the whole week beside each other on a computer. Drag a meal to another day, or let [Plan my week](Groceries-meal-plan-and-folders#plan-my-week) fill it.
 - **Settings:** all of them. [Smart import](Smart-import), [People](People), [Storage](Storage), [Backups](Backups) and [Logs](Logs-and-troubleshooting) are where they are in the app.
 
 ## What the Android app does better

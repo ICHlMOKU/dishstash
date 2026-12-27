@@ -16,6 +16,7 @@ import '../util/step_amounts.dart';
 import '../util/units.dart';
 import '../widgets/common.dart';
 import '../widgets/nutrition_card.dart';
+import '../widgets/see_it.dart';
 import '../widgets/timer_sheet.dart';
 import '../widgets/timers_bar.dart';
 import '../widgets/translate_sheet.dart';
@@ -54,8 +55,57 @@ class _RecipeScreenState extends State<RecipeScreen> {
   bool _checkingWeights = false;
   Timer? _weighPoll;
 
+  /// Looking for each step in the video: the server can and nobody did yet, or it's busy with it.
+  bool _canFind = false;
+  bool _finding = false;
+  Timer? _findPoll;
+
+  /// A recipe that was just saved is still being looked through; one from before can be, with a tap.
+  Future<void> _checkMoments({bool told = false}) async {
+    final recipe = _recipe;
+    final state = AppScope.read(context);
+    if (recipe == null || recipe.video == null || recipe.steps.isEmpty || recipe.moments != null || !state.aiEnabled) return;
+    Map answer;
+    try {
+      answer = await state.api.get('/api/recipes/${recipe.id}/moments') as Map;
+    } catch (_) {
+      if (_finding) _findAgainSoon(told); // a missed check; a server from before this feature is simply not asked again
+      return;
+    }
+    if (!mounted) return;
+    final working = answer['status'] == 'working';
+    setState(() {
+      _finding = working;
+      _canFind = !working;
+    });
+    if (working) return _findAgainSoon(true);
+    if (answer['moments'] is List) await _load();
+    if (told && mounted && '${answer['message'] ?? ''}'.isNotEmpty) showMessage(context, '${answer['message']}');
+  }
+
+  void _findAgainSoon(bool told) {
+    _findPoll?.cancel();
+    _findPoll = Timer(const Duration(seconds: 3), () {
+      if (!mounted) return;
+      appInForeground ? unawaited(_checkMoments(told: told)) : _findAgainSoon(told);
+    });
+  }
+
+  Future<void> _findMoments() async {
+    setState(() => _finding = true);
+    try {
+      await AppScope.read(context).api.post('/api/recipes/${widget.recipeId}/moments', const {});
+      if (mounted) await _checkMoments(told: true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _finding = false);
+      showError(context, e);
+    }
+  }
+
   @override
   void dispose() {
+    _findPoll?.cancel();
     _weighPoll?.cancel();
     super.dispose();
   }
@@ -120,6 +170,7 @@ class _RecipeScreenState extends State<RecipeScreen> {
         _error = null;
       });
       unawaited(_weighIfNeeded());
+      if (!_finding) unawaited(_checkMoments());
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = e.toString());
@@ -538,7 +589,30 @@ class _RecipeScreenState extends State<RecipeScreen> {
     if (recipe.steps.isEmpty) {
       return [Text('No steps in this recipe yet.', style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant))];
     }
-    final widgets = <Widget>[];
+    final widgets = <Widget>[
+      if (recipe.moments == null && _finding)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 14),
+          child: Row(
+            children: [
+              const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.5)),
+              const SizedBox(width: 12),
+              Expanded(child: Text('Finding each step in the video. You can keep reading.', style: theme.textTheme.bodySmall)),
+            ],
+          ),
+        )
+      else if (recipe.moments == null && _canFind)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 14),
+          child: OutlinedButton.icon(
+            key: const ValueKey('find-moments'),
+            style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+            onPressed: _findMoments,
+            icon: const Icon(Icons.play_circle_outline_rounded),
+            label: const Text('Find each step in the video'),
+          ),
+        ),
+    ];
     String? group;
     for (var i = 0; i < recipe.steps.length; i++) {
       final step = recipe.steps[i];
@@ -583,7 +657,11 @@ class _RecipeScreenState extends State<RecipeScreen> {
                           style: theme.textTheme.bodyLarge,
                         ),
                       ),
-                      StepTimers(step: step.text, label: 'Step ${i + 1} · ${recipe.title}'),
+                      StepTimers(
+                        step: step.text,
+                        label: 'Step ${i + 1} · ${recipe.title}',
+                        first: SeeIt.of(recipe, i, showStep(step.text, factor: _factor, units: units)),
+                      ),
                     ],
                   ),
                 ),

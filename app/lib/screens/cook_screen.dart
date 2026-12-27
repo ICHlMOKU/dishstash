@@ -15,6 +15,7 @@ import '../util/step_voice.dart';
 import '../util/units.dart';
 import '../util/voice_commands.dart';
 import '../widgets/common.dart';
+import '../widgets/see_it.dart';
 import '../widgets/timer_sheet.dart';
 import '../widgets/timers_bar.dart';
 import '../widgets/translate_sheet.dart';
@@ -525,6 +526,7 @@ class _CookScreenState extends State<CookScreen> {
                 spacing: 10,
                 runSpacing: 8,
                 children: [
+                  if (_page > 0) ?SeeIt.of(widget.recipe, _page - 1, _stepText(_page), onOpen: _handsFree ? _stopHandsFree : null),
                   for (final time in times)
                     ActionChip(
                       avatar: const Icon(Icons.timer_outlined, size: 20),

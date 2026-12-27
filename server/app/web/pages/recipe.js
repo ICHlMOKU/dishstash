@@ -8,6 +8,7 @@ import { shortTime, timesIn } from '../logic/times.js';
 import { addDays, count, dayKey, dayLabel, grouped, ingredientIcon, minutesText, neat, SOURCES } from '../logic/text.js';
 import { startTimer } from './timers.js';
 import { NutritionCard, useNutrition } from './nutrition.js';
+import { SeeIt, StepVideo, useMoments } from './moments.js';
 
 const SLOTS = ['Breakfast', 'Lunch', 'Dinner', 'Snack'];
 const cooking = new Map(); // recipe → how much of it is being cooked, kept while you look around
@@ -47,6 +48,8 @@ export function Recipe({ id }) {
   const [picked, setPicked] = useState(new Set());
   const measure = units.use();
   const nutrition = useNutrition(original, change);
+  const moments = useMoments(original, change, session.get()?.ai_enabled);
+  const [seeing, setSeeing] = useState(null); // the step shown in the video
   const setFactor = (next) => { cooking.set(id, next); setFactorNow(next); };
   useEffect(() => { setTold(null); setPicked(new Set()); setFactorNow(amountFor(id)); setTab('ingredients'); }, [id]);
   useEffect(() => { document.title = original ? `${original.title} · Dishstash` : 'Dishstash'; }, [original?.title]);
@@ -78,6 +81,7 @@ export function Recipe({ id }) {
     ai && null,
     recipe.can_edit ? { icon: 'pencil', label: 'Edit', run: () => go(`/recipes/${id}/edit`) }
       : { icon: 'copy', label: 'Save a copy to your recipes', run: () => attempt(async () => { const copy = await api.post(`${path}/copy`); changed(); go(`/recipes/${copy.id}`); say('Copied to your recipes.'); }) },
+    moments.start && !moments.working && { icon: 'play', label: 'Find the steps in the video', run: () => { moments.start(); setTab('steps'); } },
     recipe.can_edit && recipe.video && { icon: 'video-off', label: 'Delete the video', run: () => setOpen('video') },
     recipe.can_edit && { icon: 'trash-2', label: 'Delete recipe', danger: true, run: () => setOpen('delete') },
   ];
@@ -111,15 +115,16 @@ export function Recipe({ id }) {
             <img src=${picture('ingredients', ingredientIcon(original.ingredients[i]?.text ?? line.text))} alt="" loading="lazy" /><${Words} class="what">${what}</${Words}><b dir="auto">${neat(much)}</b></label></li>`; })}</ul>`)}
         ${recipe.ingredients.length > 0 && html`<${ToGroceries} recipe=${original} picked=${[...picked]} factor=${factor} language=${told?.language} done=${() => setPicked(new Set())} />`}
       </section>
-      <section class="method" aria-label="Steps"><h2>Steps</h2>${!recipe.steps.length && html`<p class="hint">No steps written down.${recipe.video ? ' The video shows how.' : ''}</p>`}
+      <section class="method" aria-label="Steps"><h2>Steps</h2>${moments.working ? html`<p class="finding"><span class="spin" />Finding each step in the video. You can keep reading.</p>` : moments.start && html`<button type="button" class="finding" onClick=${moments.start}><${Icon} name="play" size=${18} />Find each step in the video</button>`}${!recipe.steps.length && html`<p class="hint">No steps written down.${recipe.video ? ' The video shows how.' : ''}</p>`}
         ${grouped(recipe.steps).map(([group, lines]) => html`${group && html`<${Words} as="h3">${group}</${Words}>`}<ol>${lines.map(([line, i]) => html`<li key=${i} value=${i + 1}><${Words} as="p">${showStep(line.text, { factor, units: measure })}</${Words}>
-          ${timesIn(line.text).slice(0, 3).map((seconds) => html`<${Button} small icon="timer" onClick=${() => startTimer(seconds, `Step ${i + 1}, ${recipe.title}`)}>Start ${shortTime(seconds)}</${Button}>`)}</li>`)}</ol>`)}</section>
+          <${SeeIt} small moment=${original.step_moments?.[i]} onClick=${() => setSeeing(i)} />${timesIn(line.text).slice(0, 3).map((seconds) => html`<${Button} small icon="timer" onClick=${() => startTimer(seconds, `Step ${i + 1}, ${recipe.title}`)}>Start ${shortTime(seconds)}</${Button}>`)}</li>`)}</ol>`)}</section>
       <section class="notes" aria-label="Notes">
         <${NutritionCard} estimate=${original.nutrition_estimate} written=${original.nutrition} factor=${factor} servings=${recipe.servings} working=${nutrition.working} onStart=${ai && nutrition.start} />
         ${recipe.notes && html`<div class="note-text"><h2>Notes</h2><${Words} as="p">${recipe.notes}</${Words}></div>`}
         ${recipe.folders.length > 0 && html`<div class="in-folders"><h2>In your folders</h2><div class="pills">${recipe.folders.map((folder) => html`<a class="pill" href=${`/folders/${folder.id}`}><${Icon} name="folder" size=${17} /><span>${folder.name}</span></a>`)}</div></div>`}
         ${!recipe.can_edit && html`<p class="hint">This is ${recipe.owner_name}'s recipe. Save a copy to change it.</p>`}</section>
     </div>
+    ${seeing != null && html`<${StepVideo} video=${original.video} moment=${original.step_moments[seeing]} number=${seeing + 1} text=${showStep(recipe.steps[seeing].text, { factor, units: measure })} onClose=${() => setSeeing(null)} />`}
     ${open === 'folders' && html`<${Folders} recipe=${original} onClose=${close} onChange=${load} />`}
     ${open === 'plan' && html`<${PlanIt} recipe=${original} onClose=${close} />`}
     ${open === 'note' && html`<${Note} note=${recipe.my_note} onSave=${(note) => mark({ note })} onClose=${close} />`}

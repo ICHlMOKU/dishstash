@@ -3,6 +3,21 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.26.0] - 2026-12-28
+
+### Added
+- **Plan my week**, on the Plan page. Pick the days, the meals, a diet and how long you want to cook, or just type it
+  ("something light on Monday, eating out Friday"), and Dishstash fills the week from your own recipes. It looks for dishes
+  that share fresh ingredients, so you buy less, and says which. Swap or take out any of them, then put them all on your
+  plan, and the ingredients on your grocery list. An AI makes the best weeks; without one, simple rules do it.
+- **See a step in the video.** Steps have a **See it** button that plays just that bit of the video, over and over, in the
+  recipe and in cooking mode. New recipes with a video get it by themselves; for the ones you have, tap **Find each step in
+  the video** under Steps. It needs an AI.
+- Both are in the app and in the browser.
+
+### Changed
+- The app needs the server of this version for these two.
+
 ## [1.25.0] - 2026-12-28
 
 ### Added

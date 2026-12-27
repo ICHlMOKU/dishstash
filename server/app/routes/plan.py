@@ -5,9 +5,10 @@ from __future__ import annotations
 from datetime import date, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
-from .. import auth, db, store
+from .. import ai, ai_providers, auth, db, diets, quota, store, weekplan
 from .groceries import add_recipe_to_list
 
 router = APIRouter(prefix="/api")
@@ -91,6 +92,64 @@ def add_entry(body: PlanBody, user=Depends(auth.current_user)):
         (user["id"], _day(body.day), _slot(body.slot), body.recipe_id, body.note.strip()[:200], db.now()),
     )
     return {"id": cursor.lastrowid}
+
+
+class Shown(BaseModel):
+    day: str
+    recipe_id: int
+
+
+class IdeasBody(BaseModel):
+    days: list[str] = Field(min_length=1, max_length=14)
+    slots: list[str] = Field(["Dinner"], min_length=1, max_length=4)
+    diets: list[str] = []
+    max_minutes: int = Field(0, ge=0, le=1440)
+    wish: str = Field("", max_length=400)
+    # one other idea for one meal: what else is on the screen, and what was already turned down
+    others: list[Shown] = Field([], max_length=60)
+    avoid: list[int] = Field([], max_length=300)
+    quick: bool = False
+
+
+def _ideas_for(user_id: int, body: IdeasBody, meals, with_ai: bool) -> dict:
+    rows = db.all_rows(f"SELECT r.* FROM recipes r WHERE {store.visible_recipe_sql()} LIMIT 2000", {"uid": user_id})
+    marks = store.marks(user_id)
+    with ai_providers.acting_for(user_id):
+        found = weekplan.ideas(user_id, meals, diets.valid(body.diets), body.max_minutes, " ".join(body.wish.split()),
+                               [(_day(o.day), o.recipe_id) for o in body.others], set(body.avoid), with_ai and ai.configured(), rows, marks, strict=body.quick)
+    if found["by_ai"]:
+        quota.count_ai(user_id)
+    return {"by_ai": found["by_ai"], "notes": found["notes"], "ideas": [
+        {"day": m["day"], "slot": m["slot"], "why": m["why"], "recipe": store.recipe_summary(m["dish"].row, marks.get(m["dish"].id)) if m["dish"] else None}
+        for m in found["meals"]]}
+
+
+@router.post("/plan/ideas")
+async def plan_ideas(body: IdeasBody, user=Depends(auth.current_user)):
+    """Meals for the open places of a week, from this person's own recipes. Nothing is planned yet."""
+    meals = [(day, slot) for day in sorted({_day(d) for d in body.days}) for slot in SLOTS if slot in {_slot(s) for s in body.slots}]
+    refusal = quota.ai_refusal(user["id"])
+    found = await run_in_threadpool(_ideas_for, user["id"], body, meals, not body.quick and refusal is None)
+    if refusal and not body.quick:
+        found["notes"].append(f"Planned without AI. {refusal}")
+    return found
+
+
+class ManyBody(BaseModel):
+    meals: list[PlanBody] = Field(min_length=1, max_length=60)
+
+
+@router.post("/plan/many")
+def add_many(body: ManyBody, user=Depends(auth.current_user)):
+    """The whole week at once: every meal, or none when one of them can't be planned."""
+    rows = []
+    for meal in body.meals:
+        if not meal.recipe_id:
+            raise HTTPException(400, "Pick a recipe for every meal.")
+        store.get_visible_recipe(meal.recipe_id, user["id"])
+        rows.append((user["id"], _day(meal.day), _slot(meal.slot), meal.recipe_id, "", db.now()))
+    ids = [db.execute("INSERT INTO meal_plan (user_id, day, slot, recipe_id, note, created_at) VALUES (?, ?, ?, ?, ?, ?)", row).lastrowid for row in rows]
+    return {"ids": ids}
 
 
 @router.put("/plan/{entry_id}")

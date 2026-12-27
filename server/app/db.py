@@ -262,6 +262,9 @@ def init() -> None:
     for column, kind in (("diets", "TEXT NOT NULL DEFAULT '[]'"), ("diets_from", "TEXT NOT NULL DEFAULT ''"), ("diets_ai", "TEXT")):
         if column not in columns:
             c.execute(f"ALTER TABLE recipes ADD COLUMN {column} {kind}")
+    # where in its video each step is (moments.py)
+    if "step_moments" not in columns:
+        c.execute("ALTER TABLE recipes ADD COLUMN step_moments TEXT")
     # per-person limits the admin sets (empty: no limit)
     user_columns = [row[1] for row in c.execute("PRAGMA table_info(users)")]
     if "ai_daily_limit" not in user_columns:

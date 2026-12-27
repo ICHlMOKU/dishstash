@@ -126,6 +126,9 @@ def _match(have: str, line: str) -> bool:
     return True
 
 
+names = _names  # also for planning a week (weekplan.py)
+
+
 def staple(text: str) -> bool:
     return _plain(text) in _STAPLES
 

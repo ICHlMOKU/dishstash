@@ -12,7 +12,7 @@ from fastapi import APIRouter, Body, Depends, File, HTTPException, Request, Resp
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
-from .. import ai, ai_providers, auth, categories, cloud, db, diets, fridge, images, nutrition, quota, speech, store, translate, videos
+from .. import ai, ai_providers, auth, categories, cloud, db, diets, fridge, images, moments, nutrition, quota, speech, store, translate, videos
 
 router = APIRouter(prefix="/api")
 log = logging.getLogger("dishstash.recipes")
@@ -44,7 +44,7 @@ def list_recipes(q: str = "", sort: str = "new", scope: str = "mine", user=Depen
 
 def _tag(row, mark: dict) -> str:
     """Changes whenever what the phone keeps of this recipe would."""
-    parts = [row["updated_at"], row["image"], row["video"], row["nutrition_estimate"], row["share_token"], row["category"], row["diets"], sorted(mark.items(), key=str)]
+    parts = [row["updated_at"], row["image"], row["video"], row["nutrition_estimate"], row["step_moments"], row["share_token"], row["category"], row["diets"], sorted(mark.items(), key=str)]
     return hashlib.sha256(json.dumps(parts, default=str).encode()).hexdigest()[:16]
 
 
@@ -452,3 +452,28 @@ def nutrition_status(recipe_id: int, user=Depends(auth.current_user)):
     except ValueError:
         state["estimate"] = None
     return state
+
+
+@router.post("/recipes/{recipe_id}/moments")
+def find_moments(recipe_id: int, user=Depends(auth.current_user)):
+    """Start looking for each step in the recipe's video; the app then asks for the status."""
+    row = store.get_visible_recipe(recipe_id, user["id"])
+    if not row["video"] or not json.loads(row["steps"] or "[]"):
+        raise HTTPException(400, "This recipe has no video or no steps.")
+    with ai_providers.acting_for(user["id"]):
+        if not ai.configured():
+            raise HTTPException(503, ai_providers.missing_message())
+    refusal = quota.ai_refusal(user["id"])
+    if refusal:
+        raise HTTPException(429, refusal)
+    already = moments.status(recipe_id).get("status") == "working"
+    started = moments.start(recipe_id, user["id"])
+    if not already:
+        quota.count_ai(user["id"])
+    return {**started, "moments": moments.shown(row)}
+
+
+@router.get("/recipes/{recipe_id}/moments")
+def moments_status(recipe_id: int, user=Depends(auth.current_user)):
+    row = store.get_visible_recipe(recipe_id, user["id"])
+    return {**moments.status(recipe_id), "moments": moments.shown(row)}

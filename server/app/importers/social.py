@@ -580,13 +580,25 @@ def _get_whisper():
         return _whisper_model
 
 
+_heard: dict[str, list[tuple[float, float, str]]] = {}  # the last few videos' talk with its times, for moments.py
+
+
+def heard(name: str) -> list[tuple[float, float, str]] | None:
+    """What was just heard in this video, as (from, to, words) in seconds, once."""
+    return _heard.pop(name, None)
+
+
 def transcribe(media: Path) -> str:
     """Write down what is said in a saved video. Returns '' on any problem."""
     started = time.monotonic()
     try:
         model = _get_whisper()
         segments, info = model.transcribe(str(media), vad_filter=True, beam_size=1)
-        text = " ".join(segment.text.strip() for segment in segments)
+        said = [(float(segment.start), float(segment.end), segment.text.strip()) for segment in segments]
+        text = " ".join(words for _, _, words in said)
+        while len(_heard) >= 4:
+            _heard.pop(next(iter(_heard)))
+        _heard[media.name] = said
     except Exception as exc:
         log.warning("Couldn't transcribe %s: %s", media.name, exc)
         return ""

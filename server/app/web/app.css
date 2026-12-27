@@ -404,6 +404,19 @@ input[type=checkbox]:checked { opacity: 1; border-color: var(--saffron); backgro
 .add-meal { display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 46px; border-radius: 16px; color: var(--muted); font-weight: 600; font-size: .875rem; margin-top: auto; }
 .add-meal:hover { background: var(--sage); color: var(--ink); }
 
+/* Plan my week */
+.day-row { display: grid !important; grid-template-columns: repeat(7, 1fr); gap: 8px !important; }
+.day-row button { display: grid; justify-items: center; gap: 1px; padding: 9px 0 10px; border-radius: 16px; background: var(--sage); transition: background .15s; } .day-row span { font-size: .8125rem; font-weight: 600; opacity: .7; } .day-row b { font: 800 1.1875rem/1.2 var(--title); }
+.day-row button:hover { background: var(--line); } .day-row .on, .day-row .on:hover { background: var(--ink); color: var(--page); }
+.ideas section { padding: 6px 0 10px; } .ideas section + section { border-top: 1px solid var(--line); padding-top: 14px; } .ideas h3 { font-size: 1rem; color: var(--muted); margin-bottom: 4px; }
+.idea { display: flex; align-items: center; gap: 14px; padding: 6px 0; } .idea .photo { width: 64px; height: 64px; border-radius: 16px; flex: none; } .idea > span:nth-child(2) { flex: 1; min-width: 0; display: grid; line-height: 1.35; } .idea strong { overflow-wrap: anywhere; } .idea .why { color: var(--good); } .idea .icon-button { width: 40px; height: 40px; margin-left: -8px; color: var(--muted); }
+
+/* A step in the video */
+.finding { display: flex; align-items: center; gap: 11px; margin-top: 16px; color: var(--link); font-weight: 700; font-size: .9375rem; min-height: 32px; } p.finding { color: var(--muted); font-weight: 600; }
+.see-it .icon { fill: currentColor; } .method .see-it { background: var(--glow); color: var(--on-glow); }
+.step-video { display: block; width: 100%; max-height: 54vh; border-radius: 22px; background: #000; cursor: pointer; }
+.dialog-content > .step-video-text { color: var(--ink); font-size: 1.0625rem; margin: 18px 0 0; }
+
 /* Windows, menus, messages */
 .dialog { border: 0; padding: 0; background: none; color: inherit; width: min(560px, calc(100vw - 32px)); max-width: none; max-height: none; margin: auto; overflow: visible; }
 .dialog.wide { width: min(760px, calc(100vw - 32px)); }

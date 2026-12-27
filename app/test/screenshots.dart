@@ -70,6 +70,7 @@ final _detail = {
   'description': 'Saffron and lemon chicken skewers, charred on the grill and served with buttery rice.',
   'image': '/images/1.jpg',
   'video': '/videos/1.mp4',
+  'step_moments': [{'at': 4.2, 'to': 15}, {'at': 15, 'to': 23.5}, {'at': 31.6, 'to': 44}, null],
   'source_url': 'https://www.instagram.com/p/example/',
   'source_kind': 'instagram',
   'author': 'saffron.kitchen',
@@ -231,6 +232,38 @@ List<Map<String, dynamic>> _plan() {
     {'id': 8, 'day': day(5), 'slot': 'Dinner', 'note': '', 'recipe': recipe(4)},
   ];
 }
+
+/// What the fake server suggests for a week, and what the app asked it.
+Map<String, dynamic> _weekIdeas() {
+  final monday = startOfWeek(DateTime.now());
+  String day(int offset) => dayKey(DateTime(monday.year, monday.month, monday.day + offset));
+  Map<String, dynamic> idea(int offset, int recipe, String why) => {'day': day(offset), 'slot': 'Dinner', 'why': why, 'recipe': _recipes[recipe]};
+  return {
+    'by_ai': true,
+    'notes': ['1 meal is already planned and left as it is.'],
+    'ideas': [
+      idea(0, 2, 'Shares lemon and yogurt with Sunday'),
+      idea(1, 4, ''),
+      idea(2, 3, 'Shares butter with Tuesday'),
+      idea(3, 8, 'Shares fresh herbs with Saturday'),
+      {'day': day(4), 'slot': 'Dinner', 'why': '', 'recipe': null},
+      idea(5, 1, 'Shares fresh herbs with Thursday'),
+    ],
+  };
+}
+
+Map<String, dynamic> _anotherIdea(Map<String, dynamic> ask) => {
+      'by_ai': false,
+      'notes': <String>[],
+      'ideas': [
+        {'day': (ask['days'] as List).single, 'slot': 'Dinner', 'why': '', 'recipe': _recipes[0]},
+      ],
+    };
+final _planAsks = <Map<String, dynamic>>[];
+
+/// The steps of recipe 9 in its video: nobody looked until the app asks.
+bool _looking = false;
+const _foundMoments = [{'at': 3.2, 'to': 12}];
 
 const _busyJob = {
   'id': 'job1',
@@ -478,8 +511,13 @@ http.Client _fakeServer() {
       body = {'added': (sent['indexes'] as List?)?.length ?? 7};
     } else if (path == '/api/recipes') {
       body = _library;
+    } else if (path == '/api/recipes/9/moments') {
+      if (request.method == 'POST') _looking = true;
+      final done = _looking && request.method == 'GET';
+      body = {'status': done ? 'done' : (_looking ? 'working' : 'idle'), 'message': done ? 'Found 1 of 1 steps in the video.' : '',
+        'moments': done ? _foundMoments : null};
     } else if (path == '/api/recipes/9') {
-      body = _persian;
+      body = {..._persian, if (_looking) 'step_moments': _foundMoments};
     } else if (path.startsWith('/api/recipes/')) {
       body = {..._detail, ..._marks};
     } else if (request.method == 'POST' && path == '/api/imports') {
@@ -496,6 +534,13 @@ http.Client _fakeServer() {
       ];
     } else if (path.startsWith('/api/lists/')) {
       body = _list;
+    } else if (path == '/api/plan/ideas') {
+      final ask = jsonDecode(request.body) as Map<String, dynamic>;
+      _planAsks.add(ask);
+      body = ask['quick'] == true ? _anotherIdea(ask) : _weekIdeas();
+    } else if (path == '/api/plan/many') {
+      _planAsks.add(jsonDecode(request.body) as Map<String, dynamic>);
+      body = {'ids': [1]};
     } else if (path == '/api/plan') {
       body = {'slots': ['Breakfast', 'Lunch', 'Dinner', 'Snack'], 'start': '', 'days': 7, 'entries': _plan()};
     } else if (path == '/api/settings') {
@@ -642,6 +687,59 @@ void main() {
     await _shoot(tester, '07_meal_plan');
     await tester.tap(_tab('Groceries'));
     await _shoot(tester, '08_groceries');
+    await _finish(tester, state);
+  });
+
+  testWidgets('plan my week: choose, look at the ideas, swap one, take one out, put them on the plan', (tester) async {
+    await _prepare(tester);
+    final state = _state();
+    await tester.pumpWidget(_app(state, const HomeShell()));
+    await _settle(tester);
+    await tester.tap(_tab('Plan'));
+    await _settle(tester);
+    await tester.tap(find.byKey(const ValueKey('plan-week')));
+    await _shoot(tester, '07b_plan_my_week');
+    await tester.tap(find.text('30 min'));
+    await tester.tap(find.text('Keto'));
+    _planAsks.clear();
+    await tester.tap(find.text('Show me ideas'));
+    await _shoot(tester, '07c_week_ideas');
+    expect(_planAsks.single['slots'], ['Dinner']);
+    expect(_planAsks.single['max_minutes'], 30);
+    expect(_planAsks.single['diets'], ['keto']);
+    expect(find.text('Left open'), findsOneWidget, reason: 'a meal nothing fits is said, not hidden');
+
+    await tester.tap(find.byTooltip('Another idea').first);
+    await _settle(tester);
+    expect(find.text('Smoky Grilled Kebabs'), findsOneWidget);
+    expect(_planAsks.last['avoid'], [1], reason: 'the one turned down does not come back');
+    expect(_planAsks.last['others'], hasLength(4), reason: 'and none that is already on the screen');
+    await tester.tap(find.byTooltip('Take this one out').at(1));
+    await _settle(tester);
+    await tester.tap(find.text('Put on my plan'));
+    await _settle(tester);
+    expect(_planAsks.last['meals'], hasLength(4), reason: 'the open one is not planned');
+    expect(find.text('4 meals planned.'), findsOneWidget);
+    expect(find.text('Put on groceries'), findsOneWidget);
+    await _finish(tester, state);
+  });
+
+  testWidgets('steps in the video: a button on each that is shown, and looking for them in an older recipe', (tester) async {
+    await _prepare(tester);
+    final state = _state();
+    await tester.pumpWidget(_app(state, const RecipeScreen(recipeId: 9)));
+    await _settle(tester);
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -440));
+    await _settle(tester);
+    await tester.tap(find.text('Steps'));
+    await _settle(tester);
+    expect(find.text('Find each step in the video'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const ValueKey('find-moments')));
+    await _settle(tester);
+    await tester.tap(find.byKey(const ValueKey('find-moments')));
+    await _settle(tester);
+    expect(find.text('See it 0:03'), findsOneWidget);
+    expect(find.text('Find each step in the video'), findsNothing);
     await _finish(tester, state);
   });
 

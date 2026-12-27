@@ -1,13 +1,21 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:video_player/video_player.dart';
 
+import '../api/models.dart';
 import '../native.dart';
+import '../util/format.dart';
 
 /// Plays a saved post's video full screen: tap to pause or play, drag the bar to jump, close to go back.
+/// With a [moment], only that bit plays, again and again, with the step it shows underneath.
 class VideoScreen extends StatefulWidget {
-  const VideoScreen({super.key, required this.url});
+  const VideoScreen({super.key, required this.url, this.moment, this.title = '', this.text = ''});
 
   final String url;
+  final Moment? moment;
+
+  /// "Step 2", and what that step says.
+  final String title;
+  final String text;
 
   @override
   State<VideoScreen> createState() => _VideoScreenState();
@@ -17,12 +25,18 @@ class _VideoScreenState extends State<VideoScreen> {
   late final VideoPlayerController _video = VideoPlayerController.networkUrl(Uri.parse(widget.url));
   String? _error;
 
+  /// The bit that repeats, until "Play on from here".
+  late Moment? _only = widget.moment;
+  bool _jumping = false;
+
   @override
   void initState() {
     super.initState();
     _video.addListener(_changed);
     Native.keepScreenOn(true);
-    _video.initialize().then((_) {
+    _video.initialize().then((_) async {
+      if (!mounted) return;
+      if (_only != null) await _video.seekTo(_only!.from);
       if (!mounted) return;
       _video.setLooping(true);
       _video.play();
@@ -33,7 +47,17 @@ class _VideoScreenState extends State<VideoScreen> {
   }
 
   void _changed() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    final only = _only, value = _video.value;
+    if (only != null && value.isPlaying && !_jumping) {
+      // before it too: the video starts over when the bit is its end
+      final before = value.position < only.from - const Duration(milliseconds: 1500);
+      if (before || value.position >= only.to) {
+        _jumping = true;
+        _video.seekTo(only.from).whenComplete(() => _jumping = false);
+      }
+    }
+    setState(() {});
   }
 
   @override
@@ -43,6 +67,8 @@ class _VideoScreenState extends State<VideoScreen> {
     Native.keepScreenOn(false);
     super.dispose();
   }
+
+  static const _shade = [Shadow(blurRadius: 10), Shadow(blurRadius: 3)];
 
   void _toggle() {
     _video.value.isPlaying ? _video.pause() : _video.play();
@@ -88,7 +114,39 @@ class _VideoScreenState extends State<VideoScreen> {
                 onPressed: () => Navigator.of(context).pop(),
               ),
             ),
-            if (ready)
+            if (widget.title.isNotEmpty)
+              Positioned(
+                top: 16,
+                left: 60,
+                child: Text(widget.title, style: Theme.of(context).textTheme.titleLarge?.copyWith(color: Colors.white, shadows: _shade)),
+              ),
+            if (_only != null)
+              Positioned(
+                left: 20,
+                right: 20,
+                bottom: 20,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      widget.text,
+                      maxLines: 5,
+                      overflow: TextOverflow.ellipsis,
+                      textDirection: directionOf(widget.text),
+                      style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: Colors.white, shadows: _shade),
+                    ),
+                    if (ready) ...[
+                      const SizedBox(height: 14),
+                      FilledButton(
+                        style: FilledButton.styleFrom(backgroundColor: Colors.white24, foregroundColor: Colors.white),
+                        onPressed: () => setState(() => _only = null),
+                        child: const Text('Play on from here'),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            if (ready && _only == null)
               Positioned(
                 left: 16,
                 right: 16,
