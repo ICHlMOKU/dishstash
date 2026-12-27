@@ -1155,6 +1155,18 @@ void main() {
     await tester.tap(find.text('Save'));
     await _settle(tester);
     expect(_marks['my_note'], 'Double the saffron next time.');
+    // opened again for the picture: as it was written, not translated
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(_app(state, const RecipeScreen(recipeId: 1)));
+    await _settle(tester);
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -300));
+    await _settle(tester);
+    await tester.ensureVisible(find.text('Notes'));
+    await _settle(tester);
+    await tester.tap(find.text('Notes'));
+    await _settle(tester);
+    await tester.ensureVisible(find.byKey(const ValueKey('my-note')));
+    await _settle(tester);
     await _shoot(tester, '04j_my_note');
     _marks
       ..remove('translations')
