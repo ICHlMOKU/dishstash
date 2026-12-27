@@ -517,7 +517,7 @@ http.Client _fakeServer() {
       body = _library;
     } else if (path.endsWith('/ask')) {
       _questions.add(jsonDecode(request.body) as Map<String, dynamic>);
-      body = {'answer': 'Yes. Use the same amount of plain yogurt, and take the pan off the heat first so it does not split.'};
+      body = {'answer': 'Yes. Use the same amount of thick cream and a little more lemon juice, as the yogurt is what makes it tangy.'};
     } else if (path == '/api/recipes/9/moments') {
       if (request.method == 'POST') _looking = true;
       final done = _looking && request.method == 'GET';
@@ -785,7 +785,7 @@ void main() {
     await tester.enterText(find.byKey(const ValueKey('ask-field')), 'Can I use cream instead?');
     await tester.testTextInput.receiveAction(TextInputAction.send);
     await _shoot(tester, '05d_ask');
-    expect(find.textContaining('same amount of plain yogurt'), findsOneWidget);
+    expect(find.textContaining('same amount of thick cream'), findsOneWidget);
     expect(_questions.single['step'], 0);
     expect(_questions.single['servings'], '8 servings');
     expect((_questions.single['steps'] as List).last, contains('4 tbsp melted butter'), reason: 'the amounts being cooked');
