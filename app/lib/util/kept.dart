@@ -85,8 +85,8 @@ class Kept {
     } else if (_week(path, query) case final week? when data is Map) {
       _answers[week] = data;
       final weeks = _answers.keys.where((key) => key.startsWith('/api/plan?')).toList()..sort();
-      for (final old in weeks.where((key) => key != week).take(weeks.length - _weeks)) {
-        _answers.remove(old);
+      if (weeks.length > _weeks) {
+        weeks.where((key) => key != week).take(weeks.length - _weeks).toList().forEach(_answers.remove);
       }
       _save('answers');
     } else if (_keep.hasMatch(path) && _plain(query)) {

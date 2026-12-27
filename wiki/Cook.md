@@ -104,4 +104,4 @@ The **What's at home?** button on the Recipes tab. Type what you have (**chicken
 
 ## Without internet
 
-Your recipes and grocery lists are kept on the phone and open without a connection (in a shop with no signal, or when your server is off). Photos you've seen before show too; videos need the connection. Tick things off your list as usual: the ticks are sent when you're back online. Everything else you change needs the connection. Signing out removes the copy from the phone.
+Your recipes, your grocery lists and the week's meal plan are kept on the phone and open without a connection (in a shop with no signal, or when your server is off). Photos you've seen before show too; videos need the connection. Tick things off your list as usual: the ticks are sent when you're back online. Everything else you change needs the connection. Signing out removes the copy from the phone.

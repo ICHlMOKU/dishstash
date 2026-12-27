@@ -175,6 +175,8 @@ docker run -d --name dishstash --restart unless-stopped \
 | `UPDATE_YTDLP` | Updates the video downloader on every start so Instagram, TikTok, YouTube and Facebook keep working. Default `true`. |
 | `DISHSTASH_SETUP_CODE` | Optional: your own setup code for the first account. Empty: the server makes one. |
 | `TRUSTED_PROXIES` | Optional: which proxies may say who is really connecting, for sign-in limits. Default: this machine and the local network, which covers Cloudflare's tunnel and Nginx Proxy Manager. |
+| `TRANSCRIBE_VIDEOS` | `false` stops the server from writing down what's said in videos. Default `true`. |
+| `WHISPER_MODEL` | How well it listens: `tiny`, `base`, `small` or `medium`. Bigger is better and slower. Default `small`. |
 | `DISHSTASH_AUTO_BACKUP` | `false` turns the nightly backup off. Default on. |
 
 Check it's running: `http://<your-server>:8484/api/health` answers with `"app":"dishstash"` and its version. Never expose Ollama to the internet; only the Dishstash server talks to it.
@@ -187,8 +189,8 @@ Check it's running: `http://<your-server>:8484/api/health` answers with `"app":"
 
 1. **You share a post.** The app sends the link to your server, which fetches the post, its photo and its video (with yt-dlp for social sites) and writes down what's said in the video.
 2. **Your AI reads it** into a recipe: title, times, ingredients, steps. Without an AI, simpler rules read recipe websites and tidy captions.
-3. **Your server keeps it.** Recipes, folders, lists and settings are in one SQLite database in `/data`. Videos and photos are on the server's disk or in the cloud storage you connected, and then the app plays them from there through links that stop working after a few hours.
-4. **Your phone keeps a copy** of the recipes and lists, so they open without a connection.
+3. **Your server keeps it.** Recipes, folders, lists and settings are in one SQLite database in `/data`. Videos and photos are on the server's disk or in the cloud storage you connected, and then the app plays them from there. Links to photos and videos stop working by themselves: the server's own after a week or two, the cloud's after a few hours.
+4. **Your phone keeps a copy** of the recipes, the lists and the week's plan, so they open without a connection.
 
 AI keys and sign-ins stay on the server; the app shows only the last four characters of a key. Hands-free listening is done by the phone's own speech recognition, never by the server.
 

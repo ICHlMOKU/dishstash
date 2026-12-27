@@ -3,7 +3,7 @@ The first account on a server is the **admin**. Only the admin sees Settings →
 - **Add a person:** **Add person**, then their name, a username and a password (at least 6 characters). Send them those and your server's address; they install the app, connect and sign in. At that first sign-in the app asks them to choose their own password, and the server allows nothing else until they have.
 - **Each person's recipes are their own.** The admin sees how many recipes each person has, not the recipes themselves (their titles do appear in the server's [log](Logs-and-troubleshooting)). Share a folder or a grocery list to cook together.
 - **⋮ next to a person:** **Set limits**, **Set a new password** (they're signed out on their phones, sign in with the new one and then choose their own) or **Delete account**. You can't delete your own account.
-- **Invite links:** sharing a folder or a list makes an invite link. Someone without an account can open it, make their own account on your server, and join straight away. No one can make an account without an invite or the admin.
+- **Invite links:** sharing a folder or a list makes an invite link. Someone without an account can open it, make their own account on your server, and join straight away. No one can make an account without an invite or the admin. Taking someone out of a folder or a list also ends its invite links, so an old one can't bring them back.
 
 ## The AI
 

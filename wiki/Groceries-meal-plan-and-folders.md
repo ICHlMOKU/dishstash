@@ -63,6 +63,8 @@ The **Folders** tab has your own folders at the top, under **My folders**. Below
 
 Tap **New folder**, then **Add recipes** you saved, or save new ones straight into it.
 
+Put someone else's shared recipe into one of your folders, and your own copy goes in: it stays yours, whatever they do with theirs.
+
 ## Sharing with family
 
 A folder or a grocery list can be shared: open it → **Who can see this** → **Invite someone**. Send the link; the other person taps it, signs in or makes an account on your server, and joins. Everyone in a shared folder can see and add recipes; everyone on a shared list ticks things off together.

@@ -38,7 +38,9 @@ Use the template in [`unraid/dishstash.xml`](https://github.com/ICHlMOKU/dishsta
 | `UPDATE_YTDLP` | Updates the video downloader on every start so Instagram, TikTok, YouTube and Facebook keep working. Default `true`. |
 | `DISHSTASH_AUTO_BACKUP` | `false` turns the nightly [backup](Backups) off. Default on. |
 | `DISHSTASH_SETUP_CODE` | Optional. The code the app asks for when it makes the first account. Empty: the server makes one (below). |
-| `TRUSTED_PROXIES` | Optional. Which proxies may say who is really connecting, for sign-in limits. Default: this machine and the local network (`127.0.0.1`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), which covers Cloudflare's tunnel and Nginx Proxy Manager. |
+| `TRUSTED_PROXIES` | Optional. Which proxies may say who is really connecting, for sign-in limits. Default: this machine and the local network (`127.0.0.1`, `::1`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`), which covers Cloudflare's tunnel and Nginx Proxy Manager. |
+| `TRANSCRIBE_VIDEOS` | `false` stops the server from writing down what's said in videos. Default `true`. |
+| `WHISPER_MODEL` | How well it listens: `tiny`, `base`, `small` or `medium`. Bigger is better and slower. Default `small`. |
 
 Check it's running: open `http://<your-server>:8484/api/health` in a browser. It answers with `"app":"dishstash"` and its version.
 

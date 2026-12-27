@@ -3,6 +3,39 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.28.0] - 2026-12-28
+
+A check-up of the whole of Dishstash by a second pair of eyes, and everything it found put right. Update the server and the
+app together.
+
+### Security
+- **Links ask first.** A link that joins a folder or a list, or saves a shared recipe, now says whose it is and waits for
+  your yes. So does connecting a Google Drive, Dropbox or OneDrive account.
+- **Signing out leaves nothing behind.** Recipes, photos, names and the Instagram, TikTok and Facebook sign-ins on that phone
+  or in that browser are gone.
+- **Passwords are typed as dots**, with an eye to show them, and the keyboard no longer learns them.
+- **Taking someone out of a folder or a list** also ends its old invite links.
+- The server is stricter about which files, addresses and web pages it opens, and its database and backups can only be read by
+  the server itself.
+- Nothing from the app goes into the phone's own cloud backup, and links and codes that let someone in are hidden in the logs.
+
+### Changed
+- **Someone else's recipe in your folder is now your own copy**, so it stays when they delete or change theirs.
+- **An import or a restore goes in whole or not at all.** If something stops it halfway, nothing is half done.
+- The export link works for an hour, so a download that broke off can carry on.
+- The week's meal plan opens without a connection too.
+- With hundreds of recipes, the web page is several times quicker to scroll and to sort.
+
+### Fixed
+- The app no longer waits forever at the start on a hotel's or a shop's Wi-Fi that wants you to sign in first.
+- Closing a step's video while you cook no longer lets the screen fall asleep.
+- Tapping a video without a connection says so, instead of a black screen.
+- The grocery list no longer jumps back when you tick several things quickly.
+- An AI use is given back when the AI didn't answer, and two taps at the same moment count as they should.
+- Recipes nobody shares with you any more no longer show in your meal plan.
+- Moving videos and photos to or from the cloud never removes a file before its copy has arrived.
+- A recipe shared to Dishstash while it was still opening is no longer missed.
+
 ## [1.27.0] - 2026-12-28
 
 ### Added

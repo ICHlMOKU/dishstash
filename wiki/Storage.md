@@ -59,7 +59,7 @@ In the app: Settings → Storage → **Sign-in apps** → the service. It shows 
 
 Then:
 - **For the server** (admin): Settings → Storage → pick the service → **Connect**, sign in with the account that should keep everyone's videos and photos, come back to the app, and switch on **Keep new videos and photos in the cloud**.
-- **For yourself** (anyone): Settings → **My storage** → **Connect** the service, sign in, and come back. New videos and photos of your recipes go there straight away; **Move my videos and photos on the server** sends up the ones already saved.
+- **For yourself** (anyone): Settings → **My storage** → **Connect** the service, sign in, and come back. If the page asks whether to connect this account to your Dishstash, check the name and tap **Connect**. New videos and photos of your recipes go there straight away; **Move my videos and photos on the server** sends up the ones already saved.
 
 Dishstash keeps only a lasting sign-in for each account (never your password), on the server, and never in backups. To stop it, disconnect in the app, or remove Dishstash's access in your Google, Dropbox or Microsoft account settings.
 
