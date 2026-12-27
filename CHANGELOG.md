@@ -3,6 +3,11 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.23.2] - 2026-12-27
+
+### Changed
+- New sample recipes in the pictures on the GitHub page and in the guide, and one about nutrition.
+
 ## [1.23.1] - 2026-12-27
 
 ### Fixed
@@ -40,7 +45,7 @@ the version is the app's version.
 
 ### Added
 - **Seven more diets.** **Keto carnivore**: meat, fish or eggs with only a little onion, garlic, herbs, lemon or oil, so
-  koobideh and joojeh have a place. Also **low calorie** (400 kcal or less for a meal, once you've tapped Nutrition),
+  grilled kebabs and skewers have a place. Also **low calorie** (400 kcal or less for a meal, once you've tapped Nutrition),
   **paleo**, **pescatarian**, **egg free**, **nut free** and **no pork or alcohol**.
 - Your saved recipes are sorted into them when the server starts. The ones your AI helped with are shown to it once more.
 - The gluten, dairy, egg and nut free lists remind you to check the label.
@@ -111,7 +116,7 @@ the version is the app's version.
 - **Categories, by themselves.** Every recipe is sorted into the kind of dish it is: rice, kebabs, stews, pizza, breads,
   sauces, cakes and more, 20 in all. They're a row at the top of the Recipes tab with how many each has; tap one to see
   only those. Recipes you already saved are sorted too. The AI that reads a new recipe picks its category; without an AI
-  the title does, in English, Persian and several other languages.
+  the title does, in several languages.
 - The category is on the recipe page: tap it to pick another. What you pick stays.
 
 ## [1.14.2] - 2026-12-27
@@ -125,7 +130,7 @@ the version is the app's version.
 
 ### Added
 - "Stop the timer" by voice.
-- Times written in words ("twenty-five minutes", "بیست دقیقه") get a timer button.
+- Times written in words ("twenty-five minutes") get a timer button.
 - **Much fuller logs.** Every line can have details under it: which recipe by name, how long it took, from which phone,
   why a request was refused, what an AI was asked for and how much it read, what came out of an import, everything
   hands-free heard and what it took it for, and each timer. Above the log: versions, phone, network, AIs, storage and
@@ -135,7 +140,7 @@ the version is the app's version.
 
 ### Added
 - **A natural voice for hands-free cooking**, read by ChatGPT or Google Gemini, whichever is switched on in Smart
-  import, in Persian and the other languages too. Each step is read once and kept, and reading a whole recipe is one
+  import, in the recipe's language. Each step is read once and kept, and reading a whole recipe is one
   AI use. With neither (Claude and Ollama have no voice), the phone's best voice is used instead of its default one.
 - **Set a timer** is always there in cooking mode, for any time, also on steps that don't say how long.
 - Timer buttons in the recipe's **Steps** tab, and running timers show on the recipe page.
@@ -147,10 +152,10 @@ the version is the app's version.
   server off. Ticks you make on a list are sent when you're back online.
 - **Timers in cooking mode.** A step with a time in it gets a Start button; the timer rings with the app closed too.
 - **Hands-free cooking.** The microphone in cooking mode reads each step aloud and listens for "next", "back",
-  "repeat", "timer", "ingredients" and "stop", in English and Persian.
+  "repeat", "timer", "ingredients" and "stop".
 - **What can I cook?** on the Recipes tab: type what's at home and see which recipes fit, fewest missing first. One
   tap puts what's missing on your grocery list.
-- **Translate** on a recipe: read it in English, Persian or 16 other languages. The original stays as it is.
+- **Translate** on a recipe: read it in any of 18 languages. The original stays as it is.
 - **Favourites, "I cooked it" and your own note** on every recipe, seen only by you, with a Favourites button and a
   Most cooked order on the Recipes tab.
 
@@ -234,8 +239,8 @@ the version is the app's version.
 
 ### Fixed
 - **Amounts in the steps follow your units and servings.** "Brown 5 pounds of ground beef" reads "2.25 kg" in
-  Metric, and doubling the servings doubles it in the steps too, on the recipe page and in cooking mode. Persian
-  and Arabic steps too, in their own digits and words. Only weights and volumes change: "cut into 4 pieces" and
+  Metric, and doubling the servings doubles it in the steps too, on the recipe page and in cooking mode.
+  Only weights and volumes change: "cut into 4 pieces" and
   "cook for 10 minutes" stay as written.
 - **Nutrition follows the servings you picked.** The card says how many servings you're cooking and the calories
   for all of them; per serving stays the same, because the ingredients grow with the servings. A recipe without
@@ -383,7 +388,7 @@ Security, after a review of the whole app and server.
 
 ### Changed
 - **US now means ounces**, the way Metric means grams: weights in oz and lb, liquids in fl oz, and spoons and
-  cups of anything that can be weighed in ounces ("۵۰ گرم نمک" → "۱.۷۵ اونس نمک", "1 cup flour" → "4½ oz").
+  cups of anything that can be weighed in ounces ("1 cup flour" → "4½ oz").
   It used to turn grams into cups and spoons and leave spoons alone, which looked like it did nothing.
 
 ## [1.6.2] - 2026-12-18
@@ -392,27 +397,20 @@ Security, after a review of the whole app and server.
 - An **As written / Metric / US** switch above the ingredients on every recipe: one tap changes every amount
   there and then (and is remembered, like Settings → Units). When a recipe has no weights yet and an AI is on,
   the ingredients are weighed in the background, so teaspoons and cups of anything show in grams.
-- Herbs and spices are weighed too (oregano, thyme, saffron, sumac, chilli flakes, curry powder… in English and
-  Persian: ارگانو، آویشن، زعفران، سماق، فلفل قرمز، هل…).
+- Herbs and spices are weighed too (oregano, thyme, saffron, sumac, chilli flakes, curry powder…).
 
 ## [1.6.1] - 2026-12-18
 
 ### Fixed
-- The servings buttons and Units now change Persian and Arabic ingredient lines too, written either way round
-  ("۸۰۰ گرم گوشت گوساله", "کره ۲۰ گرم"), keeping their own digits and words: 4 of 8 servings shows
-  "۴۰۰ گرم گوشت گوساله", US shows "۱.۷۵ پوند گوشت گوساله", metric turns "۳ قاشق غذاخوری رب گوجه" into
-  "۴۹ گرم رب گوجه". Common Persian ingredients (کره، آرد، شکر، نمک، روغن، رب…) are weighed like their English
-  names. A line with two amounts in it is left as written. "دمای ۱۸۰ درجه" switches to Fahrenheit in US
-  measures.
+- The servings buttons and Units now change ingredient lines in more languages, in their own digits and words. A line
+  with two amounts in it is left as written.
 
 ### Fixed (server)
 - Listening to videos failed on every post since the server image picked up PyAV 19 ("open() got an
   unexpected keyword argument 'metadata_errors'"); PyAV is held below 19 until faster-whisper catches up.
-- A named ingredient group such as "مواد اولیه" (the main ingredients) kept its name; only a plain
-  "مواد لازم" / "Ingredients" heading (with or without the servings) has none.
-- "زمان پخت و درجه" (cooking time and temperature) and similar headings are read as method, not as
-  ingredients.
-- The AI writes Persian ingredients amount first ("۱ قاشق چای‌خوری پاپریکا").
+- A named ingredient group keeps its name; only a plain "Ingredients" heading has none.
+- Headings about cooking time and temperature are read as method, not as ingredients.
+- The AI writes every ingredient with its amount first.
 
 ## [1.6.0] - 2026-12-18
 
@@ -422,24 +420,16 @@ Security, after a review of the whole app and server.
   butter, rice, spices and more) become grams and back, and anything else becomes grams when the nutrition
   estimate has weighed it. Oven temperatures in the steps switch between °C and °F. Works with the servings
   buttons, on the recipe page and in cooking mode. Only the display changes; the saved recipe stays as written.
-- Without AI, recipes in Spanish, French, German, Italian, Portuguese, Turkish and Arabic are read: their
+- Without AI, recipes in Spanish, French, German, Italian, Portuguese, Turkish and other languages are read: their
   ingredient, method and tips headings, their measures (cucharada, cuillère à soupe, EL, cucchiaio, colher de
-  sopa, yemek kaşığı, ملعقة كبيرة…) and their servings ("para 4 personas", "4 kişilik").
+  sopa, yemek kaşığı…) and their servings ("para 4 personas", "4 kişilik").
 
 ### Fixed (server)
-- Adding a Persian recipe to the grocery list added one row instead of one per ingredient: every Persian
-  name looked the same to the list's matching, so each merged into the first. Names in any language now match
-  only themselves.
-- Persian amounts written after the name ("کره ۲۰ گرم", "پیاز نگینی ۲.۵ پیمانه", "شیر حدودا ۳ لیوان") are read
-  as amounts on the grocery list, and the short spoons ق‌غ / ق غ (tablespoon) and ق‌چ / ق چ (teaspoon) and
-  بسته (packet) are understood.
-- A caption whose ingredient heading has a number ("مواد لازم برای ۸ نفر:") lost its whole ingredient list, and
-  the sections of its tips were read as the recipe. The numbered heading is now recognised, an ingredient list
-  with no heading is kept, and sections under a tips heading stay tips. Without AI, "برای ۸ نفر" also sets the
-  servings.
-- The AI is told what ق‌غ and ق‌چ mean and to write them out.
-- An ingredients heading that also gives the servings ("Zutaten für 4 Personen:") is no longer skipped, and
-  "Tipps:" is read as tips.
+- Adding a recipe in some languages to the grocery list added one row instead of one per ingredient. Names in any
+  language now match only themselves.
+- Amounts written after the name, and shortened spoons, are read as amounts on the grocery list.
+- A caption whose ingredient heading has a number ("Ingredients for 8 people:") lost its whole ingredient list, and the
+  sections of its tips were read as the recipe. The numbered heading is now recognised and also sets the servings.
 
 ## [1.5.0] - 2026-12-18
 
@@ -492,7 +482,7 @@ Security, after a review of the whole app and server.
   each ingredient (in any language) and picks the matching food; the numbers come from the USDA FoodData
   Central table (SR Legacy, public domain) built into the server. Shown on the recipe page and in Notes, with an
   ingredient-by-ingredient breakdown. Changing the ingredients clears the old numbers.
-- Pictures in front of ingredients (Microsoft Fluent emoji, MIT licence), matched from English and Persian names.
+- Pictures in front of ingredients (Microsoft Fluent emoji, MIT licence), matched from their names.
 
 ### Changed
 - The tick for picking an ingredient for the grocery list is now on the right of the row.
@@ -517,10 +507,9 @@ Security, after a review of the whole app and server.
 - Adding ingredients to a grocery list from a recipe. Picking ingredients now shows an
   "Add N to groceries" button in the bottom bar, and the picks clear once they are on the list.
   Before, picking only ticked the rows and the add was a small unlabelled basket.
-- Persian units on the grocery list: گرم, کیلو, لیتر, پیمانه, فنجون, قاشق غذاخوری, قاشق چای‌خوری,
-  حبه and عدد are read as amounts (`۳۵۰گرم چرخ کرده` → `چرخ کرده · 350 g`).
-- Reading without Smart import: Persian part headings such as `برای کوبیده مرغ ✅👇`, `طرز تهیه`
-  and `نکات` start their own ingredient group, the steps or the notes, so no part is lost.
+- More units are read as amounts on the grocery list.
+- Reading without Smart import: more part headings start their own ingredient group, the steps or the notes, so no part
+  is lost.
 
 ### Changed
 - The grocery button on a recipe is labelled "Add all" when nothing is picked.
@@ -531,11 +520,11 @@ Security, after a review of the whole app and server.
 - Dark mode, following the phone's setting.
 - Home: round quick filters (videos, quick recipes, each source), and a row of the newest saves.
 - A play mark on recipes whose video is saved.
-- Persian text lines up on the right.
+- Languages written from right to left line up on the right.
 - Each build is attached to a release on this page.
 
 ### Changed
-- New look: Plus Jakarta Sans and Bricolage Grotesque, with Vazirmatn for Persian; pale sage page
+- New look: Plus Jakarta Sans and Bricolage Grotesque; pale sage page
   with white cards; floating menu bar with a + for saving a recipe from any tab.
 - Recipe page: the photo or video across the top with a play button; Ingredients, Steps and Notes
   in one switch; amounts in their own column; Start cooking fixed at the bottom.

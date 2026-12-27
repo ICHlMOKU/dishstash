@@ -53,14 +53,14 @@
 | 📲 **Save from anywhere** | In Instagram, TikTok, YouTube, Facebook, Pinterest or your browser, tap Share → Dishstash. Or paste a link or recipe text, scan a cookbook page with the camera or from photos, or write a recipe yourself. |
 | 🎬 **Videos kept** | The post's video is saved on your server and plays at the top of the recipe. What's said in it is written down and read together with the caption. |
 | ✨ **Smart import** | Ollama, Gemini, Claude or ChatGPT turn messy captions, videos (what's said and the words on the screen) and scanned pages into clean recipes, in the post's own language. Use one or several: the top one is asked first and the next takes over if it fails. |
-| 🌍 **Any language** | With an AI, any language. Without one, English, Persian, Spanish, French, German, Italian, Portuguese, Turkish and Arabic, with Persian and Arabic shown right to left. |
+| 🌍 **Any language** | With an AI, any language. Without one, English, Spanish, French, German, Italian, Portuguese, Turkish and a few more. |
 | ⚖️ **Your units** | Amounts as written, metric or US, switched right on the recipe page. Servings scale up and down. |
 | 🥗 **Nutrition** | Calories, protein, carbs and fat per serving, from the USDA FoodData Central table built into the server (an AI weighs the ingredients). |
 | 👩‍🍳 **Cooking mode** | One step at a time in big type, and the screen stays on. |
 | ⏱️ **Timers** | A step that says how long gets a **Start 10 min** button, and **Set a timer** is there on every other one. Run several at once; they ring with the app closed too. |
-| 🎙️ **Hands-free** | Steps are read aloud in a natural voice while the phone listens: say "next", "back", "repeat", "ingredients" or "timer ten minutes" at any moment, in English or Persian. |
+| 🎙️ **Hands-free** | Steps are read aloud in a natural voice while the phone listens: say "next", "back", "repeat", "ingredients" or "timer ten minutes" at any moment. |
 | 🧊 **What can I cook?** | Type what's at home and see which of your recipes fit, and what's missing. |
-| 🈯 **Translate** | Read a recipe in English, Persian or 16 other languages; the original stays. |
+| 🈯 **Translate** | Read a recipe in any of 18 languages; the original stays. |
 | ❤️ **Favourites and notes** | Favourites, how often you cooked it, and your own notes, seen only by you. |
 | 📶 **Without internet** | Recipes and grocery lists open with no signal, and ticks are sent later. |
 | 🏷️ **Categories by themselves** | Each recipe lands in its own kind: rice, kebabs, pizza, breads, sauces, cakes and more, all in the Folders tab. Move a recipe with a tap if it's in the wrong one. |
@@ -94,7 +94,7 @@
 
 <br>
 
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/show/language.png" width="100%" alt="In your language: Persian, Arabic or any other, right to left where it should be">
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/show/nutrition.png" width="100%" alt="Know what's on your plate: calories, protein, carbs and fat for the servings you cook">
 
 <br>
 

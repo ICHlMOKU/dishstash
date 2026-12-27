@@ -42,15 +42,15 @@ final _shotKey = GlobalKey();
 final Map<String, Uint8List> _pictures = {};
 
 const _recipes = [
-  {'id': 9, 'diets': ['keto_carnivore', 'keto', 'low_carb', 'high_protein', 'paleo', 'gluten_free', 'dairy_free', 'egg_free', 'nut_free', 'no_pork_alcohol'], 'category': 'kebab', 'title': 'کوبیده مرغ دو رنگ', 'image': '/images/9.jpg', 'source_kind': 'instagram', 'total_minutes': 50, 'has_video': true},
-  {'id': 2, 'diets': ['high_protein', 'gluten_free', 'dairy_free', 'egg_free', 'nut_free', 'no_pork_alcohol'], 'category': 'stew', 'title': 'Ghormeh Sabzi', 'image': '/images/2.jpg', 'source_kind': 'web', 'total_minutes': 200},
-  {'id': 1, 'diets': ['keto_carnivore', 'keto', 'low_carb', 'high_protein', 'gluten_free', 'egg_free', 'nut_free', 'no_pork_alcohol'], 'category': 'kebab', 'title': 'Joojeh Kabab', 'image': '/images/1.jpg', 'source_kind': 'instagram', 'total_minutes': 45, 'has_video': true},
+  {'id': 9, 'diets': ['keto_carnivore', 'keto', 'low_carb', 'high_protein', 'paleo', 'gluten_free', 'dairy_free', 'egg_free', 'nut_free', 'no_pork_alcohol'], 'category': 'kebab', 'title': 'Smoky Grilled Kebabs', 'image': '/images/9.jpg', 'source_kind': 'instagram', 'total_minutes': 50, 'has_video': true},
+  {'id': 2, 'diets': ['high_protein', 'gluten_free', 'dairy_free', 'egg_free', 'nut_free', 'no_pork_alcohol'], 'category': 'stew', 'title': 'Slow-Cooked Lamb and Herb Stew', 'image': '/images/2.jpg', 'source_kind': 'web', 'total_minutes': 200},
+  {'id': 1, 'diets': ['keto_carnivore', 'keto', 'low_carb', 'high_protein', 'gluten_free', 'egg_free', 'nut_free', 'no_pork_alcohol'], 'category': 'kebab', 'title': 'Lemon Saffron Chicken Skewers', 'image': '/images/1.jpg', 'source_kind': 'instagram', 'total_minutes': 45, 'has_video': true},
   {'id': 3, 'diets': ['keto_carnivore', 'keto', 'low_carb', 'gluten_free', 'egg_free', 'nut_free', 'no_pork_alcohol'], 'category': 'chicken', 'title': 'Crispy Garlic Butter Chicken Thighs', 'image': '/images/3.jpg', 'source_kind': 'tiktok', 'total_minutes': 35, 'has_video': true},
   {'id': 4, 'diets': ['pescatarian', 'vegetarian', 'egg_free', 'nut_free', 'no_pork_alcohol'], 'category': 'pasta', 'title': 'Lemon Butter Spaghetti', 'image': '/images/4.jpg', 'source_kind': 'instagram', 'total_minutes': 20},
-  {'id': 5, 'diets': ['pescatarian', 'vegetarian', 'gluten_free', 'egg_free', 'no_pork_alcohol'], 'category': 'rice', 'title': 'Saffron Rice with Tahdig', 'image': '/images/5.jpg', 'source_kind': 'youtube', 'total_minutes': 90},
-  {'id': 6, 'diets': ['keto', 'low_carb', 'low_calorie', 'paleo', 'pescatarian', 'vegetarian', 'vegan', 'gluten_free', 'dairy_free', 'egg_free', 'nut_free', 'no_pork_alcohol'], 'category': 'salad', 'title': 'Shirazi Salad', 'image': '/images/6.jpg', 'source_kind': 'manual', 'total_minutes': 10},
+  {'id': 5, 'diets': ['pescatarian', 'vegetarian', 'gluten_free', 'egg_free', 'no_pork_alcohol'], 'category': 'rice', 'title': 'Crispy Saffron Rice', 'image': '/images/5.jpg', 'source_kind': 'youtube', 'total_minutes': 90},
+  {'id': 6, 'diets': ['keto', 'low_carb', 'low_calorie', 'paleo', 'pescatarian', 'vegetarian', 'vegan', 'gluten_free', 'dairy_free', 'egg_free', 'nut_free', 'no_pork_alcohol'], 'category': 'salad', 'title': 'Cucumber Tomato Salad', 'image': '/images/6.jpg', 'source_kind': 'manual', 'total_minutes': 10},
   {'id': 7, 'diets': ['pescatarian', 'vegetarian', 'no_pork_alcohol'], 'category': 'dessert', 'title': 'Banana Bread', 'image': '/images/7.jpg', 'source_kind': 'web', 'total_minutes': 70},
-  {'id': 8, 'diets': ['low_carb', 'low_calorie', 'pescatarian', 'vegetarian', 'no_pork_alcohol'], 'category': 'egg', 'title': 'Kuku Sabzi', 'image': '/images/8.jpg', 'source_kind': 'photo', 'total_minutes': 40},
+  {'id': 8, 'diets': ['low_carb', 'low_calorie', 'pescatarian', 'vegetarian', 'no_pork_alcohol'], 'category': 'egg', 'title': 'Fresh Herb Frittata', 'image': '/images/8.jpg', 'source_kind': 'photo', 'total_minutes': 40},
 ];
 
 /// What the sample server has saved.
@@ -66,7 +66,7 @@ List<Map<String, Object>> _thousand() {
 
 final _detail = {
   'id': 1,
-  'title': 'Joojeh Kabab',
+  'title': 'Lemon Saffron Chicken Skewers',
   'description': 'Saffron and lemon chicken skewers, charred on the grill and served with buttery rice.',
   'image': '/images/1.jpg',
   'video': '/videos/1.mp4',
@@ -112,7 +112,7 @@ final _detail = {
   'owner_name': 'Sam',
   'can_edit': true,
   'folders': [
-    {'id': 1, 'name': 'Persian classics'},
+    {'id': 1, 'name': 'Sunday dinners'},
   ],
 };
 
@@ -124,7 +124,7 @@ final _persian = {
   'video': '/videos/9.mp4',
   'source_url': 'https://www.instagram.com/p/example2/',
   'source_kind': 'instagram',
-  'author': 'food_.arezou',
+  'author': 'example.cook',
   'servings': null,
   'yields_text': '',
   'prep_minutes': null,
@@ -183,7 +183,7 @@ final _serverLog = [
 ];
 
 final _folders = [
-  {'id': 1, 'name': 'Persian classics', 'is_owner': true, 'owner_name': 'Sam', 'recipe_count': 8, 'shared': true, 'covers': ['/images/2.jpg', '/images/5.jpg', '/images/1.jpg', '/images/8.jpg']},
+  {'id': 1, 'name': 'Sunday dinners', 'is_owner': true, 'owner_name': 'Sam', 'recipe_count': 8, 'shared': true, 'covers': ['/images/2.jpg', '/images/5.jpg', '/images/1.jpg', '/images/8.jpg']},
   {'id': 2, 'name': 'Weeknight dinners', 'is_owner': true, 'owner_name': 'Sam', 'recipe_count': 12, 'shared': false, 'covers': ['/images/3.jpg', '/images/4.jpg', '/images/6.jpg', '/images/1.jpg']},
   {'id': 3, 'name': 'Baking', 'is_owner': true, 'owner_name': 'Sam', 'recipe_count': 5, 'shared': false, 'covers': ['/images/7.jpg']},
   {'id': 4, 'name': 'Family favourites', 'is_owner': false, 'owner_name': 'Alex', 'recipe_count': 14, 'shared': true, 'covers': ['/images/5.jpg', '/images/2.jpg', '/images/7.jpg', '/images/3.jpg']},
@@ -200,16 +200,16 @@ final _list = {
   ],
   'categories': ['Fruit & veg', 'Meat & seafood', 'Dairy & eggs', 'Bakery', 'Pantry', 'Herbs & spices', 'Frozen', 'Drinks', 'Household', 'Other'],
   'items': [
-    {'id': 1, 'name': 'onions', 'amount': '3', 'category': 'Fruit & veg', 'checked': false, 'recipe_title': 'Joojeh Kabab, Ghormeh Sabzi'},
-    {'id': 2, 'name': 'lemons', 'amount': '4', 'category': 'Fruit & veg', 'checked': false, 'recipe_title': 'Joojeh Kabab'},
-    {'id': 3, 'name': 'fresh herbs (parsley, coriander)', 'amount': '2 bunches', 'category': 'Fruit & veg', 'checked': false, 'recipe_title': 'Kuku Sabzi'},
-    {'id': 4, 'name': 'chicken breast', 'amount': '800 g', 'category': 'Meat & seafood', 'checked': false, 'recipe_title': 'Joojeh Kabab'},
-    {'id': 5, 'name': 'lamb shoulder', 'amount': '500 g', 'category': 'Meat & seafood', 'checked': false, 'recipe_title': 'Ghormeh Sabzi'},
-    {'id': 6, 'name': 'Greek yoghurt', 'amount': '½ cup', 'category': 'Dairy & eggs', 'checked': false, 'recipe_title': 'Joojeh Kabab'},
-    {'id': 7, 'name': 'eggs', 'amount': '6', 'category': 'Dairy & eggs', 'checked': false, 'recipe_title': 'Kuku Sabzi'},
-    {'id': 8, 'name': 'basmati rice', 'amount': '2 cups', 'category': 'Pantry', 'checked': false, 'recipe_title': 'Saffron Rice with Tahdig'},
-    {'id': 9, 'name': 'saffron', 'amount': '¼ tsp', 'category': 'Herbs & spices', 'checked': false, 'recipe_title': 'Joojeh Kabab'},
-    {'id': 10, 'name': 'dried limes', 'amount': '4', 'category': 'Herbs & spices', 'checked': false, 'recipe_title': 'Ghormeh Sabzi'},
+    {'id': 1, 'name': 'onions', 'amount': '3', 'category': 'Fruit & veg', 'checked': false, 'recipe_title': 'Lemon Saffron Chicken Skewers, Slow-Cooked Lamb and Herb Stew'},
+    {'id': 2, 'name': 'lemons', 'amount': '4', 'category': 'Fruit & veg', 'checked': false, 'recipe_title': 'Lemon Saffron Chicken Skewers'},
+    {'id': 3, 'name': 'fresh herbs (parsley, coriander)', 'amount': '2 bunches', 'category': 'Fruit & veg', 'checked': false, 'recipe_title': 'Fresh Herb Frittata'},
+    {'id': 4, 'name': 'chicken breast', 'amount': '800 g', 'category': 'Meat & seafood', 'checked': false, 'recipe_title': 'Lemon Saffron Chicken Skewers'},
+    {'id': 5, 'name': 'lamb shoulder', 'amount': '500 g', 'category': 'Meat & seafood', 'checked': false, 'recipe_title': 'Slow-Cooked Lamb and Herb Stew'},
+    {'id': 6, 'name': 'Greek yoghurt', 'amount': '½ cup', 'category': 'Dairy & eggs', 'checked': false, 'recipe_title': 'Lemon Saffron Chicken Skewers'},
+    {'id': 7, 'name': 'eggs', 'amount': '6', 'category': 'Dairy & eggs', 'checked': false, 'recipe_title': 'Fresh Herb Frittata'},
+    {'id': 8, 'name': 'basmati rice', 'amount': '2 cups', 'category': 'Pantry', 'checked': false, 'recipe_title': 'Crispy Saffron Rice'},
+    {'id': 9, 'name': 'saffron', 'amount': '¼ tsp', 'category': 'Herbs & spices', 'checked': false, 'recipe_title': 'Lemon Saffron Chicken Skewers'},
+    {'id': 10, 'name': 'dried limes', 'amount': '4', 'category': 'Herbs & spices', 'checked': false, 'recipe_title': 'Slow-Cooked Lamb and Herb Stew'},
     {'id': 11, 'name': 'paper towels', 'amount': '', 'category': 'Household', 'checked': false, 'recipe_title': ''},
     {'id': 12, 'name': 'butter', 'amount': '250 g', 'category': 'Dairy & eggs', 'checked': true, 'recipe_title': 'Banana Bread'},
     {'id': 13, 'name': 'bananas', 'amount': '3', 'category': 'Fruit & veg', 'checked': true, 'recipe_title': 'Banana Bread'},
@@ -794,6 +794,8 @@ void main() {
     await tester.tap(find.text('Notes'));
     await _shoot(tester, '04e_recipe_nutrition');
     expect(find.text('412 kcal'), findsWidgets);
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -420));
+    await _shoot(tester, '04n_nutrition');
     await _finish(tester, state);
 
     await _prepare(tester);
@@ -801,7 +803,7 @@ void main() {
     await tester.pumpWidget(_app(persianState, const RecipeScreen(recipeId: 9)));
     await _settle(tester);
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -300));
-    await _shoot(tester, '04c_recipe_persian');
+    await _settle(tester);
     await _finish(tester, persianState);
 
     await _prepare(tester);
@@ -826,7 +828,7 @@ void main() {
     await tester.pumpWidget(_app(state, const HomeShell()));
     await _settle(tester);
     expect(find.byKey(const ValueKey('latest')), findsOneWidget);
-    expect(find.text('کوبیده مرغ دو رنگ'), findsOneWidget, reason: 'the latest is shown large, not again below');
+    expect(find.text('Smoky Grilled Kebabs'), findsOneWidget, reason: 'the latest is shown large, not again below');
     await tester.tap(find.byKey(const ValueKey('filter')));
     await _settle(tester);
     await tester.tap(find.byKey(const ValueKey('choice-video')));
@@ -838,7 +840,7 @@ void main() {
     await _settle(tester);
     expect(find.text('With video, TikTok'), findsOneWidget, reason: 'the page says what is picked');
     expect(find.text('Crispy Garlic Butter Chicken Thighs'), findsOneWidget);
-    expect(find.text('Ghormeh Sabzi'), findsNothing);
+    expect(find.text('Slow-Cooked Lamb and Herb Stew'), findsNothing);
     expect(find.byKey(const ValueKey('latest')), findsNothing);
     await tester.tap(find.byKey(const ValueKey('show-all')));
     await _settle(tester);
@@ -897,8 +899,8 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('sorted-kebab')));
     await _settle(tester);
     await _shoot(tester, '06b_category');
-    expect(find.text('Joojeh Kabab'), findsOneWidget);
-    expect(find.text('Ghormeh Sabzi'), findsNothing);
+    expect(find.text('Lemon Saffron Chicken Skewers'), findsOneWidget);
+    expect(find.text('Slow-Cooked Lamb and Herb Stew'), findsNothing);
     await tester.pageBack();
     await _settle(tester);
 
@@ -910,12 +912,12 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('sorted-keto')));
     await _settle(tester);
     await _shoot(tester, '06c_diet');
-    expect(find.text('Ghormeh Sabzi'), findsNothing);
+    expect(find.text('Slow-Cooked Lamb and Herb Stew'), findsNothing);
     expect(find.byKey(const ValueKey('pill-stew')), findsNothing, reason: 'no keto stews');
     await tester.tap(find.byKey(const ValueKey('pill-salad')));
     await _settle(tester);
-    expect(find.text('Shirazi Salad'), findsOneWidget);
-    expect(find.text('Joojeh Kabab'), findsNothing);
+    expect(find.text('Cucumber Tomato Salad'), findsOneWidget);
+    expect(find.text('Lemon Saffron Chicken Skewers'), findsNothing);
     await tester.pageBack();
     await _settle(tester);
     await _finish(tester, state);
@@ -968,12 +970,12 @@ void main() {
     await tester.ensureVisible(find.text('Translate'));
     await _settle(tester);
     await tester.tap(find.text('Translate'));
-    await _shoot(tester, '04h_translate');
+    await _settle(tester);
     await tester.tap(find.text('فارسی'));
     await _settle(tester);
     expect(find.text('جوجه کباب'), findsOneWidget);
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -300));
-    await _shoot(tester, '04i_recipe_translated');
+    await _settle(tester);
 
     await tester.ensureVisible(find.text('Notes'));
     await _settle(tester);
@@ -1067,7 +1069,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pump(const Duration(milliseconds: 100));
     expect(calls, containsAllInOrder(['mayListen', 'listen', 'play']));
-    expect(_aloud.first, startsWith('Joojeh Kabab'));
+    expect(_aloud.first, startsWith('Lemon Saffron Chicken Skewers'));
     await hear('next');
     await hear('put the next tray in');
     expect(find.text('Step 1 of 4'), findsOneWidget);
@@ -1118,7 +1120,7 @@ void main() {
     await _settle(tester);
     await tester.tap(find.text('Start 10 min'));
     await _shoot(tester, '04k_steps_timer');
-    expect(CookTimers.instance.timers.single.label, 'Step 3 · Joojeh Kabab');
+    expect(CookTimers.instance.timers.single.label, 'Step 3 · Lemon Saffron Chicken Skewers');
     await CookTimers.instance.cancel(CookTimers.instance.timers.single);
     await _finish(tester, state);
 

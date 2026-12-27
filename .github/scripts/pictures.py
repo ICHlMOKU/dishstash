@@ -27,7 +27,7 @@ SHOWS = [
     ("sorted", "06d_folders_diets", "It sorts\nitself", "By kind of dish and by diet, next to\nthe folders you make yourself.", SAGE, False),
     ("cook", "05b_cooking_timer", "Cook with your\nhands full", "Steps are read aloud. Say next, back\nor timer, and keep stirring.", HONEY, True),
     ("shop", "08_groceries", "One list for\neveryone", "Sorted by aisle, shared with family,\nand it works without signal.", NIGHT, False),
-    ("language", "04c_recipe_persian", "In your\nlanguage", "Persian, Arabic or any other,\nright to left where it should be.", SAGE, True),
+    ("nutrition", "04n_nutrition", "Know what's\non your plate", "Calories, protein, carbs and fat,\nfor the servings you cook.", SAGE, True),
     ("server", "11_smart_import", "Your server,\nyour AI", "Free Gemini, ChatGPT, Claude, or one\nthat runs at home.", NIGHT, False),
 ]
 

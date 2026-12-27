@@ -49,7 +49,7 @@ The **Folders** tab lists these under **By diet**. A recipe has one category but
 | Diet | What fits |
 | --- | --- |
 | **Carnivore** | only meat, fish, eggs, butter and cheese, with salt and dry spices; no plants |
-| **Keto carnivore** | meat, fish or eggs, with only a little onion (up to three), garlic, herbs, lemon, vinegar or oil for the taste. Koobideh and joojeh fit; add tomatoes or potatoes and it no longer does |
+| **Keto carnivore** | meat, fish or eggs, with only a little onion (up to three), garlic, herbs, lemon, vinegar or oil for the taste. Grilled kebabs and skewers fit; add tomatoes or potatoes and it no longer does |
 | **Keto** | 10 g of carbs or less per serving, without the fiber; with flour, sugar or rice in it, the carbs may also be only a tenth of the calories, so one small piece of bread doesn't count |
 | **Low carb** | 25 g or less per serving |
 | **Low calorie** | a meal of 400 kcal or less per serving. Breads, sauces, sweets, drinks and snacks are left out, as a small piece always has few |
@@ -67,7 +67,7 @@ The **Folders** tab lists these under **By diet**. A recipe has one category but
 
 Tap one to open it, then a kind of dish at its top to narrow it down: **Keto**, then **Sauces & dips**, shows your keto sauces.
 
-- **How it decides:** Dishstash knows several hundred foods in English and Persian and checks every ingredient. If a recipe has one it doesn't know, or is in another language, the [AI](Smart-import) is asked.
+- **How it decides:** Dishstash knows several hundred foods and checks every ingredient. If a recipe has one it doesn't know, or is in another language, the [AI](Smart-import) is asked.
 - **Nutrition makes it better.** Without it, any sugar, rice or flour rules out keto, whatever the amount. Tap **Nutrition** on a recipe once and the real numbers per serving decide: a teaspoon of sugar in a big stew is still keto. **High protein** and **Low calorie** only show after that.
 - **Wrong?** Open the recipe, tap its diets, change them and **Save**. What you pick stays. **Let Dishstash pick** undoes it.
 
@@ -88,6 +88,6 @@ Most public posts work without signing in. Instagram often needs a sign-in to ha
 ## Languages
 
 - **With an AI switched on**, a recipe in any language is read, and written back in that language.
-- **Without AI**, the basic reader knows ingredient, method and tips headings, measures and servings in English, Persian, Spanish, French, German, Italian, Portuguese, Turkish and Arabic. Persian spoons such as ق‌غ and ق‌چ are understood. In other languages it reads the lines with amounts as ingredients and the rest as the method.
+- **Without AI**, the basic reader knows ingredient, method and tips headings, measures and servings in English, Spanish, French, German, Italian, Portuguese, Turkish and a few more languages. In other languages it reads the lines with amounts as ingredients and the rest as the method.
 
 Any saved recipe can be read in another language: see [Translate](Cook#read-a-recipe-in-another-language).

@@ -26,7 +26,7 @@ const dietNames = {
 /// What it takes to be in each, for a diet that is still empty.
 const dietMeanings = {
   'carnivore': 'only meat, fish, eggs, butter and cheese, with salt and dry spices. Even a little onion keeps a recipe out.',
-  'keto_carnivore': 'meat, fish and eggs with only a little onion, garlic, herbs, lemon or oil for taste. Koobideh fits.',
+  'keto_carnivore': 'meat, fish and eggs with only a little onion, garlic, herbs, lemon or oil for taste. Grilled kebabs fit.',
   'keto': '10 g of carbs or less per serving, and no bread, rice, pasta or sugar to speak of.',
   'low_carb': '25 g of carbs or less per serving.',
   'low_calorie': 'a meal of 400 kcal or less per serving. Tap Nutrition on a recipe first, so Dishstash knows.',
