@@ -89,7 +89,7 @@ function Latest({ recipe }) {
       <span class="button main latest-open">See the recipe</span></span></a>`;
 }
 
-export function Home() {
+export function Home({ hint }) {
   const [picks, pick] = usePicks('home');
   const [filtering, setFiltering] = useState(false);
   const { data: all, recipes, problem, load, searching } = useRecipes(picks.q);
@@ -98,7 +98,7 @@ export function Home() {
   useEffect(() => { document.title = 'Dishstash'; }, []);
   if (!all) return problem ? html`<${Problem} problem=${problem} again=${load} />` : html`<${Spinner} />`;
   if (!all.length) {
-    return html`<div class="page home"><h1>Recipes</h1><${JobStrip} /><${Empty} icon="cooking-pot" title="Save your first recipe" action=${html`<${Button} kind="main" icon="plus" onClick=${() => openSave()}>Save a recipe</${Button}>`}>
+    return html`<div class="page home"><h1>Recipes</h1><${JobStrip} />${hint}<${Empty} icon="cooking-pot" title="Save your first recipe" action=${html`<${Button} kind="main" icon="plus" onClick=${() => openSave()}>Save a recipe</${Button}>`}>
       Paste a link from Instagram, TikTok, YouTube or any website, and Dishstash turns it into a clean recipe.</${Empty}></div>`;
   }
   const plain = !searching && !picked.length;
@@ -109,7 +109,7 @@ export function Home() {
     ${latest && html`<${Latest} recipe=${latest} />`}
     <div class="find"><${Search} value=${picks.q} onInput=${(q) => pick({ q })} />
       <${IconButton} icon="sliders-horizontal" label="Filter and sort" class=${`big ${picked.length ? 'on' : ''}`} onClick=${() => setFiltering(true)} /></div>
-    <${JobStrip} />
+    <${JobStrip} />${plain && hint}
     <div class="section-head"><h2>${picked.length ? picked.join(', ') : searching ? 'Found' : rest.length > FEW ? 'Saved lately' : 'Your recipes'}</h2>
       ${picked.length ? html`<${Button} small icon="x" onClick=${() => pick({ show: null, from: null, sort: 'new' })}>Show all</${Button}>`
         : !searching && html`<${Button} small icon="refrigerator" href="/at-home">What's at home?</${Button}>`}</div>

@@ -16,19 +16,20 @@ HERE = Path(__file__).resolve().parent / "web"
 # The food pictures are the phone app's own; the image has a copy (see the Dockerfile), a checkout has the app beside it.
 PICTURES = next((folder for folder in (HERE / "pictures", HERE.parents[2] / "app" / "assets") if folder.is_dir()), HERE / "pictures")
 TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".woff2": "font/woff2", ".png": "image/png",
-         ".webp": "image/webp", ".txt": "text/plain; charset=utf-8"}
-_NAME = re.compile(r"[\w-]+(?:/[\w-]+)*\.(?:js|css|woff2|png|webp|txt)")
+         ".webp": "image/webp", ".txt": "text/plain; charset=utf-8", ".md": "text/plain; charset=utf-8"}
+CHANGES = next((file for file in (HERE / "CHANGELOG.md", HERE.parents[2] / "CHANGELOG.md") if file.is_file()), HERE / "CHANGELOG.md")
+_NAME = re.compile(r"[\w-]+(?:/[\w-]+)*\.(?:js|css|woff2|png|webp|txt|md)")
 
 # Only this server's own scripts run. Photos and videos can come from the cloud storage they're kept in.
 POLICY = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https:; "
           "media-src 'self' blob: https:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; "
           "form-action 'self'; frame-ancestors 'none'")
 HEADERS = {"Content-Security-Policy": POLICY, "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
-           "Referrer-Policy": "same-origin", "Permissions-Policy": "camera=(), microphone=(), geolocation=()"}
+           "Referrer-Policy": "same-origin", "Permissions-Policy": "camera=(), microphone=(self), geolocation=()"}
 
 # Every address the page has (app/web/app.js). Anything else is "not found", as before.
 PLACES = ("/", "/recipes", "/recipes/{id:int}", "/recipes/{id:int}/edit", "/recipes/{id:int}/cook", "/new", "/at-home", "/folders",
-          "/folders/{id:int}", "/dish/{name}", "/diet/{name}", "/plan", "/groceries", "/settings", "/save", "/shared/{token}", "/invite/{code}")
+          "/folders/{id:int}", "/dish/{name}", "/diet/{name}", "/plan", "/groceries", "/settings", "/settings/{section}", "/save", "/shared/{token}", "/invite/{code}")
 
 
 V = re.sub(r"[^\w.-]", "", os.environ.get("DISHSTASH_VERSION", "")) or "dev"
@@ -36,6 +37,12 @@ V = re.sub(r"[^\w.-]", "", os.environ.get("DISHSTASH_VERSION", "")) or "dev"
 
 def filled(name: str) -> str:
     return (HERE / name).read_text(encoding="utf-8").replace("{{v}}", V)
+
+
+def own_files() -> list[str]:
+    """What the page needs to open without a connection: its scripts, look, letters and icons."""
+    return sorted(f"/web/{V}/{file.relative_to(HERE).as_posix()}" for file in HERE.rglob("*")
+                  if file.suffix in (".js", ".css", ".woff2") and file.name != "sw.js" or file.parent.name == "icons")
 
 
 def page_response(status: int = 200) -> HTMLResponse:
@@ -62,7 +69,7 @@ def routes() -> APIRouter:
     def file(asked: str, name: str):
         if not _NAME.fullmatch(name):
             raise HTTPException(404)
-        found = PICTURES / name.removeprefix("pictures/") if name.startswith("pictures/") else HERE / name
+        found = CHANGES if name == "CHANGELOG.md" else PICTURES / name.removeprefix("pictures/") if name.startswith("pictures/") else HERE / name
         if not found.is_file():
             raise HTTPException(404)
         # the version is in the address, so a browser may keep a file until the next update
@@ -72,7 +79,7 @@ def routes() -> APIRouter:
 
     @router.get("/sw.js")
     def worker():
-        return Response(filled("sw.js"), media_type="text/javascript", headers={"Cache-Control": "no-cache"})
+        return Response(filled("sw.js").replace("[/* files */]", json.dumps(own_files())), media_type="text/javascript", headers={"Cache-Control": "no-cache"})
 
     @router.get("/manifest.webmanifest")
     def manifest():

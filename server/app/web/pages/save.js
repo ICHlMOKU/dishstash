@@ -76,6 +76,7 @@ function Save({ start }) {
       <${Button} kind="plain" icon="pen-line" onClick=${() => { close(); go(`/new${start.folder ? `?folder=${start.folder}` : ''}`); }}>Write it yourself</${Button}>
       <${Button} kind="main" disabled=${!ready} onClick=${save}>Save recipe</${Button}>`}>
     <${Segments} label="Where it comes from" value=${kind} onChange=${setKind} options=${[['link', 'Link'], ['text', 'Text'], ['photos', 'Photos']]} />
+    ${kind === 'link' && navigator.clipboard?.readText && matchMedia('(pointer: coarse)').matches && !link && html`<${Button} icon="copy" class="paste" onClick=${async () => { const copied = await navigator.clipboard.readText().catch(() => ''); if (firstLink(copied)) setLink(firstLink(copied)); else say(copied ? "What you copied isn't a link." : 'Copy the link first, then paste it here.'); }}>Paste the link you copied</${Button}>`}
     ${kind === 'link' && html`<${Field} label="Link to the recipe" type="url" inputmode="url" value=${link} onInput=${setLink} onKeyDown=${submit} placeholder="https://" autofocus
       hint="From Instagram, TikTok, YouTube, Facebook, Pinterest or any website. The video is kept too." />`}
     ${kind === 'text' && html`<${Field} label="The recipe's text" area rows="9" value=${text} onInput=${setText} autofocus placeholder="Paste a caption, a message or an email" />`}

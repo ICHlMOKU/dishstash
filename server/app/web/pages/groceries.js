@@ -2,6 +2,7 @@
 import { html, useEffect, useRef, useState } from '../lib.js';
 import { Button, Confirm, copyText, Dialog, Empty, Field, Icon, IconButton, Menu, PageHead, Problem, Spinner } from '../ui.js';
 import { api, attempt, remember, say, session, useData } from '../store.js';
+import { tick as tickItem } from '../kept.js';
 import { count } from '../logic/text.js';
 import { NameWindow } from './folders.js';
 import { People } from './people.js';
@@ -50,7 +51,7 @@ function List({ id, lists, pick }) {
   };
   const tick = (item) => {
     change((now) => ({ ...now, items: now.items.map((i) => (i.id === item.id ? { ...i, checked: !item.checked } : i)) }));
-    send(() => api.put(`${path}/items/${item.id}`, { checked: !item.checked }));
+    send(() => tickItem(api, id, item.id, !item.checked));
   };
   const clear = (which) => send(() => api.post(`${path}/clear`, { which }));
   const row = (item) => html`<li key=${item.id} class=${item.checked ? 'done' : ''}><label><input type="checkbox" checked=${item.checked} onChange=${() => tick(item)} />

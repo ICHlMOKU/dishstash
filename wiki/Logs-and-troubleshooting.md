@@ -18,6 +18,8 @@ Settings → **Logs**, newest first. The first line of each entry says what happ
 - **Requests that failed**, with who asked and the server's reason, and answers that took longer than 4 seconds.
 - Sign-ins and failed sign-ins, limits used up, cloud storage moves and warnings, backups.
 
+**This browser** (on the web page): what you changed and how long it took, the connection going and coming back, timers, what hands-free heard, and errors. Search, copy or save it. It keeps the last 600 lines, in that browser only.
+
 **This phone**:
 
 - What you do: recipes and folders you open, tabs, changes, imports and how they ended, with how fast the server answered.
@@ -41,7 +43,7 @@ The phone keeps its last 1,000 lines. The server writes its log to `/data/logs/d
 | Instagram, TikTok, YouTube or Facebook stop working | Keep `UPDATE_YTDLP` on and restart the container: the downloader updates on every start. |
 | Hands-free doesn't react | Settings → Logs → This phone shows what it heard. Turn the volume down a little so its voice doesn't cover yours ([Hands-free](Cook#hands-free)). |
 | Hands-free reads with a robot voice | No AI with a voice answered: switch on ChatGPT or Google Gemini in Smart import. The server's log says why one failed. |
-| A timer doesn't ring | Allow notifications for Dishstash in the phone's settings. |
+| A timer doesn't ring | Allow notifications for Dishstash in the phone's settings. In a browser: Settings → This device; an iPhone needs Dishstash on the home screen. |
 | Videos fill the disk | Map `/videos` to a disk or share with room. |
 | "Read without AI: today's AI limit is used up" | The person's daily AI uses are gone ([People → Limits](People#limits)); it starts again at midnight. |
 | "Read without AI: the admin turned off their AI for you" | Turn **Can use my AI** back on for them in People, or they add their own keys ([Smart import](Smart-import#your-own-keys)). |

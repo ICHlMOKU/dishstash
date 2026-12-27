@@ -51,7 +51,7 @@
 | Feature | What it does |
 | --- | --- |
 | 📲 **Save from anywhere** | In Instagram, TikTok, YouTube, Facebook, Pinterest or your browser, tap Share → Dishstash. Or paste a link or recipe text, scan a cookbook page with the camera or from photos, or write a recipe yourself. |
-| 💻 **In the browser too** | Open your server's address on a computer, tablet or iPhone: recipes, saving, folders, meal plan, groceries and cooking, laid out for a big screen. Nothing to install. |
+| 💻 **In the browser too** | The whole app on a computer, tablet or iPhone, settings included. Open your server's address, and add it to the home screen: it opens without internet and timers ring with it closed. |
 | 🎬 **Videos kept** | The post's video is saved on your server and plays at the top of the recipe. What's said in it is written down and read together with the caption. |
 | ✨ **Smart import** | Ollama, Gemini, Claude or ChatGPT turn messy captions, videos (what's said and the words on the screen) and scanned pages into clean recipes, in the post's own language. Use one or several: the top one is asked first and the next takes over if it fails. |
 | 🌍 **Any language** | With an AI, any language. Without one, English, Spanish, French, German, Italian, Portuguese, Turkish and a few more. |
@@ -107,6 +107,10 @@
 
 <br>
 
+<img src="docs/on-an-iphone.webp" width="100%" alt="An app on iPhone too: add it to the home screen, it opens without internet and timers ring with it closed">
+
+<br>
+
 More screens, one by one, are in the [guide](https://github.com/ICHlMOKU/dishstash/wiki).
 
 <sub>The phone pictures are drawn by every build, with sample recipes, so they always show the app as it is now.</sub>
@@ -125,7 +129,7 @@ More screens, one by one, are in the [guide](https://github.com/ICHlMOKU/dishsta
 
 ### 💻 In the browser
 
-Open your server's address (`http://<your-server>:8484`, or the **WebUI** button on Unraid) and sign in with the same username and password. On an iPhone, Share → **Add to Home Screen** makes it open like an app. Setting up AI, people, storage and backups is done in the Android app for now ([more](https://github.com/ICHlMOKU/dishstash/wiki/Use-it-in-a-browser)).
+Open your server's address (`http://<your-server>:8484`, or the **WebUI** button on Unraid) and sign in with the same username and password. Everything the Android app does is there too, settings and logs included. On an iPhone, open the https address in Safari and tap Share → **Add to Home Screen**: it opens like an app ([more](https://github.com/ICHlMOKU/dishstash/wiki/Use-it-in-a-browser)).
 
 ### 🐳 The server (Docker)
 
@@ -184,7 +188,7 @@ Check it's running: `http://<your-server>:8484/api/health` answers with `"app":"
 
 AI keys and sign-ins stay on the server; the app shows only the last four characters of a key. Hands-free listening is done by the phone's own speech recognition, never by the server.
 
-**In this repository:** `server/` is the server (Python, FastAPI, SQLite) with its tests in `server/tests` and the web page in `server/app/web`; `app/` is the Flutter app for Android; `Dockerfile` and `docker/` build the server's container; `docker-compose.yml` and `unraid/dishstash.xml` run it; `CHANGELOG.md` says what changed in each version, and the app shows it under About → What's new; `docs/` holds two of the pictures above; `LICENSE.md` says what you may do with all of it; `wiki/` is the guide, published to the [wiki](https://github.com/ICHlMOKU/dishstash/wiki) on every change; `.github/workflows/` builds the server image and the Android app on every change.
+**In this repository:** `server/` is the server (Python, FastAPI, SQLite) with its tests in `server/tests` and the web page in `server/app/web`; `app/` is the Flutter app for Android; `Dockerfile` and `docker/` build the server's container; `docker-compose.yml` and `unraid/dishstash.xml` run it; `CHANGELOG.md` says what changed in each version, and the app shows it under About → What's new; `docs/` holds three of the pictures above; `LICENSE.md` says what you may do with all of it; `wiki/` is the guide, published to the [wiki](https://github.com/ICHlMOKU/dishstash/wiki) on every change; `.github/workflows/` builds the server image and the Android app on every change.
 
 ## 🧑‍🍳 Made by
 

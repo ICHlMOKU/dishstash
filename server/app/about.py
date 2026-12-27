@@ -64,7 +64,7 @@ def facts(version: str) -> dict[str, str]:
     ais = ", ".join(f"{p.name} ({p.model})" for p in ai_providers.all_providers() if p.enabled and p.ready)
     lines = {
         "Server": f"Dishstash {version}, {_up()}",
-        "Kept": f"{count['recipes']} recipes, {count['videos']} with a video, {count['people']} people",
+        "Kept": f"{count['recipes']} recipes, {count['videos']} with a video, {count['people']} {'person' if count['people'] == 1 else 'people'}",
         "AIs": f"{ais or 'none switched on'}; listening to videos {'on' if settings.transcribe_enabled() else 'off'}",
         "Storage": _storage(),
         "Helpers": _helpers(),

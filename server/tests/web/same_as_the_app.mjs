@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import * as amounts from '../../app/web/logic/amounts.js';
 import * as times from '../../app/web/logic/times.js';
 import * as text from '../../app/web/logic/text.js';
+import * as voice from '../../app/web/logic/voice.js';
 
 const dart = (name) => readFileSync(new URL(`../../../app/test/${name}_test.dart`, import.meta.url), 'utf8');
 let checked = 0;
@@ -27,7 +28,7 @@ const world = {
   Duration: ({ hours = 0, minutes = 0, seconds = 0 }) => hours * 3600 + minutes * 60 + seconds,
 };
 
-function run(name, { helpers = {}, cut } = {}) {
+function run(name, { helpers = {}, cut, change = (code) => code } = {}) {
   let code = dart(name);
   code = code.slice(code.indexOf('void main() {'));
   if (cut) code = code.slice(0, code.indexOf(cut)) + (cut.startsWith('    ') ? '});}' : '}'); // the rest is about the phone only
@@ -40,6 +41,7 @@ function run(name, { helpers = {}, cut } = {}) {
     .replace(/,\s*reason: ('(?:[^'\\]|\\.)*'|"[^"]*"|\w+)/g, '')
     .replace(/, \(('(?:[^'\\]|\\.)*'|"[^"]*"), ('(?:[^'\\]|\\.)*'|"[^"]*")\)\);/g, ', [$1, $2]);')
     .replace(/expected\.forEach\(\((\w+), (\w+)\) =>/g, 'Object.entries(expected).forEach(([$1, $2]) =>');
+  code = change(code);
   const scope = { ...world, ...helpers };
   new Function(...Object.keys(scope), code)(...Object.values(scope));
 }
@@ -50,7 +52,14 @@ run('units', { helpers: { metric: line('metric'), us: line('us') }, cut: "  test
 run('eastern_amounts', { helpers: { metric: line('metric'), us: line('us') } });
 run('step_amounts', { helpers: { metric: step('metric'), us: step('us'), scaled: (value, factor) => amounts.showStep(value, { factor }) }, cut: "  group('nutrition" });
 run('ingredients', { cut: "    expect(ingredientIcon('1 onion')" });
-run('step_times', { cut: "    expect(spokenTime('ten')" });
+run('step_times', { helpers: { spokenTime: times.spokenTime, timeInWords: times.timeInWords }, cut: "    expect(timeInWords(const Duration(minutes: 90), persian" });
+run('voice_commands', { helpers: {
+  commandIn: voice.commandIn, commandOver: voice.commandOver, timerIn: (heard, ...rest) => voice.timerIn(heard, options(rest)),
+  VoiceCommand: new Proxy({}, { get: (_, name) => name }),
+  VoiceEar: () => { const ear = new voice.Ear(); return { take: (heard, ...rest) => ear.take(heard, options(rest)) }; },
+  Heard: (session, texts, finished) => ({ session, texts, ...finished }),
+}, change: (code) => code.replace(/const Heard\(/g, 'Heard(').replace(/, finished: (\w+)/g, ', {finished: $1}').replace(/, reading: ('[^']*'|\w+)/g, ', {reading: $1}')
+  .replace(/\?\.\$1/g, '?.[0]').replace(/final ear/g, 'const ear') });
 
 assert.equal(text.direction('سینه مرغ نصف'), 'rtl');
 assert.equal(text.direction('2 cups flour'), 'ltr');

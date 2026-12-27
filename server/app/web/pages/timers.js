@@ -1,8 +1,9 @@
 // Kitchen timers. They run on whatever page you're on, and survive a reload.
 import { html, useEffect, useState } from '../lib.js';
 import { Icon, IconButton } from '../ui.js';
-import { remember, shared, say } from '../store.js';
-import { clock } from '../logic/times.js';
+import { api, place, remember, shared, say } from '../store.js';
+import { apple, installed, log, secure } from '../log.js';
+import { clock, shortTime } from '../logic/times.js';
 
 export const timers = shared(remember.get('timers', []).filter((timer) => timer.ends > Date.now() - 3600e3));
 const keep = (next) => { timers.set(next); remember.set('timers', timers.get()); };
@@ -27,16 +28,64 @@ function ring() {
   });
 }
 
-export function startTimer(seconds, label) {
+export function startTimer(seconds, label, { quiet = false } = {}) {
   // asked for by a click, so the browser lets the page make a sound and show a message later
   sound ??= new (window.AudioContext ?? window.webkitAudioContext)();
   sound.resume?.();
-  if (window.Notification?.permission === 'default') Notification.requestPermission().catch(() => {});
-  keep((now) => [...now, { id: `${Date.now()}`, label, seconds, ends: Date.now() + seconds * 1000 }].sort((a, b) => a.ends - b.ends));
-  say(`Timer started. Keep this page open so it can ring.`);
+  const id = `${Date.now()}`;
+  const ends = Date.now() + seconds * 1000;
+  keep((now) => [...now, { id, label, seconds, ends }].sort((a, b) => a.ends - b.ends));
+  log.info(`Timer for ${shortTime(seconds)} started`, { source: 'timer', details: label });
+  if (quiet) { tellServer(id, label, ends, false); return; }
+  tellServer(id, label, ends, true).then((rings) => say(rings ? 'Timer started. It rings with the page closed too.' : 'Timer started. Keep this page open so it can ring.'));
 }
 
-export const stopTimer = (id) => keep((now) => now.filter((timer) => timer.id !== id));
+export function stopTimer(id) {
+  const timer = timers.get().find((t) => t.id === id);
+  keep((now) => now.filter((t) => t.id !== id));
+  if (timer?.told && timer.ends > Date.now()) api.delete(`/api/push/timers/${id}`).catch(() => {});
+}
+
+// Ringing with the page closed: this browser gives the server an address for messages, and the server writes to it when
+// the time is over. iPhones only allow it once the page is on the home screen.
+
+export const canRingClosed = () => secure && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && (!apple || installed);
+export const mayRingClosed = () => canRingClosed() && Notification.permission === 'granted';
+
+const bytes = (text) => Uint8Array.from(atob(text.replaceAll('-', '+').replaceAll('_', '/')), (c) => c.charCodeAt(0));
+
+/** This browser's address for messages. With [asking], the browser may ask the person first (only after a click). */
+export async function address(asking) {
+  if (!canRingClosed()) return null;
+  if (Notification.permission === 'default' && asking) log.info(`Asked for notifications: ${await Notification.requestPermission()}`, { source: 'timer' });
+  if (Notification.permission !== 'granted') return null;
+  const worker = await Promise.race([navigator.serviceWorker.ready, new Promise((done) => { setTimeout(done, 5000); })]);
+  if (!worker) return null;
+  const { key } = await api.get('/api/push/key');
+  const now = await worker.pushManager.getSubscription();
+  if (now) {
+    const old = now.options.applicationServerKey;
+    const same = old && String(new Uint8Array(old)) === String(bytes(key));
+    if (same) return now.toJSON();
+    await now.unsubscribe(); // made for a server that was set up again
+  }
+  return (await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(key) })).toJSON();
+}
+
+async function tellServer(id, label, ends, asking) {
+  try {
+    const subscription = await address(asking);
+    const seconds = (ends - Date.now()) / 1000;
+    if (!subscription || seconds <= 0 || !timers.get().some((t) => t.id === id)) return false;
+    const [at] = place.get().split('?');
+    await api.post('/api/push/timers', { key: id, label, seconds, place: at, subscription });
+    keep((now) => now.map((t) => (t.id === id ? { ...t, told: true } : t)));
+    return true;
+  } catch (problem) {
+    log.warning("This timer only rings with the page open", { source: 'timer', details: problem.message });
+    return false;
+  }
+}
 
 setInterval(() => {
   const now = Date.now();
@@ -44,7 +93,8 @@ setInterval(() => {
   for (const timer of done) {
     if (timer.rang) continue;
     keep((all) => all.map((t) => (t.id === timer.id ? { ...t, rang: true } : t)));
-    if (window.Notification?.permission === 'granted') {
+    log.info('Timer done', { source: 'timer', details: timer.label });
+    if (!timer.told && window.Notification?.permission === 'granted') {
       try { new Notification('Your timer is done', { body: timer.label, icon: new URL('../icons/icon-192.png', import.meta.url).href }); } catch { /* phones only allow it from the installed app */ }
     }
   }

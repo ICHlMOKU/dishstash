@@ -210,6 +210,7 @@ def _stores_using(service: str) -> list[str]:
 class SignIn(BaseModel):
     provider: str
     to: str = "me"  # "me": the person's own storage; "server": the server's (admin)
+    web: bool = False  # started on the web page: it leads back there
 
 
 @router.post("/storage/connect")
@@ -226,7 +227,7 @@ def start_sign_in(body: SignIn, user=Depends(auth.current_user)):
     if saved.complete and cloud.file_count(store) and saved.provider != body.provider:
         raise HTTPException(400, "Files are still in the old storage. Bring them back to the server first, then change it.")
     try:
-        url = drives.start(body.provider, store, user["id"])
+        url = drives.start(body.provider, store, user["id"], body.web)
     except drives.DriveError as exc:
         raise HTTPException(400, str(exc)) from exc
     log.info("%s is signing in to %s for %s", user["display_name"], drives.SERVICES[body.provider].name,
@@ -259,22 +260,23 @@ async def finish_sign_in(state: str = "", code: str = "", error: str = "", error
     if pending is None:
         return _page("That sign-in has run out", "Go back to Dishstash and tap Connect again.", 400)
     name = drives.SERVICES[pending["service"]].name
+    to = ("/settings/server-storage" if pending["store"] == "server" else "/settings/my-storage") if pending.get("web") else ""
     if error or not code:
         log.warning("Signing in to %s didn't finish: %s %s", name, error, error_description[:120])
         reason = "You didn't allow access." if error == "access_denied" else f"{name} said: {error_description or error}."
-        return _page(f"{name} isn't connected", f"{reason} Go back to Dishstash and try again.", 400)
+        return _page(f"{name} isn't connected", f"{reason} Go back to Dishstash and try again.", 400, to)
     try:
         cfg = await run_in_threadpool(_finish, pending, code)
     except drives.DriveError as exc:
         log.warning("Connecting %s failed: %s", name, exc)
-        return _page(f"{name} isn't connected", f"{exc} Go back to Dishstash and try again.", 400)
+        return _page(f"{name} isn't connected", f"{exc} Go back to Dishstash and try again.", 400, to)
     whose = "the server's storage" if cfg.store == "server" else "your recipes' videos and photos"
     log.info("%s connected (%s) for %s", name, cfg.account or "account", "the server" if cfg.store == "server" else cfg.store)
-    return _page(f"{name} is connected", f"Dishstash will keep {whose} in {cfg.label}. You can go back to the app now.")
+    return _page(f"{name} is connected", f"Dishstash will keep {whose} in {cfg.label}." + ("" if to else " You can go back to the app now."), to=to)
 
 
-def _page(title: str, text: str, status: int = 200) -> HTMLResponse:
-    body = f"<h1>{html.escape(title)}</h1><p>{html.escape(text)}</p>"
+def _page(title: str, text: str, status: int = 200, to: str = "") -> HTMLResponse:
+    body = f"<h1>{html.escape(title)}</h1><p>{html.escape(text)}</p>" + (f"<a class='save' href='{to}'>Back to Dishstash</a>" if to else "")
     return HTMLResponse(simple_page(title, body), status_code=status)
 
 

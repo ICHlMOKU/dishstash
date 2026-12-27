@@ -65,6 +65,24 @@ export function timesIn(step) {
   return found;
 }
 
+// What gets written down for a number said on its own.
+const SOUNDS_LIKE = { won: 1, to: 2, too: 2, tree: 3, free: 3, for: 4, fore: 4, ate: 8, tan: 10, then: 10 };
+
+/** How long someone said a timer should run, in seconds: "five minutes", "half an hour", "ten" (minutes). */
+export function spokenTime(said) {
+  const word = said.trim().toLowerCase();
+  if (Object.hasOwn(SOUNDS_LIKE, word)) return SOUNDS_LIKE[word] * 60;
+  const [first] = timesIn(said);
+  if (first) return first;
+  const found = /(?<![\d۰-۹])([\d۰-۹]{1,3})(?![\d۰-۹])/.exec(numbersAsDigits(said))?.[1];
+  const minutes = found ? Math.round(value(found)) : 0;
+  return minutes < 1 || minutes > 600 ? null : minutes * 60;
+}
+
+/** "1 hour 30 minutes", to be read aloud. */
+export const timeInWords = (seconds) => [[Math.floor(seconds / 3600), 'hour'], [Math.floor(seconds / 60) % 60, 'minute'], [seconds % 60, 'second']]
+  .filter(([n]) => n > 0).map(([n, unit]) => `${n} ${unit}${n === 1 ? '' : 's'}`).join(' ');
+
 /** "20 min", "1 h 30 min", "45 s". */
 export const shortTime = (seconds) => [[Math.floor(seconds / 3600), 'h'], [Math.floor(seconds / 60) % 60, 'min'], [seconds % 60, 's']]
   .filter(([n]) => n > 0).map(([n, unit]) => `${n} ${unit}`).join(' ');

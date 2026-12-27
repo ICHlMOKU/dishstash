@@ -11,6 +11,7 @@ on:
       # a new app version: the server image is rebuilt to carry the same version number
       - "app/pubspec.yaml"
       # the web page shows the app's food pictures
+      - "CHANGELOG.md"
       - "app/assets/ingredients/**"
       - "app/assets/categories/**"
       - "app/assets/diets/**"

@@ -17,3 +17,5 @@ av>=15,<19
 yt-dlp[default,curl-cffi,deno]>=2026.12.12
 # ChatGPT's voice speaks over a web socket (OpenAI's plain reading endpoint closes on 6 January 2027)
 websockets>=14
+# messages to a browser when a timer is over (push.py)
+cryptography>=45

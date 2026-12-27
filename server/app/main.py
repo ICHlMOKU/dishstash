@@ -18,8 +18,9 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.concurrency import run_in_threadpool
 
 from . import about, activity, auth, categories, cloud, db, drives, first_setup, limits, logbook, logins, media
-from . import backup, webpage
+from . import backup, push, webpage
 from .routes import admin, auth_routes, backups, folders, groceries, imports, invites, plan, recipes, share, storage
+from .routes import push as push_routes
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 # uvicorn sets up logging before this file loads, which leaves basicConfig without effect and hid every
@@ -39,6 +40,7 @@ auth.migrate_sessions()
 first_setup.ensure()
 logins.migrate()
 backup.start_nightly()
+push.start()
 categories.start()
 _app_log.info("Dishstash server %s started; data in %s, videos in %s\n%s", VERSION, db.DATA_DIR, db.VIDEO_DIR,
               "\n".join(f"{name}: {value}" for name, value in about.facts(VERSION).items() if name != "Server"))
@@ -103,7 +105,7 @@ async def no_cache_api(request: Request, call_next):
     return response
 
 
-for module in (auth_routes, invites, recipes, imports, folders, groceries, plan, admin, share, storage, backups):
+for module in (auth_routes, push_routes, invites, recipes, imports, folders, groceries, plan, admin, share, storage, backups):
     app.include_router(module.router)
 
 
@@ -182,8 +184,11 @@ def privacy():
         "<li>When cloud storage is connected, recipe photos and videos (and, for the server's storage, its backups) "
         "go to that storage.</li>"
         "</ul>"
-        "<p>Hands-free cooking uses the microphone only while it is switched on. The phone's own speech recognition "
-        "does the listening; Dishstash records nothing and sends no sound to this server.</p>"
+        "<p>Hands-free cooking uses the microphone only while it is switched on. The phone's or browser's own speech "
+        "recognition does the listening (a browser may send the sound to its maker for that); Dishstash records nothing "
+        "and sends no sound to this server.</p>"
+        "<p>When someone allows notifications on the web page, a timer's message goes through the browser maker's message "
+        "service (Apple, Google, Mozilla or Microsoft), encrypted so that only that browser can read it.</p>"
         "<p>Nothing is sold, shared for advertising, or used for anything but running this recipe app.</p>"
         "<h2>Google Drive, Dropbox and OneDrive</h2>"
         "<p>When a person connects their own account, Dishstash only uses its own folder in it (Google Drive: only "

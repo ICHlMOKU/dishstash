@@ -173,6 +173,18 @@ CREATE TABLE IF NOT EXISTS recipe_translations (
     created_at TEXT NOT NULL,
     PRIMARY KEY (recipe_id, language)
 );
+-- timers of the web page, for a message to a browser that's closed when they're over (push.py)
+CREATE TABLE IF NOT EXISTS push_timers (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    key TEXT NOT NULL,
+    label TEXT NOT NULL,
+    place TEXT NOT NULL DEFAULT '/',
+    ends REAL NOT NULL,
+    endpoint TEXT NOT NULL,
+    p256dh TEXT NOT NULL,
+    auth TEXT NOT NULL,
+    PRIMARY KEY (user_id, key)
+);
 CREATE TABLE IF NOT EXISTS ai_usage (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     day TEXT NOT NULL,

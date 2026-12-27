@@ -303,6 +303,33 @@ def save_login(platform: str, body: PlatformLogin, user=Depends(auth.current_use
     return get_settings(user)
 
 
+@router.post("/settings/login/{platform}/file")
+async def save_login_file(platform: str, file: UploadFile = File(...), user=Depends(auth.current_user)):
+    """The same sign-in from a cookies.txt file, for the web page: a website can't look into another site's sign-in.
+    Only that site's own lines are kept; the rest of the file is forgotten."""
+    if platform not in settings.LOGIN_PLATFORMS:
+        raise HTTPException(404, "Sign-in is only for Instagram, TikTok and Facebook.")
+    data = await file.read(2 * 1024 * 1024 + 1)
+    name = logins.NAMES[platform]
+    cookies = {} if len(data) > 2 * 1024 * 1024 else site_cookies(platform, data.decode("utf-8", errors="ignore"))
+    if not set(cookies) & set(LOGIN_COOKIES[platform]):
+        raise HTTPException(400, f"There's no {name} sign-in in that file. Sign in to {name} in that browser first, then save its cookies.txt again.")
+    logins.save(user["id"], platform, cookie_file(platform, "; ".join(f"{k}={v}" for k, v in cookies.items()), int(time.time())))
+    log.info("Saved %s's %s sign-in from a file", user["display_name"], name)
+    return get_settings(user)
+
+
+def site_cookies(platform: str, text: str) -> dict[str, str]:
+    """One site's cookies in a cookies.txt file (tab-separated: domain, …, name, value)."""
+    domain = LOGIN_DOMAINS[platform].lstrip(".")
+    found = {}
+    for line in text.splitlines():
+        parts = line.removeprefix("#HttpOnly_").split("\t")
+        if len(parts) >= 7 and (parts[0].lstrip(".") == domain or parts[0].endswith("." + domain)) and parts[5] and ";" not in parts[5] + parts[6]:
+            found[parts[5]] = parts[6].strip()
+    return found
+
+
 @router.delete("/settings/login/{platform}")
 def delete_login(platform: str, user=Depends(auth.current_user)):
     if platform not in settings.LOGIN_PLATFORMS:

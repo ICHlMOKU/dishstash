@@ -90,6 +90,8 @@ _ACTIONS: list[tuple[str, str, str | None]] = [
     ("PUT", r"/api/settings/ai-source", None),
     ("POST", r"/api/me/export", "asked for an export of their recipes"),
     ("POST", r"/api/me/import", "opened the page to import recipes"),
+    ("POST", r"/api/push/timers", "started a timer in the browser"),
+    ("DELETE", r"/api/push/timers/([\w-]+)", "stopped a timer in the browser"),
     ("POST", r"/api/backups", None),
     ("POST", r"/api/backups/([\w.-]+)/restore", None),
     ("POST", r"/api/backups/([\w.-]+)/download", "asked to download backup {0}"),

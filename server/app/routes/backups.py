@@ -10,9 +10,9 @@ from __future__ import annotations
 import html
 import logging
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel
 from starlette.background import BackgroundTask
 
@@ -57,6 +57,11 @@ async def download_export(token: str):
                         background=BackgroundTask(path.unlink, missing_ok=True))
 
 
+def _wants_data(request: Request) -> bool:
+    """The web page sends the file itself and shows the answer in its own words."""
+    return request.headers.get("accept", "").startswith("application/json")
+
+
 def _upload_page(title: str, lead: str, accept: str, action: str, button: str) -> str:
     e = html.escape
     return simple_page(title, f"""<h1>{e(title)}</h1><p>{e(lead)}</p>
@@ -91,7 +96,7 @@ def import_page(token: str):
 
 
 @router.post("/import/{token}", response_class=HTMLResponse)
-async def import_upload(token: str, file: UploadFile = File(...)):
+async def import_upload(token: str, request: Request, file: UploadFile = File(...)):
     link = backup.use_link(token, "import", once=True)
     if link is None:
         return _gone()
@@ -100,6 +105,8 @@ async def import_upload(token: str, file: UploadFile = File(...)):
         result = await run_in_threadpool(backup.import_file, link["user_id"], path)
     except backup.ImportProblem as exc:
         log.warning("Import of a recipe file failed: %s", exc)
+        if _wants_data(request):
+            return JSONResponse({"detail": str(exc)}, 400)
         return HTMLResponse(simple_page("Couldn't import", f"<h1>Couldn't import</h1><p>{html.escape(str(exc))}</p>"), status_code=400)
     finally:
         path.unlink(missing_ok=True)
@@ -110,6 +117,8 @@ async def import_upload(token: str, file: UploadFile = File(...)):
         lines.append(f"{result['folders']} folders")
     if result["lists"]:
         lines.append(f"{result['lists']} grocery lists")
+    if _wants_data(request):
+        return JSONResponse({"lines": lines})
     items = "".join(f"<li>{html.escape(line)}</li>" for line in lines)
     return simple_page("Imported", f"<h1>Done</h1><ul>{items}</ul><p>Go back to the Dishstash app: they're in your recipes.</p>")
 
@@ -177,7 +186,7 @@ def restore_page(token: str):
 
 
 @router.post("/restore/{token}", response_class=HTMLResponse)
-async def restore_upload(token: str, file: UploadFile = File(...)):
+async def restore_upload(token: str, request: Request, file: UploadFile = File(...)):
     link = backup.use_link(token, "restore", once=True)
     if link is None:
         return _gone()
@@ -187,9 +196,13 @@ async def restore_upload(token: str, file: UploadFile = File(...)):
         await run_in_threadpool(backup.restore, saved)
     except backup.ImportProblem as exc:
         log.warning("Restoring an uploaded backup failed: %s", exc)
+        if _wants_data(request):
+            return JSONResponse({"detail": str(exc)}, 400)
         return HTMLResponse(simple_page("Couldn't restore", f"<h1>Couldn't restore</h1><p>{html.escape(str(exc))}</p>"), status_code=400)
     finally:
         path.unlink(missing_ok=True)
+    if _wants_data(request):
+        return JSONResponse({"ok": True})
     return simple_page("Restored", "<h1>Restored</h1><p>The server now has everything from that backup. Go back to the "
                        "Dishstash app; you may need to sign in again.</p>")
 

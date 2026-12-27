@@ -81,9 +81,9 @@ export function Dialog({ title, children, onClose, wide, actions }) {
 }
 
 /** Asks before something that can't be undone. */
-export function Confirm({ title, children, action, onConfirm, onClose }) {
+export function Confirm({ title, children, action, onConfirm, onClose, safe }) {
   return html`<${Dialog} title=${title} onClose=${onClose} actions=${html`<${Button} kind="line" onClick=${onClose}>Cancel</${Button}>
-    <${Button} kind="danger" onClick=${async () => { await attempt(onConfirm); onClose(); }}>${action}</${Button}>`}><p>${children}</p></${Dialog}>`;
+    <${Button} kind=${safe ? 'main' : 'danger'} onClick=${async () => { await attempt(onConfirm); onClose(); }}>${action}</${Button}>`}><p>${children}</p></${Dialog}>`;
 }
 
 /** A button that opens a short list: items are {icon, label, run, danger} or null for a line. */
@@ -123,6 +123,10 @@ export const Segments = ({ value, options, onChange, label }) => html`<div class
 export const Field = ({ label, hint, area, value, onInput, ...rest }) => html`<label class="field"><span>${label}</span>
   ${area ? html`<textarea value=${value} onInput=${(event) => onInput(event.target.value)} ...${rest} />` : html`<input value=${value} onInput=${(event) => onInput(event.target.value)} ...${rest} />`}
   ${hint && html`<small>${hint}</small>`}</label>`;
+
+/** On or off, taking effect at once. */
+export const Switch = ({ on, onChange, label, hint, disabled, bare }) => html`<label class=${`switch ${bare ? 'bare' : ''}`}>${!bare && html`<span><strong>${label}</strong>${hint && html`<small>${hint}</small>`}</span>`}
+  <input type="checkbox" role="switch" checked=${on} disabled=${disabled} aria-label=${bare ? label : undefined} onChange=${(event) => onChange(event.target.checked)} /></label>`;
 
 /** Words in their own reading direction. */
 export const Words = ({ as = 'span', children, ...rest }) => {

@@ -339,7 +339,7 @@ def _stamp() -> str:
 # (Password hashes stay: without them nobody could sign in after a restore, and they can't be turned back
 # into passwords.) Social sign-ins are files outside the database, so they aren't in backups either.
 SECRET_SETTINGS = ("ai_ollama_key", "ai_gemini_key", "ai_openai_key", "ai_claude_key", "cloud_secret", "cloud_token",
-                   "media_secret", "oauth_gdrive_secret", "oauth_dropbox_secret", "oauth_onedrive_secret")
+                   "media_secret", "push_key", "oauth_gdrive_secret", "oauth_dropbox_secret", "oauth_onedrive_secret")
 SECRET_PATTERN = "ai_%_key"
 # a person's own AI keys and the sign-in to their own Google Drive, Dropbox or OneDrive
 OWN_SECRETS = "(key LIKE 'ai_%_key' OR key = 'cloud:token')"
@@ -352,6 +352,8 @@ def _scrub(connection: sqlite3.Connection) -> None:
     tables = {r[0] for r in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     if "user_settings" in tables:
         connection.execute(f"DELETE FROM user_settings WHERE {OWN_SECRETS}")
+    if "push_timers" in tables:
+        connection.execute("DELETE FROM push_timers")  # browsers' message addresses, and long over by the time it's restored
     connection.commit()
     connection.execute("VACUUM")  # rewrites the file, so nothing deleted is left in it
 

@@ -116,7 +116,7 @@ _pending_lock = threading.Lock()
 PENDING_SECONDS = 20 * 60
 
 
-def start(service: str, store: str, user_id: int) -> str:
+def start(service: str, store: str, user_id: int, web: bool = False) -> str:
     """The address of the service's sign-in page for one account; the answer comes back to CALLBACK."""
     if service not in SERVICES:
         raise DriveError("That isn't a service Dishstash can use.")
@@ -131,7 +131,7 @@ def start(service: str, store: str, user_id: int) -> str:
         now = time.time()
         for old in [k for k, v in _pending.items() if now - v["at"] > PENDING_SECONDS]:
             _pending.pop(old, None)
-        _pending[state] = {"service": service, "store": store, "user_id": user_id, "verifier": verifier, "at": now}
+        _pending[state] = {"service": service, "store": store, "user_id": user_id, "verifier": verifier, "at": now, "web": web}
     params = {
         "client_id": client_id,
         "redirect_uri": redirect(),

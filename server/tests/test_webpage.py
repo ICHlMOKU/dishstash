@@ -1,5 +1,6 @@
 """The web page: it opens at each of its addresses, only from this server, and works out amounts like the phone app."""
 
+import json
 import re
 import shutil
 import subprocess
@@ -22,7 +23,7 @@ def client(app_module):
 
 
 def test_every_address_opens_the_page(client):
-    for place in ("/", "/recipes", "/recipes/12", "/recipes/12/cook", "/folders/3", "/plan", "/groceries", "/settings", "/invite/abc", "/shared/abc"):
+    for place in ("/", "/recipes", "/recipes/12", "/recipes/12/cook", "/folders/3", "/plan", "/groceries", "/settings", "/settings/logs", "/invite/abc", "/shared/abc"):
         answer = client.get(place)
         assert answer.status_code == 200, place
         assert "/web/dev/app.js" in answer.text and "{{v}}" not in answer.text
@@ -41,7 +42,8 @@ def test_every_file_the_page_asks_for_is_there(client):
     for script in WEB.rglob("*.js"):
         text = script.read_text(encoding="utf-8")
         for name in re.findall(r"(?:from|import) '(\.[^']+)'", text) + re.findall(r"new URL\('(\.[^']+)', import\.meta\.url\)", text):
-            assert (script.parent / name).resolve().exists(), f"{script.name} asks for {name}"
+            there = (script.parent / name).resolve().relative_to(WEB).as_posix()
+            assert there == "." or client.get(f"/web/dev/{there}").status_code == 200, f"{script.name} asks for {name}"
     for name in re.findall(r"url\((fonts/[^)]+)\)", (WEB / "app.css").read_text()):
         assert client.get(f"/web/dev/{name}").status_code == 200, name
     icons = set(re.findall(r"""(?:icon=|icon: |name=)["']([a-z][a-z0-9-]+)["']""", "".join(p.read_text() for p in WEB.rglob("*.js"))))
@@ -78,7 +80,10 @@ def test_it_can_be_put_on_a_home_screen(client):
     for icon in manifest["icons"]:
         assert client.get(icon["src"]).status_code == 200
     worker = client.get("/sw.js")
-    assert "{{v}}" not in worker.text and "/api/" not in worker.text  # nothing private is kept
+    assert "{{v}}" not in worker.text and "/* files */" not in worker.text
+    assert "/api/" not in worker.text  # answers with someone's data are kept by the page, which wipes them on signing out
+    for name in json.loads(re.search(r"const OWN = (\[.*?\]);", worker.text).group(1)):
+        assert client.get(name).status_code == 200, name
 
 
 def test_words_and_lists_are_the_apps():

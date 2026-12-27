@@ -1,27 +1,10 @@
 // What the whole page shares: who is signed in, where you are, messages, and talking to the server.
 import { useEffect, useState } from './lib.js';
+import { remember, shared } from './shared.js';
+import { browser, log, system } from './log.js';
+import { answer, keep, offline, sendTicks, wipe, withTicks } from './kept.js';
 
-/** A value every part of the page can watch. */
-export function shared(value) {
-  const watchers = new Set();
-  return {
-    get: () => value,
-    set(next) {
-      value = typeof next === 'function' ? next(value) : next;
-      for (const watcher of [...watchers]) watcher(value);
-    },
-    use() {
-      const [now, setNow] = useState(value);
-      useEffect(() => {
-        const watcher = (next) => setNow(() => next);
-        watchers.add(watcher);
-        if (value !== now) setNow(() => value);
-        return () => watchers.delete(watcher);
-      }, []);
-      return now;
-    },
-  };
-}
+export { shared, remember };
 
 export const session = shared(null); // {setup_needed, user, ai_enabled, settings}
 export const place = shared(location.pathname + location.search);
@@ -30,9 +13,6 @@ export const jobs = shared([]);
 export const recipesChanged = shared(0);
 export const units = shared('asWritten');
 
-const agent = navigator.userAgent;
-const browser = /Edg\//.test(agent) ? 'Edge' : /OPR\//.test(agent) ? 'Opera' : /Firefox\//.test(agent) ? 'Firefox' : /Chrome\//.test(agent) ? 'Chrome' : /Safari\//.test(agent) ? 'Safari' : 'Browser';
-const system = /iPhone/.test(agent) ? 'iPhone' : /iPad/.test(agent) ? 'iPad' : /Android/.test(agent) ? 'Android' : /Mac/.test(agent) ? 'Mac' : /Windows/.test(agent) ? 'Windows' : /Linux/.test(agent) ? 'Linux' : 'web';
 const DEVICE = `${browser} on ${system}`;
 
 export class Refused extends Error {
@@ -42,23 +22,37 @@ export class Refused extends Error {
   }
 }
 
-async function ask(method, path, body) {
+const words = { POST: 'Sent', PUT: 'Changed', DELETE: 'Removed' };
+
+async function ask(method, path, body, { wait } = {}) {
   const form = body instanceof FormData;
+  const began = performance.now();
   let response;
   try {
     response = await fetch(path, {
       method,
-      headers: { 'x-dishstash-device': DEVICE, ...(body && !form ? { 'Content-Type': 'application/json' } : {}) },
+      headers: { Accept: 'application/json', 'x-dishstash-device': DEVICE, ...(body && !form ? { 'Content-Type': 'application/json' } : {}) },
       body: form ? body : body ? JSON.stringify(body) : undefined,
+      signal: wait ? AbortSignal.timeout(wait) : undefined,
     });
-  } catch {
+    // a proxy or tunnel answers for a server that's off
+    if ([502, 503, 504, 521, 522, 523, 524, 530].includes(response.status) && !(response.headers.get('content-type') ?? '').includes('json')) throw new Error(`the address answers, the server doesn't (${response.status})`);
+  } catch (problem) {
+    lost(method, path, problem);
     throw new Refused("Can't reach the server. Check your connection and try again.", 0);
   }
+  reached();
   const data = await response.json().catch(() => null);
-  if (response.ok) return data;
+  const took = performance.now() - began;
+  if (response.ok) {
+    if (method !== 'GET' || took > 3000) log.info(`${words[method] ?? 'Slow answer'}: ${path}`, { source: 'server', details: `${Math.round(took)} ms` });
+    return data;
+  }
   const detail = data?.detail;
   const message = typeof detail === 'string' ? detail : response.status === 413 ? 'That file is too big.' : "That didn't work. Try again.";
+  log.warning(`${method} ${path} failed (${response.status})`, { source: 'server', details: message });
   if (response.status === 401 && session.get()?.user) {
+    wipe();
     session.set((now) => ({ ...now, user: null }));
     say('You were signed out. Sign in again.');
   }
@@ -66,15 +60,73 @@ async function ask(method, path, body) {
   throw new Refused(message, response.status);
 }
 
+// Without a connection --------------------------------------------------------------------------------------------------
+
+let watching;
+let failedAt = 0;
+
+function lost(method, path, problem) {
+  failedAt = Date.now();
+  log.warning(`No answer to ${method} ${path}`, { source: 'network', details: `${problem.message}${navigator.onLine ? '' : ' (this device says it has no internet)'}` });
+  if (!session.get()?.user) return;
+  if (!offline.get()) log.info('No connection to the server: showing the copy in this browser', { source: 'network' });
+  offline.set(true);
+  clearTimeout(watching);
+  watching = setTimeout(look, 8000);
+}
+
+function reached() {
+  failedAt = 0;
+  if (!offline.get()) return;
+  offline.set(false);
+  clearTimeout(watching);
+  log.info('The server is back', { source: 'network' });
+  sendTicks(api).then(() => { recipesChanged.set((n) => n + 1); if (session.get()?.from_copy) loadSession().catch(() => {}); });
+}
+
+const look = () => { if (offline.get()) ask('GET', '/api/health', undefined, { wait: 6000 }).catch(() => {}); };
+addEventListener('online', () => { failedAt = 0; look(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) look(); });
+
+/** From the server; when it can't be reached, from the copy in this browser. */
+async function get(path) {
+  if (failedAt && Date.now() - failedAt < 6000) { // it failed moments ago: asking again would only make you wait
+    const copy = await answer(path);
+    if (copy !== undefined) return copy;
+  }
+  try {
+    const data = await ask('GET', path, undefined, { wait: 20000 });
+    keep(path, data);
+    return withTicks(path, data);
+  } catch (problem) {
+    const copy = problem.status === 0 ? await answer(path) : undefined;
+    if (copy === undefined) throw problem;
+    return copy;
+  }
+}
+
 export const api = {
-  get: (path) => ask('GET', path),
+  get,
   post: (path, body = {}) => ask('POST', path, body),
   put: (path, body = {}) => ask('PUT', path, body),
   delete: (path) => ask('DELETE', path),
 };
 
 export async function loadSession() {
-  const now = await api.get('/api/auth/status');
+  let now;
+  try {
+    now = await ask('GET', '/api/auth/status', undefined, { wait: 12000 });
+    if (now.user && remember.get('whose', now.user.id) !== now.user.id) await wipe(); // someone else used this browser
+    if (now.user) remember.set('whose', now.user.id);
+    keep('/api/auth/status', now);
+  } catch (problem) {
+    const copy = problem.status === 0 ? await answer('/api/auth/status') : null;
+    if (!copy?.user) throw problem;
+    now = { ...copy, ai_enabled: false, from_copy: true };
+    offline.set(true);
+    clearTimeout(watching);
+    watching = setTimeout(look, 8000);
+  }
   units.set(now.settings?.units ?? 'asWritten');
   session.set(now);
   return now;
@@ -98,7 +150,7 @@ export async function attempt(run) {
   try {
     return await run();
   } catch (problem) {
-    if (!(problem instanceof Refused)) console.error(problem);
+    if (!(problem instanceof Refused)) { console.error(problem); log.error(problem.message, { source: 'crash', details: problem.stack }); }
     say(problem instanceof Refused ? problem.message : "That didn't work. Try again.");
     return undefined;
   }
@@ -176,13 +228,3 @@ export function useData(path, ...again) {
   });
   return { data: now.data, problem: now.problem, load, change };
 }
-
-/** Something this browser remembers for itself. */
-export const remember = {
-  get(key, otherwise) {
-    try { return JSON.parse(localStorage.getItem(key)) ?? otherwise; } catch { return otherwise; }
-  },
-  set(key, value) {
-    try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* private browsing */ }
-  },
-};

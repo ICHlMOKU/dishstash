@@ -3,6 +3,26 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.25.0] - 2026-12-28
+
+### Added
+- **Everything in the browser.** All settings are on the web page now, so someone with an iPhone can use Dishstash fully,
+  and you can run the server from a computer: smart import and its AIs, people and limits, server storage, your own
+  storage, backups, export and import, and what's new.
+- **Logs in the browser**, with search: the server's, and one of what the browser itself did (the connection, timers, what
+  hands-free heard, errors). Copy or save them; keys and passwords are hidden.
+- **Without internet:** recipes, folders, the plan and grocery lists open with no signal, and ticks are sent when the
+  connection is back. Signing out removes the copy from that device.
+- **Timers that ring with the page closed**, once you allow notifications. On an iPhone, put Dishstash on the home screen
+  first.
+- **Hands-free in the browser:** say next, back, repeat, ingredients, timer or stop, with the same words as in the app.
+- A tip on the iPhone for putting Dishstash on the home screen, a **Paste** button when saving, and steps for saving straight
+  from Instagram's Share button.
+- Sign in to Instagram, TikTok or Facebook from a computer with a cookies file; only that site's part is kept.
+
+### Changed
+- These need your server's https address: use without internet, hands-free and timers with the page closed.
+
 ## [1.24.0] - 2026-12-27
 
 ### Added
