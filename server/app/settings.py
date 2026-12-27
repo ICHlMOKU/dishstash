@@ -28,6 +28,13 @@ def put(key: str, value: str) -> None:
     )
 
 
+def make(key: str, value: str) -> str:
+    """Keep a value the server made up, unless another request was quicker: then everyone uses that one."""
+    db.execute("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value "
+               "WHERE settings.value = ''", (key, value))
+    return get(key)
+
+
 def ai_settings() -> dict:
     return {
         "ollama_url": get("ollama_url").strip(),

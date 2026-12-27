@@ -14,7 +14,6 @@ from __future__ import annotations
 import base64
 import contextvars
 import copy
-import ipaddress
 import json
 import logging
 import re
@@ -27,7 +26,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from . import db, settings
+from . import db, net, settings
 
 log = logging.getLogger("dishstash.ai")
 
@@ -180,15 +179,14 @@ def _check_public(url: str) -> None:
     """A person's own Ollama has to be on the internet. The server never calls addresses on its own network
     for someone else, or anyone could use it to look around the admin's home network."""
     host = urlparse(url).hostname or ""
-    if not host:
+    if not host or urlparse(url).scheme not in ("http", "https"):
         raise AIUnavailable("Type your Ollama address first.")
     try:
         found = {info[4][0] for info in socket.getaddrinfo(host, None)}
     except OSError as exc:
         raise AIUnavailable(f"Couldn't find {host}. Check the address.") from exc
     for address in found:
-        ip = ipaddress.ip_address(address.split("%")[0])
-        if not ip.is_global:
+        if not net.public_ip(address):
             raise AIUnavailable(
                 f"{host} is a private or home-network address. Your own Ollama has to be reachable from the "
                 "internet, for example through a Cloudflare tunnel."
@@ -361,11 +359,29 @@ def strict_schema(schema: dict) -> dict:
     return result
 
 
+MAX_ANSWER_BYTES = 8 * 1024 * 1024
+
+
+def _request(provider: Provider, method: str, url: str, timeout: float, **kwargs) -> httpx.Response:
+    """A person's own Ollama is an address they typed: only the public internet, checked at the moment of connecting,
+    and never more of an answer than an AI gives. The server's own and the AI companies are asked as they are."""
+    if provider.kind != "ollama" or provider.owner is None:
+        with httpx.Client(timeout=timeout) as client:
+            return client.request(method, url, **kwargs)
+    _check_public(url)
+    with net.client(timeout=timeout, follow_redirects=False) as client:
+        with client.stream(method, url, **kwargs) as response:
+            try:
+                body = net.read_capped(response, MAX_ANSWER_BYTES, max_seconds=timeout)
+            except net.TooBig as exc:
+                raise httpx.ReadError(f"the answer was too long ({exc})") from exc
+    return httpx.Response(response.status_code, content=body, request=response.request)
+
+
 def _send(provider: Provider, method: str, url: str, timeout: float, **kwargs) -> dict:
     """One request to an AI's web API, with its failures put in plain words."""
     try:
-        with httpx.Client(timeout=timeout) as client:
-            response = client.request(method, url, **kwargs)
+        response = _request(provider, method, url, timeout, **kwargs)
     except httpx.HTTPError as exc:
         raise AIUnavailable(f"couldn't reach {provider.name} ({exc.__class__.__name__})") from exc
     if response.status_code in (401, 403) or (
@@ -396,21 +412,21 @@ def _parse(provider: Provider, text: str) -> dict:
 _capabilities: dict[tuple[str, str], list[str]] = {}
 
 
-def _can(url: str, model: str, what: str) -> bool:
+def _can(url: str, model: str, what: str, owner: int | None = None) -> bool:
     """Whether the Ollama model says it can do this ("thinking", "vision")."""
     key = (url, model)
     if key not in _capabilities:
         try:
-            response = httpx.post(url.rstrip("/") + "/api/show", json={"model": model}, timeout=15.0)
+            response = _request(Provider("ollama", url=url, owner=owner), "POST", url.rstrip("/") + "/api/show", 15.0, json={"model": model})
             _capabilities[key] = list(response.json().get("capabilities") or [])
-        except (httpx.HTTPError, ValueError, AttributeError, TypeError):
+        except (AIUnavailable, httpx.HTTPError, ValueError, AttributeError, TypeError):
             return False
     return what in _capabilities[key]
 
 
-def _can_think(url: str, model: str) -> bool:
+def _can_think(url: str, model: str, owner: int | None = None) -> bool:
     """A thinking mode has to be switched off for quick, direct answers."""
-    return _can(url, model, "thinking")
+    return _can(url, model, "thinking", owner)
 
 
 # A home graphics card holds only a few pictures at once, and each takes it a while.
@@ -425,8 +441,6 @@ def spread(items: list, most: int) -> list:
 
 
 def _ask_ollama(provider: Provider, prompt: str, schema: dict, timeout: float, shown: list[str] | None = None) -> dict:
-    if provider.owner is not None:
-        _check_public(provider.url)
     url = provider.url.rstrip("/") + "/api/chat"
     payload = {
         "model": provider.model,
@@ -437,15 +451,14 @@ def _ask_ollama(provider: Provider, prompt: str, schema: dict, timeout: float, s
         "keep_alive": "10m",
     }
     if shown:
-        if not _can(provider.url, provider.model, "vision"):
+        if not _can(provider.url, provider.model, "vision", provider.owner):
             raise AIUnavailable(f"{provider.model} can't look at pictures")
         payload["messages"][0]["images"] = spread(shown, OLLAMA_PICTURES)
         payload["options"]["num_ctx"] = 16384
-    if _can_think(provider.url, provider.model):
+    if _can_think(provider.url, provider.model, provider.owner):
         payload["think"] = False
     try:
-        with httpx.Client(timeout=timeout) as client:
-            response = client.post(url, json=payload)
+        response = _request(provider, "POST", url, timeout, json=payload)
     except httpx.HTTPError as exc:
         raise AIUnavailable(f"couldn't reach Ollama at {provider.url}: {exc}") from exc
     if response.status_code != 200:
@@ -551,8 +564,6 @@ _SKIP_GEMINI = ("embedding", "image", "tts", "live", "audio", "veo", "imagen", "
 def list_models(kind: str, url: str = "", key: str = "") -> list[str]:
     probe = Provider(kind, url=url, key=key, owner=_scope.get())
     if kind == "ollama":
-        if probe.owner is not None:
-            _check_public(url)
         data = _send(probe, "GET", url.rstrip("/") + "/api/tags", 15.0)
         names = [m.get("name", "") for m in data.get("models", [])]
     elif kind == "openai":

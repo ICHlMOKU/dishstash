@@ -86,6 +86,21 @@ def count_ai(user_id: int) -> None:
     )
 
 
+def take_ai(user_id: int) -> str | None:
+    """Count one AI use before it happens, so many asked for at once can't slip past the day's limit. Why not, when
+    the limit is used up. give_back_ai() when the AI didn't answer."""
+    with db.transaction():
+        refusal = ai_refusal(user_id)
+        if refusal is None:
+            count_ai(user_id)
+    return refusal
+
+
+def give_back_ai(user_id: int) -> None:
+    db.execute("UPDATE ai_usage SET count = count - 1 WHERE user_id = ? AND day = ?", (user_id, today()))
+    db.execute("DELETE FROM ai_usage WHERE user_id = ? AND count <= 0", (user_id,))
+
+
 def begin_import(user_id: int) -> None:
     """Before an import: what this person's limits allow it to do."""
     refusal = ai_refusal(user_id)

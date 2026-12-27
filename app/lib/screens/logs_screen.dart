@@ -23,6 +23,7 @@ class _LogsScreenState extends State<LogsScreen> {
   bool _problemsOnly = false;
   final List<LogLine> _server = [];
   int _last = 0;
+  String? _started;
   String? _serverProblem;
   Map<String, String> _about = const {};
   bool _loading = false;
@@ -63,6 +64,15 @@ class _LogsScreenState extends State<LogsScreen> {
           .map((item) => LogLine.fromJson(Map<String, dynamic>.from(item)))
           .toList();
       setState(() {
+        // the server started again: its numbers begin from the start, so everything is asked for again
+        final again = _last > 0 && _started != null && data['started'] != _started;
+        _started = data['started'] as String?;
+        if (again) {
+          _server.clear();
+          _last = 0;
+          _serverProblem = null;
+          return;
+        }
         _server.addAll(lines);
         if (data['about'] is Map) _about = {for (final fact in (data['about'] as Map).entries) '${fact.key}': '${fact.value}'};
         _last = int.tryParse('${data['last']}') ?? _last;

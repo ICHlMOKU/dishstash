@@ -44,6 +44,10 @@ class DriveError(Exception):
     """Something the person can act on, in plain words."""
 
 
+class SignInGone(DriveError):
+    """The account's sign-in was removed or has run out: only connecting it again helps."""
+
+
 @dataclass(frozen=True)
 class Service:
     name: str
@@ -129,7 +133,7 @@ def start(service: str, store: str, user_id: int, web: bool = False) -> str:
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
     with _pending_lock:
         now = time.time()
-        for old in [k for k, v in _pending.items() if now - v["at"] > PENDING_SECONDS]:
+        for old in [k for k, v in _pending.items() if now - v["at"] > PENDING_SECONDS] + list(_pending)[:max(0, len(_pending) - 1000)]:
             _pending.pop(old, None)
         _pending[state] = {"service": service, "store": store, "user_id": user_id, "verifier": verifier, "at": now, "web": web}
     params = {
@@ -144,6 +148,13 @@ def start(service: str, store: str, user_id: int, web: bool = False) -> str:
     if SERVICES[service].scope:
         params["scope"] = SERVICES[service].scope
     return f"{SERVICES[service].authorize}?{urlencode(params)}"
+
+
+def look(state: str) -> dict | None:
+    """The sign-in this answer belongs to, without using it up."""
+    with _pending_lock:
+        found = _pending.get(state or "")
+    return found if found and time.time() - found["at"] <= PENDING_SECONDS else None
 
 
 def take(state: str) -> dict | None:
@@ -192,7 +203,7 @@ def _token_request(service: str, form: dict) -> dict:
         reason = str(answer.get("error") or response.status_code)
         detail = str(answer.get("error_description") or "")[:160]
         if reason == "invalid_grant":
-            raise DriveError(f"{SERVICES[service].name} no longer accepts this sign-in (it was removed, expired or "
+            raise SignInGone(f"{SERVICES[service].name} no longer accepts this sign-in (it was removed, expired or "
                              "the password changed). Connect it again.")
         if reason in ("invalid_client", "unauthorized_client"):
             raise DriveError(f"{SERVICES[service].name} didn't accept this server's sign-in app ({reason}). Check its "
@@ -228,6 +239,8 @@ def access_token(cfg: Config) -> str:
         from . import cloud
 
         cloud.keep_token(cfg.store, cfg.token, renewed)
+        with _access_lock:
+            _access.pop(key, None)
         cfg.token = renewed
     with _access_lock:
         _access[(cfg.store, cfg.token)] = (token, time.time() + float(answer.get("expires_in") or 3600))
@@ -251,6 +264,27 @@ def _call(cfg: Config, method: str, url: str, *, json_body=None, content=None, h
     try:
         with httpx.Client(timeout=timeout, follow_redirects=follow) as client:
             return client.request(method, url, content=content, headers=sent, params=params)
+    except httpx.HTTPError as exc:
+        raise DriveError(f"Couldn't reach {SERVICES[cfg.provider].name} ({exc.__class__.__name__}).") from exc
+
+
+def save_stream(response: httpx.Response, path: Path) -> None:
+    """A file straight onto the disk, however big, never the whole of it in memory."""
+    with path.open("wb") as out:
+        for chunk in response.iter_bytes(256 * 1024):
+            out.write(chunk)
+
+
+def _call_to_file(cfg: Config, method: str, url: str, path: Path, *, headers: dict | None = None, params: dict | None = None,
+                  follow: bool = False) -> None:
+    sent = {**(headers or {}), "authorization": f"Bearer {access_token(cfg)}"}
+    try:
+        with httpx.Client(timeout=600.0, follow_redirects=follow) as client:
+            with client.stream(method, url, headers=sent, params=params) as response:
+                if response.status_code >= 300:
+                    response.read()
+                    raise _fail(cfg, response, "downloading")
+                save_stream(response, path)
     except httpx.HTTPError as exc:
         raise DriveError(f"Couldn't reach {SERVICES[cfg.provider].name} ({exc.__class__.__name__}).") from exc
 
@@ -437,15 +471,11 @@ def download(cfg: Config, key: str, path: Path, ref: str = "") -> None:
         file_id = ref or (_google_find(cfg, key) or ("", 0))[0]
         if not file_id:
             raise DriveError(f"{key} isn't in Google Drive any more.")
-        response = _call(cfg, "GET", f"https://www.googleapis.com/drive/v3/files/{file_id}", params={"alt": "media"}, timeout=600.0)
+        _call_to_file(cfg, "GET", f"https://www.googleapis.com/drive/v3/files/{file_id}", path, params={"alt": "media"})
     elif cfg.provider == "dropbox":
-        response = _call(cfg, "POST", "https://content.dropboxapi.com/2/files/download",
-                         headers=_dropbox_arg({"path": f"/{key}"}), timeout=600.0)
+        _call_to_file(cfg, "POST", "https://content.dropboxapi.com/2/files/download", path, headers=_dropbox_arg({"path": f"/{key}"}))
     else:
-        response = _call(cfg, "GET", _onedrive_item(key) + "/content", timeout=600.0, follow=True)
-    if response.status_code >= 300:
-        raise _fail(cfg, response, "downloading")
-    path.write_bytes(response.content)
+        _call_to_file(cfg, "GET", _onedrive_item(key) + "/content", path, follow=True)
 
 
 def remove(cfg: Config, key: str, ref: str = "") -> None:
@@ -496,6 +526,11 @@ def open_stream(cfg: Config, key: str, ref: str, wanted_range: str | None) -> tu
     except httpx.HTTPError as exc:
         client.close()
         raise DriveError(f"Couldn't reach Google Drive ({exc.__class__.__name__}).") from exc
+    if response.status_code == 416:  # the player asked past the end
+        told = {name: response.headers[name] for name in ("content-range",) if name in response.headers}
+        response.close()
+        client.close()
+        return 416, told, iter(())
     if response.status_code >= 300:
         response.close()
         client.close()

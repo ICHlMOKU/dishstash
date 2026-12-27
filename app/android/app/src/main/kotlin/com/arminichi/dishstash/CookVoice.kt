@@ -72,10 +72,16 @@ class CookVoice(private val context: Context, private val tell: (method: String,
             playing.setDataSource(file.absolutePath)
             playing.prepareAsync()
         } catch (e: IOException) {
-            finishSpeaking("error")
+            giveUp(playing)
         } catch (e: IllegalStateException) {
-            finishSpeaking("error")
+            giveUp(playing)
         }
+    }
+
+    private fun giveUp(playing: MediaPlayer) {
+        playing.release()
+        if (player === playing) player = null
+        finishSpeaking("error")
     }
 
     /** Whatever is being said stops. */

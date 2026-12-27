@@ -244,6 +244,18 @@ class _FolderPickerState extends State<_FolderPicker> {
   List<FolderSummary>? _folders;
   late final Set<int> _inside = widget.recipe.folders.map((f) => f.id).toSet();
 
+  /// Folder → your own copy that went in, when the recipe is someone else's.
+  final Map<int, int> _copies = {};
+
+  Future<void> _put(int folder, String name) async {
+    final state = AppScope.read(context);
+    final answer = await state.api.post('/api/folders/$folder/recipes', {'recipe_id': widget.recipe.id});
+    if (answer is! Map || answer['copied'] != true) return;
+    _copies[folder] = (answer['recipe_id'] as num).toInt();
+    state.recipesChanged();
+    if (mounted) showMessage(context, "This is ${widget.recipe.ownerName}'s recipe, so your own copy is in $name.");
+  }
+
   @override
   void initState() {
     super.initState();
@@ -264,9 +276,9 @@ class _FolderPickerState extends State<_FolderPicker> {
     setState(() => add ? _inside.add(folder.id) : _inside.remove(folder.id));
     try {
       if (add) {
-        await api.post('/api/folders/${folder.id}/recipes', {'recipe_id': widget.recipe.id});
+        await _put(folder.id, folder.name);
       } else {
-        await api.delete('/api/folders/${folder.id}/recipes/${widget.recipe.id}');
+        await api.delete('/api/folders/${folder.id}/recipes/${_copies[folder.id] ?? widget.recipe.id}');
       }
     } catch (e) {
       if (!mounted) return;
@@ -281,8 +293,10 @@ class _FolderPickerState extends State<_FolderPicker> {
     final api = AppScope.read(context).api;
     try {
       final created = await api.post('/api/folders', {'name': name}) as Map;
-      await api.post('/api/folders/${created['id']}/recipes', {'recipe_id': widget.recipe.id});
-      _inside.add((created['id'] as num).toInt());
+      final id = (created['id'] as num).toInt();
+      if (!mounted) return;
+      await _put(id, name);
+      _inside.add(id);
       await _load();
     } catch (e) {
       if (mounted) showError(context, e);

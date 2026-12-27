@@ -14,7 +14,7 @@ import html
 import logging
 import os
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
@@ -254,8 +254,36 @@ def _finish(pending: dict, code: str) -> cloud.Config:
 
 
 @router.get("/storage/callback", response_class=HTMLResponse)
-async def finish_sign_in(state: str = "", code: str = "", error: str = "", error_description: str = ""):
-    """Where Google, Dropbox or Microsoft send the browser back after signing in."""
+def back_from_sign_in(request: Request, state: str = "", code: str = "", error: str = "", error_description: str = ""):
+    """Where Google, Dropbox or Microsoft send the browser back after signing in. Someone could send another person
+    their own link to sign in with, so it is only finished straight away in the browser of the one who started it; in
+    any other (the app opens the phone's browser) the page says whose Dishstash it is for, and asks."""
+    pending = drives.look(state)
+    here = auth.user_from_request(request)
+    if pending is not None and code and not error and (here is None or here["id"] != pending["user_id"]):
+        person = db.one("SELECT display_name, username FROM users WHERE id = ?", (pending["user_id"],))
+        if person is not None:
+            return _ask_first(drives.SERVICES[pending["service"]].name, person, pending["store"] == "server", state, code)
+    return _finish_sign_in(state, code, error, error_description)
+
+
+@router.post("/storage/callback", response_class=HTMLResponse)
+def finish_sign_in(state: str = Form(""), code: str = Form("")):
+    return _finish_sign_in(state, code)
+
+
+def _ask_first(name: str, person, server: bool, state: str, code: str) -> HTMLResponse:
+    e = html.escape
+    whose = "this server's storage" if server else f"the recipes of {e(person['display_name'])} ({e(person['username'])})"
+    return HTMLResponse(simple_page(f"Connect {name}", f"<h1>Connect {e(name)}?</h1>"
+        f"<p>Your {e(name)} will keep the photos and videos of <b>{whose}</b>.</p>"
+        "<p>Only go on if you started this in Dishstash yourself. If someone sent you a link, close this page.</p>"
+        "<form method='post' action='/api/storage/callback'>"
+        f"<input type='hidden' name='state' value='{e(state)}'><input type='hidden' name='code' value='{e(code)}'>"
+        "<button type='submit'>Connect</button></form>"))
+
+
+def _finish_sign_in(state: str, code: str, error: str = "", error_description: str = "") -> HTMLResponse:
     pending = drives.take(state)
     if pending is None:
         return _page("That sign-in has run out", "Go back to Dishstash and tap Connect again.", 400)
@@ -266,7 +294,7 @@ async def finish_sign_in(state: str = "", code: str = "", error: str = "", error
         reason = "You didn't allow access." if error == "access_denied" else f"{name} said: {error_description or error}."
         return _page(f"{name} isn't connected", f"{reason} Go back to Dishstash and try again.", 400, to)
     try:
-        cfg = await run_in_threadpool(_finish, pending, code)
+        cfg = _finish(pending, code)
     except drives.DriveError as exc:
         log.warning("Connecting %s failed: %s", name, exc)
         return _page(f"{name} isn't connected", f"{exc} Go back to Dishstash and try again.", 400, to)

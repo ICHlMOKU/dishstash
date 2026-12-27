@@ -134,7 +134,7 @@ def platform_of(url: str) -> str | None:
         for h in hosts:
             if host == h or host.endswith("." + h):
                 return platform
-    if host.startswith("pinterest.") or ".pinterest." in host:
+    if re.fullmatch(r"(?:[\w-]+\.)?pinterest\.(?:com|[a-z]{2}|com?\.[a-z]{2})", host):
         return "pinterest"
     return None
 
@@ -201,6 +201,21 @@ def _from_ytdlp(info: dict, url: str, platform: str) -> Post:
     )
 
 
+MAX_PAGE_BYTES = 8 * 1024 * 1024
+
+
+def _get(client: httpx.Client, url: str, headers: dict | None = None) -> httpx.Response:
+    """A page, read no further than any real one goes."""
+    with client.stream("GET", url, headers=headers) as response:
+        try:
+            body = net.read_capped(response, MAX_PAGE_BYTES, max_seconds=60)
+        except net.TooBig as exc:
+            raise httpx.ReadError(f"that page is too big ({exc})", request=response.request) from exc
+    # read already (unpacked too), so without the headers that say how it was packed
+    told = {name: value for name, value in response.headers.items() if name.lower() in ("content-type", "location")}
+    return httpx.Response(response.status_code, headers=told, content=body, request=response.request)
+
+
 def _client() -> httpx.Client:
     return net.client(timeout=20.0, headers={"User-Agent": BROWSER_UA, "Accept-Language": "en-AU,en;q=0.9"})
 
@@ -260,7 +275,7 @@ def _instagram_embed(url: str) -> Post | None:
     embed_url = f"https://www.instagram.com/p/{code}/embed/captioned/"
     try:
         with _client() as client:
-            response = client.get(embed_url, headers=EMBED_HEADERS)
+            response = _get(client, embed_url, EMBED_HEADERS)
     except httpx.HTTPError:
         return None
     if response.status_code != 200:
@@ -339,7 +354,7 @@ def _facebook_page(url: str) -> Post | None:
             jar = _saved_login("facebook")
             if jar is not None:
                 client.cookies = jar
-            response = client.get(url, headers=BROWSER_HEADERS)
+            response = _get(client, url, BROWSER_HEADERS)
     except httpx.HTTPError as exc:
         log.info("Facebook page %s couldn't be read: %s", url, exc)
         return None
@@ -388,7 +403,7 @@ def _open_graph(url: str, platform: str) -> Post | None:
     headers = {"User-Agent": "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)"}
     try:
         with net.client(timeout=20.0, headers=headers) as client:
-            response = client.get(url)
+            response = _get(client, url)
     except httpx.HTTPError:
         return None
     if response.status_code != 200:
@@ -433,7 +448,7 @@ def _open_graph(url: str, platform: str) -> Post | None:
 def _tiktok_oembed(url: str) -> Post | None:
     try:
         with _client() as client:
-            response = client.get(f"https://www.tiktok.com/oembed?url={quote(url, safe='')}")
+            response = _get(client, f"https://www.tiktok.com/oembed?url={quote(url, safe='')}")
     except httpx.HTTPError as exc:
         log.info("TikTok's oEmbed couldn't be reached for %s: %s", url, net.blocked_reason(exc) or exc)
         return None
@@ -487,7 +502,7 @@ def resolve_short_link(url: str) -> str:
             jar = _saved_login(platform_of(url) or "")
             if jar is not None:
                 client.cookies = jar
-            response = client.get(url)
+            response = _get(client, url)
         resolved = str(response.url)
         # Signed out, Facebook sends share links to its login page; the share link itself is then the best to keep.
         if "/login" in urlparse(resolved).path:
@@ -583,9 +598,13 @@ def _get_whisper():
 _heard: dict[str, list[tuple[float, float, str]]] = {}  # the last few videos' talk with its times, for moments.py
 
 
+_heard_lock = threading.Lock()
+
+
 def heard(name: str) -> list[tuple[float, float, str]] | None:
     """What was just heard in this video, as (from, to, words) in seconds, once."""
-    return _heard.pop(name, None)
+    with _heard_lock:
+        return _heard.pop(name, None)
 
 
 def transcribe(media: Path) -> str:
@@ -596,9 +615,10 @@ def transcribe(media: Path) -> str:
         segments, info = model.transcribe(str(media), vad_filter=True, beam_size=1)
         said = [(float(segment.start), float(segment.end), segment.text.strip()) for segment in segments]
         text = " ".join(words for _, _, words in said)
-        while len(_heard) >= 4:
-            _heard.pop(next(iter(_heard)))
-        _heard[media.name] = said
+        with _heard_lock:
+            while len(_heard) >= 4:
+                _heard.pop(next(iter(_heard)))
+            _heard[media.name] = said
     except Exception as exc:
         log.warning("Couldn't transcribe %s: %s", media.name, exc)
         return ""

@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from .. import auth, db, pantry, store, translate
 from ..ingredients import CATEGORIES, categorize, merge_amounts, to_grocery
 from .invites import create_invite
+from .share import public_base
 
 log = logging.getLogger("dishstash.groceries")
 router = APIRouter(prefix="/api")
@@ -121,17 +122,18 @@ def add_recipe_to_list(list_id: int, user_id: int, recipe_row, factor: float, in
     ingredients = json.loads(recipe_row["ingredients"] or "[]")
     count, at_home = 0, []
     always = pantry.of(user_id)
-    for i, item in enumerate(ingredients):
-        if indexes is not None and i not in indexes:
-            continue
-        if indexes is None and always.has(item["text"]):
-            name = to_grocery(item["text"]).name
-            if name and name not in at_home:
-                at_home.append(name)
-            continue
-        add_item(list_id, user_id, item["text"], recipe_row["id"], recipe_row["title"], factor)
-        count += 1
-    store.touch_list(list_id)
+    with db.transaction():  # every ingredient, or none
+        for i, item in enumerate(ingredients):
+            if indexes is not None and i not in indexes:
+                continue
+            if indexes is None and always.has(item["text"]):
+                name = to_grocery(item["text"]).name
+                if name and name not in at_home:
+                    at_home.append(name)
+                continue
+            add_item(list_id, user_id, item["text"], recipe_row["id"], recipe_row["title"], factor)
+            count += 1
+        store.touch_list(list_id)
     return count, at_home
 
 
@@ -309,9 +311,7 @@ def clear(list_id: int, body: ClearBody, user=Depends(auth.current_user)):
 def invite(list_id: int, request: Request, user=Depends(auth.current_user)):
     store.require_list(list_id, user["id"])
     code = create_invite("list", list_id, user["id"])
-    from .recipes import share_url
-
-    return {"code": code, "url": share_url(request, code).replace("/s/", "/join/")}
+    return {"code": code, "url": f"{public_base(request)}/join/{code}"}
 
 
 @router.delete("/lists/{list_id}/members/{member_id}")
@@ -322,5 +322,7 @@ def remove_member(list_id: int, member_id: int, user=Depends(auth.current_user))
     if role == "owner" and member_id == user["id"]:
         raise HTTPException(400, "You own this list. Delete it instead of leaving.")
     db.execute("DELETE FROM grocery_members WHERE list_id = ? AND user_id = ?", (list_id, member_id))
+    if member_id != user["id"]:  # taken out: the invite links they may still have stop working too
+        db.execute("DELETE FROM invites WHERE kind = 'list' AND target_id = ?", (list_id,))
     return {"ok": True}
 

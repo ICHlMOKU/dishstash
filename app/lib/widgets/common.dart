@@ -284,15 +284,16 @@ Future<String?> askText(
   int maxLines = 1,
   TextInputType? keyboard,
   bool allowEmpty = false,
+  bool secret = false,
 }) {
   return showDialog<String>(
     context: context,
-    builder: (context) => _TextDialog(title: title, action: action, initial: initial, hint: hint, maxLines: maxLines, keyboard: keyboard, allowEmpty: allowEmpty),
+    builder: (context) => _TextDialog(title: title, action: action, initial: initial, hint: hint, maxLines: maxLines, keyboard: keyboard, allowEmpty: allowEmpty, secret: secret),
   );
 }
 
 class _TextDialog extends StatefulWidget {
-  const _TextDialog({required this.title, required this.action, required this.initial, this.hint, this.maxLines = 1, this.keyboard, this.allowEmpty = false});
+  const _TextDialog({required this.title, required this.action, required this.initial, this.hint, this.maxLines = 1, this.keyboard, this.allowEmpty = false, this.secret = false});
 
   final String title;
   final String action;
@@ -301,6 +302,9 @@ class _TextDialog extends StatefulWidget {
   final int maxLines;
   final TextInputType? keyboard;
   final bool allowEmpty;
+
+  /// A password: dots, and the keyboard neither learns it nor corrects it.
+  final bool secret;
 
   @override
   State<_TextDialog> createState() => _TextDialogState();
@@ -316,7 +320,7 @@ class _TextDialogState extends State<_TextDialog> {
   }
 
   void _submit() {
-    final text = _controller.text.trim();
+    final text = widget.secret ? _controller.text : _controller.text.trim();
     if (text.isEmpty && !widget.allowEmpty) return;
     Navigator.pop(context, text);
   }
@@ -325,7 +329,7 @@ class _TextDialogState extends State<_TextDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: Text(widget.title),
-      content: TextField(
+      content: widget.secret ? PasswordField(controller: _controller, hint: widget.hint, autofocus: true, onSubmitted: _submit) : TextField(
         controller: _controller,
         autofocus: true,
         minLines: 1,
@@ -339,6 +343,47 @@ class _TextDialogState extends State<_TextDialog> {
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
         FilledButton(onPressed: _submit, child: Text(widget.action)),
       ],
+    );
+  }
+}
+
+/// A password: dots until the eye is tapped, and the keyboard neither learns nor corrects it.
+class PasswordField extends StatefulWidget {
+  const PasswordField({super.key, required this.controller, this.label, this.hint, this.autofocus = false, this.onSubmitted});
+
+  final TextEditingController controller;
+  final String? label;
+  final String? hint;
+  final bool autofocus;
+  final VoidCallback? onSubmitted;
+
+  @override
+  State<PasswordField> createState() => _PasswordFieldState();
+}
+
+class _PasswordFieldState extends State<PasswordField> {
+  bool _shown = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return TextField(
+      controller: widget.controller,
+      autofocus: widget.autofocus,
+      obscureText: !_shown,
+      autocorrect: false,
+      enableSuggestions: false,
+      keyboardType: TextInputType.visiblePassword,
+      decoration: fieldDecoration(
+        context,
+        label: widget.label,
+        hint: widget.hint,
+        suffix: IconButton(
+          tooltip: _shown ? 'Hide' : 'Show',
+          icon: Icon(_shown ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+          onPressed: () => setState(() => _shown = !_shown),
+        ),
+      ),
+      onSubmitted: widget.onSubmitted == null ? null : (_) => widget.onSubmitted!(),
     );
   }
 }

@@ -213,9 +213,8 @@ def now() -> str:
 def _connect() -> sqlite3.Connection:
     conn = sqlite3.connect(DB_PATH, timeout=30, isolation_level=None, check_same_thread=False)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")
-    conn.execute("PRAGMA journal_mode = WAL")
     conn.execute("PRAGMA busy_timeout = 30000")
+    conn.execute("PRAGMA foreign_keys = ON")
     return conn
 
 
@@ -229,14 +228,40 @@ def conn() -> sqlite3.Connection:
 
 @contextmanager
 def transaction():
+    """Everything inside happens, or nothing does. Inside another one it is simply part of that."""
     c = conn()
+    if c.in_transaction:
+        yield c
+        return
     c.execute("BEGIN IMMEDIATE")
+    _local.after = after = []
     try:
         yield c
         c.execute("COMMIT")
     except BaseException:
-        c.execute("ROLLBACK")
+        if c.in_transaction:  # SQLite undoes some failures by itself
+            c.execute("ROLLBACK")
         raise
+    finally:
+        _local.after = None
+    for call in after:
+        call()
+
+
+def afterwards(call) -> None:
+    """Do this when what is being saved is there for others to see: now, or at the end of the transaction."""
+    after = getattr(_local, "after", None)
+    if after is None:
+        call()
+    else:
+        after.append(call)
+
+
+def private_file(path: Path) -> Path:
+    """An empty file only the server's own user may read, to be filled afterwards."""
+    os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600))
+    path.chmod(0o600)  # one that was there already keeps its old permissions otherwise
+    return path
 
 
 def _adopt_old_database() -> None:
@@ -254,7 +279,14 @@ def init() -> None:
     _adopt_old_database()
     IMAGE_DIR.mkdir(parents=True, exist_ok=True)
     VIDEO_DIR.mkdir(parents=True, exist_ok=True)
+    if not DB_PATH.exists():
+        private_file(DB_PATH)
+    try:
+        DB_PATH.chmod(0o600)  # accounts, sign-ins and keys are in it
+    except OSError:  # a disk that keeps no permissions
+        pass
     c = conn()
+    c.execute("PRAGMA journal_mode = WAL")
     c.executescript(SCHEMA)
     # databases made before videos were kept get the column added
     columns = [row[1] for row in c.execute("PRAGMA table_info(recipes)")]

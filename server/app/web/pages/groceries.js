@@ -2,7 +2,7 @@
 import { html, useEffect, useRef, useState } from '../lib.js';
 import { Button, Confirm, copyText, Dialog, Empty, Field, Icon, IconButton, Menu, PageHead, Problem, Spinner } from '../ui.js';
 import { api, attempt, remember, say, session, useData } from '../store.js';
-import { tick as tickItem } from '../kept.js';
+import { offline, tick as tickItem } from '../kept.js';
 import { count } from '../logic/text.js';
 import { NameWindow } from './folders.js';
 import { PantryWindow } from './pantry.js';
@@ -13,6 +13,7 @@ export function Groceries() {
   const [picked, setPicked] = useState(remember.get('list', null));
   if (!lists.data) return lists.problem ? html`<${Problem} problem=${lists.problem} again=${lists.load} />` : html`<${Spinner} />`;
   const now = lists.data.find((list) => list.id === picked) ?? lists.data[0];
+  if (!now) return html`<${Empty} icon="shopping-basket" title="No list yet" action=${html`<${Button} kind="main" onClick=${() => attempt(async () => { await api.post('/api/lists', { name: 'Groceries' }); await lists.load(); })}>Make a list</${Button}>`} />`;
   const pick = (id) => { remember.set('list', id); setPicked(id); };
   return html`<${List} key=${now.id} id=${now.id} lists=${lists} pick=${pick} />`;
 }
@@ -26,7 +27,7 @@ function List({ id, lists, pick }) {
   const box = useRef();
   const sending = useRef(0); // ticks on their way: what the server says meanwhile is older
   useEffect(() => {
-    const again = () => { if (!document.hidden && !sending.current) load(); };
+    const again = () => { if (!document.hidden && !sending.current && !offline.get()) load(); };
     const every = setInterval(again, 6000);
     document.addEventListener('visibilitychange', again);
     return () => { clearInterval(every); document.removeEventListener('visibilitychange', again); };

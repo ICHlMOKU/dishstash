@@ -113,4 +113,5 @@ async function start() {
 
 render(html`<${App} />`, document.getElementById('app'));
 start();
+navigator.serviceWorker?.addEventListener('message', (event) => { if (/^\/(?!\/)/.test(event.data?.go ?? '')) go(event.data.go); }); // a message was tapped
 if ('serviceWorker' in navigator && secure) navigator.serviceWorker.register('/sw.js').catch((problem) => log.warning("Use without internet couldn't be set up", { details: problem.message }));

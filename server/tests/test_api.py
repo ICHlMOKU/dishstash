@@ -569,7 +569,7 @@ def test_ollama_request_is_capped_and_thinking_is_off(monkeypatch):
         def __exit__(self, *args):
             return False
 
-        def post(self, url, json):
+        def request(self, method, url, json):
             sent.update(json)
             return Response()
 
@@ -578,12 +578,12 @@ def test_ollama_request_is_capped_and_thinking_is_off(monkeypatch):
     settings.put("ollama_url", "http://ollama.local:11434")
     settings.put("ollama_model", "qwen3:4b")
     monkeypatch.setattr(ai_providers.httpx, "Client", Client)
-    monkeypatch.setattr(ai_providers, "_can_think", lambda url, model: True)
+    monkeypatch.setattr(ai_providers, "_can_think", lambda url, model, owner=None: True)
     try:
         assert ai._chat("hello", {"type": "object"}) == {"is_recipe": True}
         assert sent["options"]["num_predict"] == ai.MAX_ANSWER_TOKENS
         assert sent["think"] is False
-        monkeypatch.setattr(ai_providers, "_can_think", lambda url, model: False)
+        monkeypatch.setattr(ai_providers, "_can_think", lambda url, model, owner=None: False)
         sent.clear()
         ai._chat("hello", {"type": "object"})
         assert "think" not in sent
@@ -1123,6 +1123,15 @@ def test_own_ai_keys_and_the_admins_switch_per_person(clients, clean_ai, monkeyp
         owner.put(f"/api/users/{omid_id}/limits", json={"ai_daily_limit": None, "storage_limit_mb": None, "ai_allowed": True})
 
 
+def streamed(answer):
+    """A fake answer as httpx streams one."""
+    from contextlib import nullcontext
+
+    answer.read = lambda: answer.content
+    answer.iter_bytes = lambda size=None: iter([answer.content])
+    return nullcontext(answer)
+
+
 class FakeBucket:
     """Stands in for httpx.Client talking to an S3 bucket: keeps objects by path and remembers each request."""
 
@@ -1138,6 +1147,9 @@ class FakeBucket:
 
     def __exit__(self, *args):
         return False
+
+    def stream(self, method, url, headers=None):
+        return streamed(self.request(method, url, headers=headers))
 
     def request(self, method, url, content=b"", headers=None):
         from urllib.parse import urlparse
@@ -1366,7 +1378,9 @@ def test_export_my_recipes_and_import_them_back(clients):
     assert data["folders"] == [{"name": "Persian", "recipes": [data["recipes"].index(ash)]}]
     assert data["settings"] == {"units": "us"}
     assert TestClient(owner.app).get("/export/made-up-token").status_code == 410
-    assert TestClient(owner.app).get(link).status_code == 410  # the link worked once
+    # a browser asks again: to look first, in parts, or after the connection dropped
+    again = TestClient(owner.app).get(link, headers={"Range": "bytes=0-9"})
+    assert again.status_code == 206 and again.content == response.content[:10]
 
     # Into a new, empty account (a reinstall on another server works the same way).
     assert owner.post("/api/users", json={"username": "kian2", "password": "kian-pass-2", "display_name": "Kian"}).status_code == 200
@@ -1439,7 +1453,7 @@ def test_server_backups_nightly_copy_restore_and_cloud(clients, monkeypatch):
     link = owner.post(f"/api/backups/{first['name']}/download").json()["url"]
     copy = TestClient(owner.app).get(link)
     assert copy.status_code == 200 and copy.content[:15] == b"SQLite format 3"
-    assert TestClient(owner.app).get(link).status_code == 410  # a download link works once
+    assert TestClient(owner.app).get(link).status_code == 200  # until it runs out
     page = owner.post("/api/backups/upload").json()["url"]
     assert TestClient(owner.app).post(page, files={"file": ("x.db", b"not a database at all", "application/octet-stream")}).status_code == 400
     page = owner.post("/api/backups/upload").json()["url"]
@@ -1674,6 +1688,9 @@ class FakeDrives:
     def send(self, request, stream=False):
         return self.request(request["method"], request["url"], params=request["params"], headers=request["headers"])
 
+    def stream(self, method, url, headers=None, params=None):
+        return streamed(self.request(method, url, headers=headers, params=params))
+
     def request(self, method, url, content=None, headers=None, params=None, data=None, **_):
         from urllib.parse import parse_qs, urlparse
 
@@ -1799,8 +1816,12 @@ def _sign_in_with(client, service, to, email):
     answer = client.post("/api/storage/connect", json={"provider": service, "to": to})
     assert answer.status_code == 200, answer.text
     query = parse_qs(urlparse(answer.json()["url"]).query)
-    page = TestClient(client.app).get("/api/storage/callback", params={"state": query["state"][0], "code": f"good:{email}"})
-    return query, page
+    back = {"state": query["state"][0], "code": f"good:{email}"}
+    # in a browser nobody is signed in on, the page says whose recipes it is for and asks; nothing is connected yet
+    browser = TestClient(client.app)
+    asked = browser.get("/api/storage/callback", params=back)
+    assert asked.status_code == 200 and "Connect" in asked.text and "is connected" not in asked.text
+    return query, browser.post("/api/storage/callback", data=back)
 
 
 def test_google_drive_dropbox_and_onedrive_for_the_server_and_for_each_person(clients, monkeypatch):

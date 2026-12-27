@@ -21,19 +21,40 @@ function useVoice(id, language) {
   const turn = useRef(0);
   const words = useRef({ text: '', until: 0 }); // what is being read, or was until a moment ago
   const done = useRef();
+  const waiting = useRef();
+  const woken = useRef(false);
   const over = (mine) => {
     if (turn.current !== mine) return;
+    clearTimeout(waiting.current);
     words.current.until = Date.now() + 2500;
     setReading(false);
     done.current?.();
   };
   const stop = () => {
     turn.current += 1;
+    clearTimeout(waiting.current);
     player.current?.pause();
     window.speechSynthesis?.cancel();
     words.current.until = Math.min(words.current.until, Date.now() + 2500);
     setReading(false);
   };
+  // Browsers only let a page speak after a tap, and an iPhone wants that very player and voice to have been started by one:
+  // a moment of silence at the first tap opens both, and then steps can be read whenever they come.
+  const wake = () => {
+    if (woken.current) return;
+    woken.current = true;
+    if (player.current && !player.current.paused) return; // it speaks already
+    player.current ??= new Audio();
+    player.current.src = URL.createObjectURL(silence());
+    player.current.play().catch(() => {});
+    if (window.speechSynthesis && !speechSynthesis.speaking) {
+      const nothing = new SpeechSynthesisUtterance(' ');
+      nothing.volume = 0;
+      speechSynthesis.speak(nothing);
+    }
+  };
+  // Safari can refuse to speak without saying so; hands-free would then wait for the end of it for ever
+  const watch = (mine, seconds) => { clearTimeout(waiting.current); waiting.current = setTimeout(() => { if (turn.current === mine) { log.warning("The browser didn't say it finished reading", { source: 'voice' }); over(mine); } }, seconds * 1000); };
   const own = (text, mine) => {
     if (!window.speechSynthesis) { say("This browser can't read aloud."); over(mine); return; }
     const spoken = new SpeechSynthesisUtterance(text);
@@ -41,7 +62,11 @@ function useVoice(id, language) {
     spoken.rate = 0.95;
     spoken.onend = () => over(mine);
     spoken.onerror = () => over(mine);
+    let began = false;
+    spoken.onstart = () => { began = true; };
     speechSynthesis.speak(spoken);
+    watch(mine, 10 + text.length / 6);
+    setTimeout(() => { if (!began && turn.current === mine && !speechSynthesis.speaking) over(mine); }, 5000);
   };
   const read = async (text, after) => {
     stop();
@@ -52,25 +77,39 @@ function useVoice(id, language) {
     let sound = kept.current.get(text);
     if (sound === undefined) {
       sound = null;
+      let late = false; // a slow answer is kept by the server: the next time it's there
       if (session.get()?.ai_enabled && !offline.get()) {
         try {
           const answer = await fetch(`/api/recipes/${id}/speech`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, language }), signal: AbortSignal.timeout(15000) });
           if (answer.ok) sound = URL.createObjectURL(await answer.blob());
           else log.info("No AI voice, using the browser's own", { source: 'voice', details: `${answer.status} ${(await answer.json().catch(() => null))?.detail ?? ''}` });
-        } catch (problem) { log.warning("The AI voice didn't come, using the browser's own", { source: 'voice', details: problem.message }); }
+        } catch (problem) { late = true; log.warning("The AI voice didn't come, using the browser's own", { source: 'voice', details: problem.message }); }
       }
-      kept.current.set(text, sound);
+      if (!late) kept.current.set(text, sound);
     }
     if (turn.current !== mine) return;
     if (!sound) { own(text, mine); return; }
     player.current ??= new Audio();
+    const instead = () => { if (turn.current === mine) { turn.current += 1; own(text, turn.current); } }; // once, whichever way it failed
     player.current.src = sound;
     player.current.onended = () => over(mine);
-    player.current.play().catch(() => own(text, mine));
+    player.current.onerror = instead;
+    player.current.play().catch(instead);
   };
   const heardNow = () => (Date.now() < words.current.until ? words.current.text : '');
   useEffect(() => () => { stop(); for (const sound of kept.current.values()) if (sound) URL.revokeObjectURL(sound); }, []);
-  return { reading, read, stop, heardNow };
+  return { reading, read, stop, heardNow, wake };
+}
+
+/** A tenth of a second of nothing, as a sound file. */
+function silence() {
+  const size = 800;
+  const data = new DataView(new ArrayBuffer(44 + size));
+  const word = (at, text) => [...text].forEach((c, i) => data.setUint8(at + i, c.charCodeAt(0)));
+  word(0, 'RIFF'); data.setUint32(4, 36 + size, true); word(8, 'WAVEfmt '); data.setUint32(16, 16, true); data.setUint16(20, 1, true); data.setUint16(22, 1, true);
+  data.setUint32(24, 8000, true); data.setUint32(28, 8000, true); data.setUint16(32, 1, true); data.setUint16(34, 8, true); word(36, 'data'); data.setUint32(40, size, true);
+  for (let i = 0; i < size; i++) data.setUint8(44 + i, 128);
+  return new Blob([data], { type: 'audio/wav' });
 }
 
 const Listener = window.SpeechRecognition ?? window.webkitSpeechRecognition;
@@ -275,7 +314,7 @@ function Steps({ recipe, original, language }) {
   });
   const ingredients = html`<div class="cook-ingredients">${grouped(recipe.ingredients).map(([group, list]) => html`${group && html`<${Words} as="h3">${group}</${Words}>`}<ul>${lines(list)}</ul>`)}</div>`;
   const times = at < last ? timesIn(steps[at].text) : [];
-  return html`<div class="cook" onPointerDown=${(event) => { swipe.current = event.pointerType === 'touch' ? [event.clientX, event.clientY] : null; }}
+  return html`<div class="cook" onClickCapture=${voice.wake} onPointerDown=${(event) => { swipe.current = event.pointerType === 'touch' ? [event.clientX, event.clientY] : null; }}
       onPointerUp=${(event) => { const from = swipe.current; if (from && Math.abs(event.clientX - from[0]) > 70 && Math.abs(event.clientY - from[1]) < 60) move(event.clientX < from[0] ? 1 : -1); }}>
     <header><${IconButton} icon="x" size=${24} label="Stop cooking" onClick=${() => back(`/recipes/${recipe.id}`)} />
       <div class="cook-where"><${Words}>${recipe.title}</${Words}><progress max=${Math.max(1, last)} value=${at + (at < last ? 1 : 0)} aria-label="How far you are" /></div>

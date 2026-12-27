@@ -460,10 +460,17 @@ def _s3_upload(cfg: Config, key: str, path: Path) -> None:
 
 
 def _s3_download(cfg: Config, key: str, path: Path) -> None:
-    response = _send(cfg, "GET", key, timeout=600.0)
-    if response.status_code >= 300:
-        raise _explain(cfg, response)
-    path.write_bytes(response.content)
+    sent = sign_headers("GET", cfg.host, _path(cfg, key), cfg.region, cfg.key_id, cfg.secret, EMPTY_HASH, datetime.now(timezone.utc))
+    sent.pop("host")
+    try:
+        with httpx.Client(timeout=600.0) as client:
+            with client.stream("GET", _url(cfg, key), headers=sent) as response:
+                if response.status_code >= 300:
+                    response.read()
+                    raise _explain(cfg, response)
+                drives.save_stream(response, path)
+    except httpx.HTTPError as exc:
+        raise CloudError(f"Couldn't reach the storage at {cfg.host} ({exc.__class__.__name__}).") from exc
 
 
 def _s3_remove(cfg: Config, key: str) -> None:
@@ -575,7 +582,7 @@ def queue(kind: str, name: str | None, owner_id: int | None = None) -> None:
         return
     store = store_for(owner_id)
     if store:
-        _mover.submit(_offload_quietly, kind, name, store)
+        db.afterwards(lambda: _mover.submit(_offload_quietly, kind, name, store))
 
 
 def _offload_quietly(kind: str, name: str, store: str) -> None:
@@ -658,8 +665,11 @@ def bring_back(kind: str, name: str) -> None:
     cfg = config(row["store"])
     if not path.is_file():
         tmp = path.with_name(path.name + ".part")
-        download(cfg, f"{kind}/{name}", tmp, row["ref"])
-        tmp.replace(path)
+        try:
+            download(cfg, f"{kind}/{name}", tmp, row["ref"])
+            tmp.replace(path)
+        finally:
+            tmp.unlink(missing_ok=True)
     remove_object(cfg, f"{kind}/{name}", row["ref"])
     db.execute("DELETE FROM cloud_files WHERE kind = ? AND name = ?", (kind, name))
     log.info("Brought %s back to the server from %s", name, _where(row["store"]))
@@ -669,15 +679,27 @@ def release_store(store: str) -> None:
     """Before a person's account is deleted: their own storage's files used by someone else's recipes come back to
     the server; the rest are deleted from it."""
     owner = owner_of(store)
-    for row in db.all_rows("SELECT kind, name FROM cloud_files WHERE store = ?", (store,)):
-        column = "image" if row["kind"] == "images" else "video"
+    lost = 0
+    rows = [(row["kind"], row["name"], "image" if row["kind"] == "images" else "video")
+            for row in db.all_rows("SELECT kind, name FROM cloud_files WHERE store = ?", (store,))]
+    needed = [(kind, name) for kind, name, column in rows
+              if db.one(f"SELECT 1 FROM recipes WHERE {column} = ? AND owner_id != ?", (name, owner))]
+    # first what other people still need: when it can't be fetched now, nothing is deleted and the account stays
+    for kind, name in needed:
         try:
-            if db.one(f"SELECT 1 FROM recipes WHERE {column} = ? AND owner_id != ?", (row["name"], owner)):
-                bring_back(row["kind"], row["name"])
-            else:
-                remove(row["kind"], row["name"])
+            bring_back(kind, name)
+        except drives.SignInGone as exc:  # the storage doesn't let this server in any more, today or later
+            lost += 1
+            log.warning("Couldn't take %s out of %s, and never will: %s", name, _where(store), exc)
         except CloudError as exc:
-            log.warning("Couldn't take %s out of %s: %s", row["name"], _where(store), exc)
+            log.warning("Couldn't take %s out of %s: %s", name, _where(store), exc)
+            raise CloudError("Other people's recipes still use photos or videos in this person's own storage, and they "
+                             "couldn't be fetched right now. Nothing was deleted. Try again later.") from exc
+    for kind, name, _ in rows:
+        if (kind, name) not in needed:
+            remove(kind, name)
+    if lost:
+        log.warning("%s photos or videos of other people's recipes were lost with %s", lost, _where(store))
     db.execute("DELETE FROM cloud_files WHERE store = ?", (store,))
     drives.forget(store)
 
@@ -689,8 +711,22 @@ def progress(store: str = "server") -> dict:
 def move_all(to: str, store: str = "server") -> dict:
     """'cloud': send every photo and video on the server that belongs in this storage up. 'server': bring every one
     in it back down."""
-    if progress(store)["state"] == "working":
-        return progress(store)
+    with _lock:  # two taps move everything once
+        if progress(store)["state"] == "working":
+            return progress(store)
+        _progress[store] = {"state": "working", "done": 0, "total": 0, "message": ""}
+    try:
+        items = _to_move(to, store)
+    except BaseException:
+        _progress[store] = {"state": "failed", "done": 0, "total": 0, "message": "Moving couldn't start. Try again."}
+        raise
+    _progress[store]["total"] = len(items)
+    log.info("Moving %s files %s", len(items), f"to {_where(store)}" if to == "cloud" else f"back to the server from {_where(store)}")
+    _mover.submit(_move, to, items, store)
+    return progress(store)
+
+
+def _to_move(to: str, store: str) -> list[tuple[str, str]]:
     owner = owner_of(store)
     if to == "cloud":
         items = []
@@ -704,10 +740,7 @@ def move_all(to: str, store: str = "server") -> dict:
         items = list(dict.fromkeys(items))
     else:
         items = [(row["kind"], row["name"]) for row in db.all_rows("SELECT kind, name FROM cloud_files WHERE store = ?", (store,))]
-    _progress[store] = {"state": "working", "done": 0, "total": len(items), "message": ""}
-    log.info("Moving %s files %s", len(items), f"to {_where(store)}" if to == "cloud" else f"back to the server from {_where(store)}")
-    _mover.submit(_move, to, items, store)
-    return progress(store)
+    return items
 
 
 def _move(to: str, items: list[tuple[str, str]], store: str) -> None:

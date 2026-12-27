@@ -6,7 +6,6 @@ from datetime import date, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from starlette.concurrency import run_in_threadpool
 
 from .. import ahead, ai, ai_providers, auth, db, diets, quota, store, weekplan
 from .groceries import add_recipe_to_list
@@ -14,6 +13,7 @@ from .groceries import add_recipe_to_list
 router = APIRouter(prefix="/api")
 
 SLOTS = ["Breakfast", "Lunch", "Dinner", "Snack"]
+NOT_SHARED = "A recipe that isn't shared with you any more"
 
 
 class PlanBody(BaseModel):
@@ -54,9 +54,10 @@ def get_plan(start: str, days: int = 7, user=Depends(auth.current_user)):
     days = max(1, min(days, 31))
     last = first + timedelta(days=days - 1)
     rows = db.all_rows(
-        "SELECT p.*, r.title, r.image, r.total_minutes, r.source_kind, r.ingredients, r.steps FROM meal_plan p "
-        "LEFT JOIN recipes r ON r.id = p.recipe_id WHERE p.user_id = ? AND p.day BETWEEN ? AND ? ORDER BY p.day, p.created_at",
-        (user["id"], first.isoformat(), last.isoformat()),
+        "SELECT p.*, r.id AS shown, r.title, r.image, r.total_minutes, r.source_kind, r.ingredients, r.steps FROM meal_plan p "
+        f"LEFT JOIN recipes r ON r.id = p.recipe_id AND {store.visible_recipe_sql()} "
+        "WHERE p.user_id = :uid AND p.day BETWEEN :first AND :last ORDER BY p.day, p.created_at",
+        {"uid": user["id"], "first": first.isoformat(), "last": last.isoformat()},
     )
     return {
         "slots": SLOTS,
@@ -67,15 +68,15 @@ def get_plan(start: str, days: int = 7, user=Depends(auth.current_user)):
                 "id": r["id"],
                 "day": r["day"],
                 "slot": r["slot"],
-                "note": r["note"],
-                "ahead": ahead.of(r) if r["recipe_id"] else [],  # what to do the evening before
+                "note": r["note"] if r["shown"] or not r["recipe_id"] else NOT_SHARED,
+                "ahead": ahead.of(r) if r["shown"] else [],  # what to do the evening before
                 "recipe": {
                     "id": r["recipe_id"],
                     "title": r["title"],
                     "image": store.image_url(r["image"]),
                     "total_minutes": r["total_minutes"],
                     "source_kind": r["source_kind"],
-                } if r["recipe_id"] else None,
+                } if r["shown"] else None,
             }
             for r in rows
         ],
@@ -119,24 +120,27 @@ class IdeasBody(BaseModel):
 
 
 def _ideas_for(user_id: int, body: IdeasBody, meals, with_ai: bool) -> dict:
-    rows = db.all_rows(f"SELECT r.* FROM recipes r WHERE {store.visible_recipe_sql()} LIMIT 2000", {"uid": user_id})
+    rows = db.all_rows(f"SELECT r.* FROM recipes r WHERE {store.visible_recipe_sql()}", {"uid": user_id})
     marks = store.marks(user_id)
     with ai_providers.acting_for(user_id):
         found = weekplan.ideas(user_id, meals, diets.valid(body.diets), body.max_minutes, " ".join(body.wish.split()),
                                [(_day(o.day), o.recipe_id) for o in body.others], set(body.avoid), with_ai and ai.configured(), rows, marks, strict=body.quick)
-    if found["by_ai"]:
-        quota.count_ai(user_id)
     return {"by_ai": found["by_ai"], "notes": found["notes"], "ideas": [
         {"day": m["day"], "slot": m["slot"], "why": m["why"], "recipe": store.recipe_summary(m["dish"].row, marks.get(m["dish"].id)) if m["dish"] else None}
         for m in found["meals"]]}
 
 
 @router.post("/plan/ideas")
-async def plan_ideas(body: IdeasBody, user=Depends(auth.current_user)):
+def plan_ideas(body: IdeasBody, user=Depends(auth.current_user)):
     """Meals for the open places of a week, from this person's own recipes. Nothing is planned yet."""
     meals = [(day, slot) for day in sorted({_day(d) for d in body.days}) for slot in SLOTS if slot in {_slot(s) for s in body.slots}]
-    refusal = quota.ai_refusal(user["id"])
-    found = await run_in_threadpool(_ideas_for, user["id"], body, meals, not body.quick and refusal is None)
+    refusal = None if body.quick else quota.take_ai(user["id"])
+    found = None
+    try:
+        found = _ideas_for(user["id"], body, meals, not body.quick and refusal is None)
+    finally:
+        if not body.quick and refusal is None and not (found and found["by_ai"]):
+            quota.give_back_ai(user["id"])
     if refusal and not body.quick:
         found["notes"].append(f"Planned without AI. {refusal}")
     return found
@@ -155,7 +159,8 @@ def add_many(body: ManyBody, user=Depends(auth.current_user)):
             raise HTTPException(400, "Pick a recipe for every meal.")
         store.get_visible_recipe(meal.recipe_id, user["id"])
         rows.append((user["id"], _day(meal.day), _slot(meal.slot), meal.recipe_id, "", db.now()))
-    ids = [db.execute("INSERT INTO meal_plan (user_id, day, slot, recipe_id, note, created_at) VALUES (?, ?, ?, ?, ?, ?)", row).lastrowid for row in rows]
+    with db.transaction():
+        ids = [db.execute("INSERT INTO meal_plan (user_id, day, slot, recipe_id, note, created_at) VALUES (?, ?, ?, ?, ?, ?)", row).lastrowid for row in rows]
     return {"ids": ids}
 
 
@@ -188,15 +193,16 @@ def plan_to_list(body: PlanToList, user=Depends(auth.current_user)):
     recipes = 0
     items = 0
     at_home: list[str] = []
-    for r in rows:
-        try:
-            recipe = store.get_visible_recipe(r["recipe_id"], user["id"])
-        except HTTPException:
-            continue
-        added, always = add_recipe_to_list(body.list_id, user["id"], recipe, 1.0, None)
-        items += added
-        at_home += [name for name in always if name not in at_home]
-        recipes += 1
+    with db.transaction():  # the whole week at once
+        for r in rows:
+            try:
+                recipe = store.get_visible_recipe(r["recipe_id"], user["id"])
+            except HTTPException:
+                continue
+            added, always = add_recipe_to_list(body.list_id, user["id"], recipe, 1.0, None)
+            items += added
+            at_home += [name for name in always if name not in at_home]
+            recipes += 1
     if recipes == 0:
         raise HTTPException(400, "There are no recipes planned for those days.")
     return {"recipes": recipes, "items": items, "at_home": at_home}

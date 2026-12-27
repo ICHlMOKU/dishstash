@@ -32,7 +32,7 @@ export function startTimer(seconds, label, { quiet = false } = {}) {
   // asked for by a click, so the browser lets the page make a sound and show a message later
   sound ??= new (window.AudioContext ?? window.webkitAudioContext)();
   sound.resume?.();
-  const id = `${Date.now()}`;
+  const id = `${Date.now()}${Math.floor(Math.random() * 1000)}`;
   const ends = Date.now() + seconds * 1000;
   keep((now) => [...now, { id, label, seconds, ends }].sort((a, b) => a.ends - b.ends));
   log.info(`Timer for ${shortTime(seconds)} started`, { source: 'timer', details: label });
@@ -43,7 +43,7 @@ export function startTimer(seconds, label, { quiet = false } = {}) {
 export function stopTimer(id) {
   const timer = timers.get().find((t) => t.id === id);
   keep((now) => now.filter((t) => t.id !== id));
-  if (timer?.told && timer.ends > Date.now()) api.delete(`/api/push/timers/${id}`).catch(() => {});
+  return timer?.told && timer.ends > Date.now() ? api.delete(`/api/push/timers/${id}`).catch(() => {}) : undefined;
 }
 
 // Ringing with the page closed: this browser gives the server an address for messages, and the server writes to it when

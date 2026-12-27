@@ -7,12 +7,14 @@ import logging
 import hashlib
 import json
 import secrets
+import threading
+from contextlib import contextmanager
 
 from fastapi import APIRouter, Body, Depends, File, HTTPException, Request, Response, UploadFile
-from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from .. import ai, ai_providers, auth, categories, cloud, db, diets, fridge, helper, images, moments, nutrition, pantry, quota, speech, store, translate, videos
+from .share import public_base
 
 router = APIRouter(prefix="/api")
 log = logging.getLogger("dishstash.recipes")
@@ -35,7 +37,7 @@ def list_recipes(q: str = "", sort: str = "new", scope: str = "mine", user=Depen
         "cooked": "(SELECT COUNT(*) FROM recipe_cooked c WHERE c.recipe_id = r.id AND c.user_id = :uid) DESC, r.created_at DESC",
         "quick": "CASE WHEN r.total_minutes IS NULL THEN 1 ELSE 0 END, r.total_minutes ASC",
     }.get(sort, "r.created_at DESC")
-    rows = db.all_rows(f"SELECT r.* FROM recipes r WHERE {' AND '.join(where)} ORDER BY {order} LIMIT 2000", params)
+    rows = db.all_rows(f"SELECT {store.SUMMARY} FROM recipes r WHERE {' AND '.join(where)} ORDER BY {order}", params)
     marks = store.marks(user["id"])
     return [store.recipe_summary(r, marks.get(r["id"])) for r in rows]
 
@@ -48,15 +50,16 @@ def _tag(row, mark: dict) -> str:
     return hashlib.sha256(json.dumps(parts, default=str).encode()).hexdigest()[:16]
 
 
-def _kept_rows(user_id: int):
-    return db.all_rows(f"SELECT r.* FROM recipes r WHERE {store.visible_recipe_sql()} ORDER BY r.created_at DESC LIMIT 2000",
-                       {"uid": user_id})
+def _kept_rows(user_id: int, only: list[int] | None = None):
+    picked = "" if only is None else f"r.id IN ({','.join(str(int(i)) for i in only)}) AND "
+    return db.all_rows(f"SELECT r.* FROM recipes r WHERE {picked}{store.visible_recipe_sql()} ORDER BY r.created_at DESC", {"uid": user_id})
 
 
 @router.get("/offline")
 def offline_index(user=Depends(auth.current_user)):
     """Every recipe this person can open, with a tag that changes when it does: the phone asks only for those."""
-    return {"recipes": [{"id": r["id"], "tag": _tag(r, store.my_marks(r["id"], user["id"]))} for r in _kept_rows(user["id"])]}
+    marks = store.all_my_marks(user["id"])
+    return {"recipes": [{"id": r["id"], "tag": _tag(r, marks.get(r["id"], store.NO_MARKS))} for r in _kept_rows(user["id"])]}
 
 
 class OfflineWants(BaseModel):
@@ -65,9 +68,9 @@ class OfflineWants(BaseModel):
 
 @router.post("/offline")
 def offline_recipes(body: OfflineWants, user=Depends(auth.current_user)):
-    wanted = set(body.ids[:100])
-    return {"recipes": [{**store.recipe_full(r, user["id"]), "tag": _tag(r, store.my_marks(r["id"], user["id"]))}
-                        for r in _kept_rows(user["id"]) if r["id"] in wanted]}
+    marks = store.all_my_marks(user["id"])
+    return {"recipes": [{**store.recipe_full(r, user["id"]), "tag": _tag(r, marks.get(r["id"], store.NO_MARKS))}
+                        for r in _kept_rows(user["id"], body.ids[:100])]}
 
 
 # what can I cook? --------------------------------------------------------------------------------------------------
@@ -92,12 +95,15 @@ def cookable(body: AtHome, user=Depends(auth.current_user)):
 
 @router.post("/recipes")
 def create_recipe(data: dict = Body(...), user=Depends(auth.current_user)):
-    data = {**data, "source_kind": data.get("source_kind") or "manual",
-            "category_from": "you" if data.get("category") in categories.NAMES else "",
+    kind, folder_id = data.get("category"), data.get("folder_id")
+    if folder_id is not None and not (isinstance(folder_id, int) or str(folder_id).isdigit() or folder_id == ""):
+        raise HTTPException(400, "That folder isn't one of yours.")
+    # its photo and video are this server's own files, which only an upload or an import adds
+    data = {**{key: value for key, value in data.items() if key not in ("video", "image")}, "source_kind": data.get("source_kind") or "manual",
+            "category_from": "you" if isinstance(kind, str) and kind in categories.NAMES else "",
             "diets": None, "diets_from": "", "diets_ai": None}
     recipe_id = store.insert_recipe(user["id"], data)
     categories.start(user["id"])
-    folder_id = data.get("folder_id")
     if folder_id and store.folder_role(int(folder_id), user["id"]):
         db.execute(
             "INSERT OR IGNORE INTO folder_recipes (folder_id, recipe_id, added_by, added_at) VALUES (?, ?, ?, ?)",
@@ -134,12 +140,12 @@ def remove_recipe(recipe_id: int, user=Depends(auth.current_user)):
 
 
 @router.post("/recipes/{recipe_id}/image")
-async def upload_image(recipe_id: int, file: UploadFile = File(...), user=Depends(auth.current_user)):
+def upload_image(recipe_id: int, file: UploadFile = File(...), user=Depends(auth.current_user)):
     row = store.get_own_recipe(recipe_id, user["id"])
-    data = await file.read()
+    data = file.file.read()
     if len(data) > 25 * 1024 * 1024:
         raise HTTPException(413, "That photo is too big (25 MB at most).")
-    name = await run_in_threadpool(images.save_bytes, data)
+    name = images.save_bytes(data)
     if not name:
         raise HTTPException(400, "That file isn't a photo the app can read.")
     old = row["image"]
@@ -249,6 +255,20 @@ def languages(user=Depends(auth.current_user)):
     return {"languages": translate.LANGUAGES}
 
 
+@contextmanager
+def _one_ai_use(user: dict, what: str):
+    """Counts one AI use, and gives it back when the work inside fails. 429 when today's limit is used up."""
+    refusal = quota.take_ai(user["id"])
+    if refusal:
+        log.warning("%s for %s refused: %s", what, user["display_name"], refusal)
+        raise HTTPException(429, refusal)
+    try:
+        yield
+    except BaseException:
+        quota.give_back_ai(user["id"])
+        raise
+
+
 class Into(BaseModel):
     language: str
 
@@ -261,7 +281,7 @@ def _translate_for(user_id: int, row, language: str) -> dict:
 
 
 @router.post("/recipes/{recipe_id}/translate")
-async def translate_recipe(recipe_id: int, body: Into, user=Depends(auth.current_user)):
+def translate_recipe(recipe_id: int, body: Into, user=Depends(auth.current_user)):
     """The recipe in another language: the kept translation, or a new one (one AI use)."""
     if body.language not in translate.LANGUAGES:
         raise HTTPException(400, "Dishstash can't translate into that language yet.")
@@ -269,18 +289,13 @@ async def translate_recipe(recipe_id: int, body: Into, user=Depends(auth.current
     kept = translate.saved(row, body.language)
     if kept:
         return kept
-    refusal = quota.ai_refusal(user["id"])
-    if refusal:
-        log.warning("Translating for %s refused: %s", user["display_name"], refusal)
-        raise HTTPException(429, refusal)
-    try:
-        result = await run_in_threadpool(_translate_for, user["id"], row, body.language)
-    except ai.AIUnavailable as exc:
-        raise HTTPException(503, str(exc)) from exc
-    except translate.Incomplete as exc:
-        raise HTTPException(422, "The AI left some of the recipe out, so the translation wasn't kept. Try again.") from exc
-    quota.count_ai(user["id"])
-    return result
+    with _one_ai_use(user, "Translating"):
+        try:
+            return _translate_for(user["id"], row, body.language)
+        except ai.AIUnavailable as exc:
+            raise HTTPException(503, str(exc)) from exc
+        except translate.Incomplete as exc:
+            raise HTTPException(422, "The AI left some of the recipe out, so the translation wasn't kept. Try again.") from exc
 
 
 class Aloud(BaseModel):
@@ -288,7 +303,37 @@ class Aloud(BaseModel):
     language: str = "en"
 
 
-_read_today: set[tuple[int, int, str]] = set()  # (person, recipe, day): one recipe read aloud is one AI use a day
+# One recipe read aloud is one AI use a day, with room for its steps in other amounts, in another language, and the
+# answers to questions. What is read past that many characters is one more use. (person, recipe) → [day, characters left]
+_reading: dict[tuple[int, int], list] = {}
+_reading_lock = threading.Lock()
+
+
+def _reading_room(row) -> int:
+    return max(12000, 4 * len(row["steps"] or "") + 4 * len(row["ingredients"] or ""))
+
+
+def _pay_for_reading(user_id: int, row, text: str) -> str | None:
+    """Takes [text] off what this person may still have read of this recipe today. Why not, when the AI limit is used up."""
+    today, key = quota.today(), (user_id, row["id"])
+    with _reading_lock:
+        for old in [k for k, (day, _) in _reading.items() if day != today]:
+            del _reading[old]
+        left = _reading.get(key, [today, 0])[1]
+        if left < len(text):
+            refusal = quota.take_ai(user_id)
+            if refusal:
+                return refusal
+            left += _reading_room(row)
+        _reading[key] = [today, left - len(text)]
+    return None
+
+
+def _unread(user_id: int, row, text: str) -> None:
+    """The AI said nothing: those characters can be asked for again."""
+    with _reading_lock:
+        if (user_id, row["id"]) in _reading:
+            _reading[(user_id, row["id"])][1] += len(text)
 
 
 def _say_for(user_id: int, text: str, language: str, about: str) -> bytes:
@@ -297,7 +342,7 @@ def _say_for(user_id: int, text: str, language: str, about: str) -> bytes:
 
 
 @router.post("/recipes/{recipe_id}/speech")
-async def read_aloud(recipe_id: int, body: Aloud, user=Depends(auth.current_user)):
+def read_aloud(recipe_id: int, body: Aloud, user=Depends(auth.current_user)):
     """A step in a natural voice, as an MP3. 503 when no AI with a voice is on: the phone then uses its own."""
     row = store.get_visible_recipe(recipe_id, user["id"])
     about = f"for {user['display_name']}, recipe {recipe_id} \"{row['title']}\", in {body.language}"
@@ -309,18 +354,14 @@ async def read_aloud(recipe_id: int, body: Aloud, user=Depends(auth.current_user
         if sound is None and not speech.available():
             raise HTTPException(503, "No AI with a voice is switched on. ChatGPT and Google Gemini have one.")
     if sound is None:
-        counted = (user["id"], recipe_id, quota.today())
-        if counted not in _read_today:
-            refusal = quota.ai_refusal(user["id"])
-            if refusal:
-                raise HTTPException(429, refusal)
+        refusal = _pay_for_reading(user["id"], row, text)
+        if refusal:
+            raise HTTPException(429, refusal)
         try:
-            sound = await run_in_threadpool(_say_for, user["id"], text, body.language, about)
+            sound = _say_for(user["id"], text, body.language, about)
         except ai.AIUnavailable as exc:
+            _unread(user["id"], row, text)
             raise HTTPException(503, str(exc)) from exc
-        if counted not in _read_today:
-            _read_today.add(counted)
-            quota.count_ai(user["id"])
     else:
         log.info("Step read aloud from the copy kept on the server (%s KB)\n%s", len(sound) // 1024, about)
     return Response(sound, media_type="audio/mpeg")
@@ -333,15 +374,6 @@ def copy(recipe_id: int, user=Depends(auth.current_user)):
     return {"id": new_id}
 
 
-def share_url(request: Request, token: str) -> str:
-    base = str(request.base_url).rstrip("/")
-    proto = request.headers.get("x-forwarded-proto")
-    host = request.headers.get("x-forwarded-host") or request.headers.get("host")
-    if proto and host:
-        base = f"{proto}://{host}"
-    return f"{base}/s/{token}"
-
-
 @router.post("/recipes/{recipe_id}/share")
 def share(recipe_id: int, request: Request, user=Depends(auth.current_user)):
     row = store.get_visible_recipe(recipe_id, user["id"])
@@ -349,7 +381,7 @@ def share(recipe_id: int, request: Request, user=Depends(auth.current_user)):
     if not token:
         token = secrets.token_urlsafe(10)
         db.execute("UPDATE recipes SET share_token = ? WHERE id = ?", (token, recipe_id))
-    return {"token": token, "url": share_url(request, token)}
+    return {"token": token, "url": f"{public_base(request)}/s/{token}"}
 
 
 @router.delete("/recipes/{recipe_id}/share")
@@ -365,21 +397,16 @@ def _cheaper_for(user_id: int, title: str, ingredients: list) -> list:
 
 
 @router.post("/recipes/{recipe_id}/cheaper")
-async def cheaper(recipe_id: int, user=Depends(auth.current_user)):
+def cheaper(recipe_id: int, user=Depends(auth.current_user)):
     row = store.get_visible_recipe(recipe_id, user["id"])
     ingredients = json.loads(row["ingredients"] or "[]")
     if not ingredients:
         raise HTTPException(400, "This recipe has no ingredients to look at.")
-    refusal = quota.ai_refusal(user["id"])
-    if refusal:
-        log.warning("Make it cheaper for %s refused: %s", user["display_name"], refusal)
-        raise HTTPException(429, refusal)
-    try:
-        swaps = await run_in_threadpool(_cheaper_for, user["id"], row["title"], ingredients)
-        quota.count_ai(user["id"])
-    except ai.AIUnavailable as exc:
-        raise HTTPException(503, str(exc)) from exc
-    return {"swaps": swaps}
+    with _one_ai_use(user, "Make it cheaper"):
+        try:
+            return {"swaps": _cheaper_for(user["id"], row["title"], ingredients)}
+        except ai.AIUnavailable as exc:
+            raise HTTPException(503, str(exc)) from exc
 
 
 class Swap(BaseModel):
@@ -424,10 +451,6 @@ def start_nutrition(recipe_id: int, user=Depends(auth.current_user)):
         if not ai.configured():
             log.warning("Nutrition for %s: no AI. %s", user["display_name"], ai_providers.missing_message())
             raise HTTPException(503, ai_providers.missing_message())
-    refusal = quota.ai_refusal(user["id"])
-    if refusal:
-        log.warning("Nutrition for %s refused: %s", user["display_name"], refusal)
-        raise HTTPException(429, refusal)
     recipe = {
         "title": row["title"],
         "servings": row["servings"],
@@ -436,11 +459,10 @@ def start_nutrition(recipe_id: int, user=Depends(auth.current_user)):
     if not recipe["ingredients"]:
         raise HTTPException(400, "This recipe has no ingredients to work out nutrition from.")
     # one estimate is one AI use; asking again while it is still working isn't another
-    already = nutrition.status(recipe_id).get("status") == "working"
-    started = nutrition.start(recipe_id, recipe, user["id"])
-    if not already:
-        quota.count_ai(user["id"])
-    return started
+    if nutrition.status(recipe_id).get("status") == "working":
+        return nutrition.status(recipe_id)
+    with _one_ai_use(user, "Nutrition"):
+        return nutrition.start(recipe_id, recipe, user["id"])
 
 
 @router.get("/recipes/{recipe_id}/nutrition")
@@ -463,14 +485,10 @@ def find_moments(recipe_id: int, user=Depends(auth.current_user)):
     with ai_providers.acting_for(user["id"]):
         if not ai.configured():
             raise HTTPException(503, ai_providers.missing_message())
-    refusal = quota.ai_refusal(user["id"])
-    if refusal:
-        raise HTTPException(429, refusal)
-    already = moments.status(recipe_id).get("status") == "working"
-    started = moments.start(recipe_id, user["id"])
-    if not already:
-        quota.count_ai(user["id"])
-    return {**started, "moments": moments.shown(row)}
+    if moments.status(recipe_id).get("status") == "working":
+        return {**moments.status(recipe_id), "moments": moments.shown(row)}
+    with _one_ai_use(user, "Finding the steps in a video"):
+        return {**moments.start(recipe_id, user["id"]), "moments": moments.shown(row)}
 
 
 @router.get("/recipes/{recipe_id}/moments")
@@ -500,7 +518,7 @@ def _answer_for(user_id: int, title: str, body: Question, ingredients: list[str]
 
 
 @router.post("/recipes/{recipe_id}/ask")
-async def ask(recipe_id: int, body: Question, user=Depends(auth.current_user)):
+def ask(recipe_id: int, body: Question, user=Depends(auth.current_user)):
     """A question while cooking, answered with the recipe at hand."""
     row = store.get_visible_recipe(recipe_id, user["id"])
     question = " ".join(body.question.split())
@@ -508,17 +526,14 @@ async def ask(recipe_id: int, body: Question, user=Depends(auth.current_user)):
         raise HTTPException(400, "Type a question first.")
     if len(question) > helper.MOST_QUESTION:
         raise HTTPException(400, "That's a long one. Ask it in a sentence or two.")
-    refusal = quota.ai_refusal(user["id"])
-    if refusal:
-        raise HTTPException(429, refusal)
     ingredients = body.ingredients or [line["text"] for line in json.loads(row["ingredients"] or "[]")]
     steps = body.steps or [line["text"] for line in json.loads(row["steps"] or "[]")]
-    try:
-        answer = await run_in_threadpool(_answer_for, user["id"], row["title"], body, ingredients, steps, question)
-    except ai.AIUnavailable as exc:
-        raise HTTPException(503, str(exc)) from exc
-    except helper.NoAnswer as exc:
-        raise HTTPException(503, "The AI had no answer. Ask it another way.") from exc
-    quota.count_ai(user["id"])
+    with _one_ai_use(user, "A question"):
+        try:
+            answer = _answer_for(user["id"], row["title"], body, ingredients, steps, question)
+        except ai.AIUnavailable as exc:
+            raise HTTPException(503, str(exc)) from exc
+        except helper.NoAnswer as exc:
+            raise HTTPException(503, "The AI had no answer. Ask it another way.") from exc
     log.info("Answered a question about recipe %s for %s (%s characters)", recipe_id, user["display_name"], len(answer))
     return {"answer": answer}

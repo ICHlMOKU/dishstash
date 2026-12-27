@@ -9,9 +9,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../api/api.dart';
 import '../api/models.dart';
 import '../native.dart';
+import '../util/actions.dart';
 import '../util/app_log.dart';
 import '../util/evening.dart';
 import '../util/foreground.dart';
+import '../util/format.dart';
 import '../util/kept.dart';
 import '../util/kept_image.dart';
 import '../util/secure_store.dart';
@@ -59,7 +61,19 @@ class AppState extends ChangeNotifier {
 
   bool get signedIn => server != null && token != null && user != null;
 
+  /// Opens what this phone kept. Whatever is wrong with it or with what answers, the app opens.
   Future<void> load() async {
+    try {
+      await _load();
+    } catch (e, stack) {
+      AppLog.error(e, stack, 'start');
+    } finally {
+      ready = true;
+      notifyListeners();
+    }
+  }
+
+  Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
     server = prefs.getString('server');
     token = await SecureStore.read('token');
@@ -75,8 +89,8 @@ class AppState extends ChangeNotifier {
     if (savedUser != null) {
       try {
         user = User.fromJson(Map<String, dynamic>.from(jsonDecode(savedUser) as Map));
-      } on FormatException {
-        user = null;
+      } catch (_) {
+        user = null; // damaged: the server says again who it is
       }
     }
     aiEnabled = prefs.getBool('ai_enabled') ?? false;
@@ -104,8 +118,6 @@ class AppState extends ChangeNotifier {
         unawaited(keepRecipes());
       }
     }
-    ready = true;
-    notifyListeners();
   }
 
   void _onConnection() {
@@ -134,21 +146,26 @@ class AppState extends ChangeNotifier {
   Future<void> keepRecipes() async {
     if (_keeping || !_serverKeeps || !signedIn) return;
     _keeping = true;
+    final mine = token; // someone else may sign in while this is under way
     try {
       final index = await api.get('/api/offline');
       if (index is! Map || index['recipes'] is! List) {
         _serverKeeps = false; // something else answers there
         return;
       }
+      if (token != mine) return;
       final wanted = kept.missing(index['recipes'] as List);
       for (var i = 0; i < wanted.length && signedIn; i += 50) {
         final some = await api.post('/api/offline', {'ids': wanted.skip(i).take(50).toList()}) as Map;
+        if (token != mine) return;
         kept.keepRecipes(some['recipes'] as List);
       }
       if (wanted.isNotEmpty) AppLog.info('Kept ${wanted.length} recipe${wanted.length == 1 ? '' : 's'} on this phone for offline');
       for (final list in ((await api.get('/api/lists')) as List).whereType<Map>().take(20)) {
         await api.get('/api/lists/${list['id']}');
       }
+      if (token != mine) return;
+      await api.get('/api/plan', query: {'start': dayKey(startOfWeek(DateTime.now())), 'days': '7'});
     } on ApiException catch (e) {
       if (e.status == 404 || e.status == 405) _serverKeeps = false; // a server older than the app
     } finally {
@@ -211,10 +228,20 @@ class AppState extends ChangeNotifier {
     jobs = [];
     _api = null;
     _poller?.cancel();
-    await kept.clear();
-    await PhotoStore.clear();
+    await _forgetSeen();
     await EveningReminder.instance.forget();
     await _save();
+  }
+
+  /// Nothing the last person saw or signed in to stays on this phone for the next.
+  Future<void> _forgetSeen() async {
+    forgetNames();
+    PaintingBinding.instance.imageCache
+      ..clear()
+      ..clearLiveImages();
+    await Native.forgetSignIns(); // the Instagram, TikTok and Facebook pages' own
+    await kept.clear();
+    await PhotoStore.clear();
   }
 
   /// Tests a server address without connecting to it: is Dishstash there, which version, and if not, why not.
@@ -244,6 +271,9 @@ class AppState extends ChangeNotifier {
     } on ApiException catch (e) {
       final String problem;
       switch (e.reason) {
+        case 'format':
+          problem = "Something answered at $host, but it isn't Dishstash. On a hotel's or shop's Wi-Fi, sign in to that "
+              'Wi-Fi first.';
         case 'lookup':
           problem = "Can't find $host. Check the spelling, and that this phone is online.";
         case 'refused':
@@ -282,7 +312,8 @@ class AppState extends ChangeNotifier {
     final normalized = check.address;
     AppLog.info('Connecting to $normalized${check.version.isEmpty ? '' : ' (Dishstash ${check.version})'}');
     final probe = _bare(normalized);
-    final status = await probe.get('/api/auth/status') as Map;
+    final status = await probe.get('/api/auth/status');
+    if (status is! Map) throw ApiException("Something answered there, but it isn't Dishstash.");
     server = normalized;
     _api = null;
     await _save();
@@ -328,7 +359,8 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> refreshStatus() async {
-    final status = await api.get('/api/auth/status') as Map;
+    final status = await api.get('/api/auth/status');
+    if (status is! Map) throw ApiException("Your server's address answers, but not with Dishstash.", 200, 'format');
     final rawUser = status['user'];
     aiEnabled = status['ai_enabled'] == true;
     storageNote = (status['storage_note'] ?? '').toString();
@@ -381,10 +413,22 @@ class AppState extends ChangeNotifier {
     token = null;
     user = null;
     _api = null;
-    unawaited(kept.clear());
-    unawaited(PhotoStore.clear());
+    unawaited(_forgetSeen());
     unawaited(_save());
     notifyListeners();
+  }
+
+  DateTime? _sending;
+
+  /// The browser is taking over to send a file with recipes: when the person comes back, there may be new ones.
+  void expectRecipes() => _sending = DateTime.now();
+
+  /// The app is on the screen again.
+  void cameBack() {
+    final since = _sending;
+    if (since == null || !signedIn) return;
+    if (DateTime.now().difference(since) > const Duration(hours: 1)) _sending = null;
+    recipesChanged();
   }
 
   void receive(String text) {
@@ -480,7 +524,19 @@ class AppState extends ChangeNotifier {
     });
   }
 
+  bool _polling = false;
+
   Future<void> _poll() async {
+    if (_polling) return; // the last look is still waiting for an answer
+    _polling = true;
+    try {
+      await _look();
+    } finally {
+      _polling = false;
+    }
+  }
+
+  Future<void> _look() async {
     final busy = jobs.where((j) => j.busy).toList();
     if (busy.isEmpty) {
       _poller?.cancel();

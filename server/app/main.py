@@ -4,14 +4,16 @@ from __future__ import annotations
 
 import logging
 import os
+import tempfile
 import time
 
 from fastapi import FastAPI, Request
 from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
+from starlette.background import BackgroundTask
 from starlette.datastructures import Headers
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -34,6 +36,8 @@ _app_log.setLevel(os.environ.get("LOG_LEVEL", "INFO"))
 _app_log.propagate = False
 
 db.init()
+# big uploads wait on the data disk, not inside the container, whose own disk is small and shared with every other one
+tempfile.tempdir = str(backup.work_dir())
 logbook.setup()
 VERSION = os.environ.get("DISHSTASH_VERSION", "dev")
 auth.migrate_sessions()
@@ -82,6 +86,8 @@ async def no_cache_api(request: Request, call_next):
         response = await call_next(request)
         for name in ("X-Content-Type-Options", "X-Frame-Options", "Referrer-Policy"):  # no other site may put these in a frame
             response.headers.setdefault(name, webpage.HEADERS[name])
+        if response.headers.get("content-type", "").startswith("text/html"):  # the pages for people without the app
+            response.headers.setdefault("Content-Security-Policy", webpage.SIMPLE_POLICY)
         return response
     if webpage.from_elsewhere(request):
         _app_log.warning("Refused %s %s: it came from another website (%s)", request.method, path, request.headers.get("origin", "")[:80])
@@ -101,7 +107,7 @@ async def no_cache_api(request: Request, call_next):
             who = await run_in_threadpool(_who, request)
         # only the app's own name for the phone: a browser's is long and says little
         activity.record(request.method, path, response.status_code, who, known=known, took=took,
-                        device=request.headers.get("x-dishstash-device", "").strip()[:80], reason=request.state.reason)
+                        device=" ".join(request.headers.get("x-dishstash-device", "").split())[:80], reason=request.state.reason)
     return response
 
 
@@ -122,6 +128,20 @@ class ServerOrCloud(StaticFiles):
         super().__init__(directory=directory)
         self.kind = kind
 
+    async def _through(self, name: str):
+        """A photo that is in the cloud, sent by this server itself."""
+        copy = backup.temp_file(".jpg")
+        try:
+            there = await run_in_threadpool(cloud.fetch_to, self.kind, name, copy)
+        except BaseException:
+            copy.unlink(missing_ok=True)
+            raise
+        if not there:
+            copy.unlink(missing_ok=True)
+            raise StarletteHTTPException(404)
+        return FileResponse(copy, media_type=media.content_type(name) or "application/octet-stream", background=BackgroundTask(copy.unlink, missing_ok=True),
+                            headers={**media.SAFE_HEADERS, "Cache-Control": "private, max-age=604800"})
+
     async def get_response(self, path, scope):
         # only with a grant from the server or a live share link (see media.py); otherwise as if it didn't exist
         if "/" in path or not media.allowed(self.kind, path, scope.get("query_string", b"")):
@@ -132,20 +152,26 @@ class ServerOrCloud(StaticFiles):
             if exc.status_code != 404:
                 raise
             try:
+                headers = Headers(scope=scope)
+                if self.kind == "images" and headers.get("x-dishstash-keep") and scope["method"] == "GET":
+                    return await self._through(path)  # the web page keeps it for use without internet
                 found = await run_in_threadpool(cloud.serve, self.kind, path)
                 if found is None:
                     raise exc
-                if found[0] == "link":
+                if scope["method"] == "HEAD" and found[0] != "link":
+                    response = Response(status_code=200, headers={"Accept-Ranges": "bytes", "Content-Length": str(cloud.size_of(self.kind, path) or 0)})
+                elif found[0] == "link":
                     response = RedirectResponse(found[1], status_code=302)
                 else:  # Google Drive: passed through, the part the player asked for
                     status, headers, body = await run_in_threadpool(
-                        drives.open_stream, found[1], f"{self.kind}/{path}", found[2], Headers(scope=scope).get("range"))
+                        drives.open_stream, found[1], f"{self.kind}/{path}", found[2], headers.get("range"))
                     response = StreamingResponse(body, status_code=status, headers=headers)
             except cloud.CloudError as problem:
                 _app_log.warning("Couldn't send %s from cloud storage: %s", path, problem)
                 raise StarletteHTTPException(502) from problem
         response.headers.update(media.SAFE_HEADERS)
-        response.headers["Cache-Control"] = "private, max-age=604800"
+        # a link to the cloud works for hours, the address of the photo here for a week
+        response.headers["Cache-Control"] = "no-store" if response.status_code == 302 else "private, max-age=604800"
         if response.status_code in (200, 206):
             kind = media.content_type(path)
             if kind and kind.split("/")[0] == ("image" if self.kind == "images" else "video"):

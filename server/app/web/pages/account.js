@@ -2,9 +2,9 @@
 import { html, useEffect, useState } from '../lib.js';
 import { Button, Field, Icon, Problem, Spinner } from '../ui.js';
 import { api, attempt, forget, go, jobs, loadSession, recipesChanged, Refused, remember, say, session, useData } from '../store.js';
-import { wipe } from '../kept.js';
+import { leave } from '../kept.js';
 import { followJobs } from './save.js';
-import { stopEvening } from './timers.js';
+import { stopEvening, stopTimer, timers } from './timers.js';
 
 function Welcome({ title, children, note }) {
   useEffect(() => { document.title = `${title} · Dishstash`; }, [title]);
@@ -66,9 +66,11 @@ export function NewPassword() {
 }
 
 export async function signOut() {
-  await stopEvening().catch(() => {});
-  await api.post('/api/auth/logout').catch(() => {});
-  await wipe();
+  // the server forgets this browser's timers and reminders; without a connection that isn't waited for
+  const told = Promise.allSettled([stopEvening(), ...timers.get().map((timer) => stopTimer(timer.id))]);
+  await Promise.race([told, new Promise((done) => { setTimeout(done, 2000); })]);
+  await Promise.race([api.post('/api/auth/logout').catch(() => {}), new Promise((done) => { setTimeout(done, 5000); })]);
+  await leave();
   forget();
   jobs.set([]);
   session.set((now) => ({ ...now, user: null }));
@@ -90,11 +92,23 @@ export function Invite({ code, user }) {
     <${Button} kind="plain" onClick=${() => setHaving(true)}>I already have an account</${Button}></${Welcome}>`;
 }
 
-/** Someone's shared recipe, on its way into your own. */
+/** Someone's shared recipe, on its way into your own. It is saved straight away from the page that shows it, where it was
+ * just asked for; a link from anywhere else is asked about first. */
 export function SaveShared({ token }) {
-  const [problem, setProblem] = useState(null);
-  useEffect(() => {
-    api.post(`/api/shared/${encodeURIComponent(token)}/save`).then((saved) => { recipesChanged.set((n) => n + 1); go(`/recipes/${saved.id}`, { replace: true }); say('Saved to your recipes.'); }, setProblem);
-  }, []);
-  return problem ? html`<${Problem} problem=${problem} />` : html`<${Spinner} />`;
+  const { data, problem } = useData(`/api/shared/${encodeURIComponent(token)}`);
+  const [failed, setFailed] = useState(null);
+  const save = async () => {
+    try {
+      const saved = await api.post(`/api/shared/${encodeURIComponent(token)}/save`);
+      recipesChanged.set((n) => n + 1);
+      go(`/recipes/${saved.id}`, { replace: true });
+      say('Saved to your recipes.');
+    } catch (wrong) { setFailed(wrong); }
+  };
+  const asked = document.referrer === `${location.origin}/s/${token}`;
+  useEffect(() => { if (asked) save(); }, []);
+  if (failed || problem) return html`<${Problem} problem=${failed ?? problem} />`;
+  if (asked || !data) return html`<${Spinner} />`;
+  return html`<${Welcome} title="Save this recipe?" note=${data.title}><p class="hint">Shared by ${data.shared_by}. You get your own copy.</p>
+    <${Button} kind="main" icon="plus" onClick=${save}>Save to my recipes</${Button}> <${Button} kind="plain" onClick=${() => go('/', { replace: true })}>Not now</${Button}></${Welcome}>`;
 }

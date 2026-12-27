@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import json
+import re
 
 from urllib.parse import quote
 
@@ -39,7 +40,7 @@ def public_recipe(row) -> dict:
         "description": row["description"],
         # the shared page's photo works only while the recipe is shared
         "image": media.shared_url("images", row["image"], row["share_token"]),
-        "source_url": row["source_url"],
+        "source_url": store.web_link(row["source_url"]),
         "source_kind": row["source_kind"],
         "author": row["author"],
         "servings": row["servings"],
@@ -63,15 +64,7 @@ def shared(token: str):
 @router.post("/api/shared/{token}/save")
 def save_shared(token: str, user=Depends(auth.current_user)):
     row = _shared_row(token)
-    if row["owner_id"] == user["id"]:
-        return {"id": row["id"]}
-    existing = db.one(
-        "SELECT id FROM recipes WHERE owner_id = ? AND title = ? AND source_url = ?",
-        (user["id"], row["title"], row["source_url"]),
-    )
-    if existing:
-        return {"id": existing["id"]}
-    return {"id": store.copy_recipe(row, user["id"])}
+    return {"id": store.my_copy(row, user["id"])}
 
 
 def _minutes(value) -> str:
@@ -85,13 +78,16 @@ def _minutes(value) -> str:
     return f"{minutes} min"
 
 
+_HOST = re.compile(r"(?:[\w-]+(?:\.[\w-]+)*\.?|\[[0-9A-Fa-f:.]+\])(?::\d{1,5})?")
+
+
 def public_base(request: Request) -> str:
-    base = str(request.base_url).rstrip("/")
-    proto = request.headers.get("x-forwarded-proto")
-    host = request.headers.get("x-forwarded-host") or request.headers.get("host")
-    if proto and host:
-        base = f"{proto}://{host}"
-    return base
+    """The address this server is opened at, as the proxy in front of it says (only when that is an address at all)."""
+    proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+    host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "").split(",")[0].strip()
+    if proto in ("http", "https") and _HOST.fullmatch(host):
+        return f"{proto}://{host}"
+    return str(request.base_url).rstrip("/")
 
 
 def app_link(request: Request, path: str) -> str:

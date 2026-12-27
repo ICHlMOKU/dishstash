@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import secrets
+import sqlite3
 from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException, Request
@@ -33,6 +34,14 @@ def check_password(password: str, stored: str) -> bool:
     return hmac.compare_digest(digest.hex(), digest_hex)
 
 
+_NOBODY = hash_password(secrets.token_hex(16))
+
+
+def check_nobody(password: str) -> None:
+    """As much work as checking a real password, so how long a sign-in takes doesn't tell which usernames exist."""
+    check_password(password, _NOBODY)
+
+
 def validate_new_account(username: str, password: str) -> tuple[str, str]:
     username = (username or "").strip()
     if not (2 <= len(username) <= 32) or not all(ch.isalnum() or ch in "._-" for ch in username):
@@ -46,10 +55,13 @@ def create_user(username: str, password: str, display_name: str, is_admin: bool 
     username, password = validate_new_account(username, password)
     if db.one("SELECT id FROM users WHERE username = ?", (username,)):
         raise HTTPException(409, "That username is taken.")
-    cursor = db.execute(
-        "INSERT INTO users (username, display_name, password_hash, is_admin, created_at) VALUES (?, ?, ?, ?, ?)",
-        (username, (display_name or username).strip()[:60] or username, hash_password(password), int(is_admin), db.now()),
-    )
+    try:
+        cursor = db.execute(
+            "INSERT INTO users (username, display_name, password_hash, is_admin, created_at) VALUES (?, ?, ?, ?, ?)",
+            (username, (display_name or username).strip()[:60] or username, hash_password(password), int(is_admin), db.now()),
+        )
+    except sqlite3.IntegrityError as exc:  # someone else was a moment quicker
+        raise HTTPException(409, "That username is taken.") from exc
     return int(cursor.lastrowid)
 
 
@@ -120,8 +132,8 @@ def user_from_request(request: Request):
     def when(text):
         try:
             return datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-        except (TypeError, ValueError):
-            return now
+        except (TypeError, ValueError):  # not a time: such a session is over
+            return datetime.min.replace(tzinfo=timezone.utc)
 
     # unused for SESSION_DAYS, or older than MAX_SESSION_DAYS however much it is used: sign in again
     if now - when(row["last_seen"]) > timedelta(days=SESSION_DAYS) or now - when(row["created_at"]) > timedelta(days=MAX_SESSION_DAYS):

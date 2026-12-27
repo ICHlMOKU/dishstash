@@ -14,10 +14,15 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
+    <!-- Nothing goes into Google's backup of the phone: the server has it all, and this phone's sign-in is only this phone's.
+         Plain http stays allowed for servers on the home network, which Android can't be told address by address; the app
+         itself refuses it for any address on the internet (Api.isHomeAddress). -->
     <application
         android:label="Dishstash"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
         android:usesCleartextTraffic="true"
         android:enableOnBackInvokedCallback="true">
         <activity

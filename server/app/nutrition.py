@@ -15,6 +15,7 @@ import os
 import re
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -264,6 +265,7 @@ def work_out(recipe: dict) -> dict:
 
 # --- running it in the background, so a slow AI doesn't hold up the app's request ---------------------------
 
+_workers = ThreadPoolExecutor(max_workers=3, thread_name_prefix="nutrition")
 _jobs: dict[int, dict] = {}
 _jobs_lock = threading.Lock()
 
@@ -278,14 +280,27 @@ def start(recipe_id: int, recipe: dict, user_id: int | None = None) -> dict:
         if (_jobs.get(recipe_id) or {}).get("status") == "working":
             return dict(_jobs[recipe_id])
         _jobs[recipe_id] = {"status": "working", "message": ""}
-    threading.Thread(target=_run_for, args=(recipe_id, recipe, user_id), daemon=True, name=f"nutrition-{recipe_id}").start()
+    _workers.submit(_run_for, recipe_id, recipe, user_id)
     return status(recipe_id)
 
 
 def _run_for(recipe_id: int, recipe: dict, user_id: int | None) -> None:
     """Work it out with the AI of the person who asked (theirs or the server's)."""
-    with ai_providers.acting_for(user_id):
-        _run(recipe_id, recipe)
+    try:
+        with ai_providers.acting_for(user_id):
+            _run(recipe_id, recipe)
+    except Exception as exc:  # the app is waiting for an answer, whatever went wrong
+        log.exception("Nutrition for recipe %s failed", recipe_id)
+        _done(recipe_id, "failed", f"Couldn't work out nutrition ({exc.__class__.__name__}).")
+    finally:
+        db.reset_connection()
+
+
+def _done(recipe_id: int, state: str, message: str = "") -> None:
+    with _jobs_lock:
+        for old in [key for key, job in _jobs.items() if job["status"] != "working"][:-200]:
+            del _jobs[old]  # only the last ones are asked about
+        _jobs[recipe_id] = {"status": state, "message": message}
 
 
 def _run(recipe_id: int, recipe: dict) -> None:
@@ -294,15 +309,17 @@ def _run(recipe_id: int, recipe: dict) -> None:
         estimate = work_out(recipe)
     except ai.AIUnavailable as exc:
         log.warning("Nutrition for recipe %s failed: %s", recipe_id, exc)
-        with _jobs_lock:
-            _jobs[recipe_id] = {"status": "failed", "message": str(exc)}
+        _done(recipe_id, "failed", str(exc))
         return
     except Exception as exc:  # a bug must not leave the app waiting forever
         log.exception("Nutrition for recipe %s failed", recipe_id)
-        with _jobs_lock:
-            _jobs[recipe_id] = {"status": "failed", "message": f"Couldn't work out nutrition ({exc.__class__.__name__})."}
+        _done(recipe_id, "failed", f"Couldn't work out nutrition ({exc.__class__.__name__}).")
         return
-    db.execute("UPDATE recipes SET nutrition_estimate = ? WHERE id = ?", (json.dumps(estimate), recipe_id))
+    kept = db.one("SELECT ingredients, servings FROM recipes WHERE id = ?", (recipe_id,))
+    if kept is None or json.loads(kept["ingredients"] or "[]") != recipe["ingredients"] or kept["servings"] != recipe["servings"]:
+        _done(recipe_id, "failed", "The recipe was changed meanwhile. Work it out again.")
+        return
+    db.execute("UPDATE recipes SET nutrition_estimate = ? WHERE id = ? AND ingredients = ?", (json.dumps(estimate), recipe_id, kept["ingredients"]))
     diets.refresh(recipe_id)  # its carbs and protein tell keto and high protein better than the ingredients do
     each = estimate["per_serving"]
     left_out = [item["text"] for item in estimate["items"] if not item["food"]]
@@ -310,5 +327,4 @@ def _run(recipe_id: int, recipe: dict) -> None:
              recipe_id, each["kcal"], estimate["matched"], estimate["total"],
              f"\"{recipe.get('title') or ''}\" · protein {each['protein']} g, carbs {each['carbs']} g, fat {each['fat']} g · "
              f"{time.monotonic() - started:.1f} s" + (f"\nnot matched: {', '.join(left_out)[:300]}" if left_out else ""))
-    with _jobs_lock:
-        _jobs[recipe_id] = {"status": "done", "message": ""}
+    _done(recipe_id, "done")

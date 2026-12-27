@@ -7,6 +7,7 @@ from pydantic import BaseModel
 
 from .. import auth, db, store
 from .invites import create_invite
+from .share import public_base
 
 router = APIRouter(prefix="/api")
 
@@ -118,13 +119,19 @@ def delete_folder(folder_id: int, user=Depends(auth.current_user)):
 
 @router.post("/folders/{folder_id}/recipes")
 def add_recipe(folder_id: int, body: AddRecipe, user=Depends(auth.current_user)):
+    """Someone else's recipe goes in as a copy: the original stays only where its owner put it."""
     store.require_folder(folder_id, user["id"])
-    store.get_visible_recipe(body.recipe_id, user["id"])
+    row = store.get_visible_recipe(body.recipe_id, user["id"])
+    recipe_id = row["id"]
+    if db.one("SELECT 1 FROM folder_recipes WHERE folder_id = ? AND recipe_id = ?", (folder_id, recipe_id)):
+        return {"ok": True, "recipe_id": recipe_id, "copied": False}
+    if row["owner_id"] != user["id"]:
+        recipe_id = store.my_copy(row, user["id"])
     db.execute(
         "INSERT OR IGNORE INTO folder_recipes (folder_id, recipe_id, added_by, added_at) VALUES (?, ?, ?, ?)",
-        (folder_id, body.recipe_id, user["id"], db.now()),
+        (folder_id, recipe_id, user["id"], db.now()),
     )
-    return {"ok": True}
+    return {"ok": True, "recipe_id": recipe_id, "copied": recipe_id != row["id"]}
 
 
 @router.delete("/folders/{folder_id}/recipes/{recipe_id}")
@@ -147,9 +154,7 @@ def remove_recipe(folder_id: int, recipe_id: int, user=Depends(auth.current_user
 def invite(folder_id: int, request: Request, user=Depends(auth.current_user)):
     store.require_folder(folder_id, user["id"])
     code = create_invite("folder", folder_id, user["id"])
-    from .recipes import share_url
-
-    return {"code": code, "url": share_url(request, code).replace("/s/", "/join/")}
+    return {"code": code, "url": f"{public_base(request)}/join/{code}"}
 
 
 @router.delete("/folders/{folder_id}/members/{member_id}")
@@ -159,5 +164,13 @@ def remove_member(folder_id: int, member_id: int, user=Depends(auth.current_user
         raise HTTPException(403, "Only the folder's owner can remove people.")
     if role == "owner" and member_id == user["id"]:
         raise HTTPException(400, "You own this folder. Delete it instead of leaving.")
-    db.execute("DELETE FROM folder_members WHERE folder_id = ? AND user_id = ?", (folder_id, member_id))
+    with db.transaction():
+        # recipes of this folder that they put in folders of their own too (possible before 1.28) would stay open to them
+        db.execute(
+            "DELETE FROM folder_recipes WHERE added_by = :member AND folder_id IN (SELECT id FROM folders WHERE owner_id = :member) "
+            "AND recipe_id IN (SELECT fr.recipe_id FROM folder_recipes fr JOIN recipes r ON r.id = fr.recipe_id "
+            "WHERE fr.folder_id = :folder AND r.owner_id != :member)", {"member": member_id, "folder": folder_id})
+        db.execute("DELETE FROM folder_members WHERE folder_id = ? AND user_id = ?", (folder_id, member_id))
+        if member_id != user["id"]:  # taken out: the invite links they may still have stop working too
+            db.execute("DELETE FROM invites WHERE kind = 'folder' AND target_id = ?", (folder_id,))
     return {"ok": True}

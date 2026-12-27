@@ -17,6 +17,10 @@ self.addEventListener('activate', (event) => event.waitUntil((async () => {
   await self.clients.claim();
 })()));
 
+// pages the server makes itself: shared recipes, invites, files to download or send. They need the server anyway, and
+// some take a while or work once, so they're never asked for with a time limit or answered from here.
+const SERVERS = /^\/(?:api|s|join|export|backup|import|restore|images|videos|web|privacy)(?:\/|$)/;
+
 const soon = (request, wait) => fetch(request, { signal: AbortSignal.timeout(wait) });
 
 async function page(request) {
@@ -41,7 +45,9 @@ async function photo(request, url) {
   const kept = await caches.open(PHOTOS);
   const found = await kept.match(url.pathname);
   if (found) return found;
-  const answer = await fetch(request);
+  // one that is in cloud storage comes through the server this once: a browser can't keep what another site sends
+  let answer = await fetch(new Request(request.url, { headers: { 'x-dishstash-keep': '1' }, credentials: 'same-origin' })).catch(() => null);
+  if (!answer?.ok) answer = await fetch(request);
   if (answer.status === 200 && answer.type === 'basic' && !answer.redirected) {
     kept.put(url.pathname, answer.clone()).then(async () => {
       if (Math.random() > 0.05) return;
@@ -56,7 +62,7 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== location.origin) return;
-  if (request.mode === 'navigate') event.respondWith(page(request));
+  if (request.mode === 'navigate') { if (!SERVERS.test(url.pathname)) event.respondWith(page(request)); }
   else if (url.pathname.startsWith('/web/{{v}}/')) event.respondWith(file(request));
   else if (url.pathname.startsWith('/images/')) event.respondWith(photo(request, url));
 });
@@ -71,8 +77,10 @@ self.addEventListener('push', (event) => {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   event.waitUntil((async () => {
+    const to = event.notification.data?.url ?? '/';
     const [open] = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    if (open) return open.focus();
-    return self.clients.openWindow(event.notification.data?.url ?? '/');
+    if (!open) return self.clients.openWindow(to);
+    if (new URL(open.url).pathname !== to) open.postMessage({ go: to }); // the page goes there itself (app.js), without loading again
+    return open.focus();
   })());
 });

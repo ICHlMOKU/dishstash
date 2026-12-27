@@ -5,16 +5,23 @@ set -e
 if [ "$UPDATE_YTDLP" = "true" ]; then
     # with its extras, so curl-cffi (TikTok's browser look) and deno (YouTube) stay versions the new yt-dlp supports
     timeout 120 pip install --no-cache-dir --quiet --upgrade "yt-dlp[default,curl-cffi,deno]" >/dev/null 2>&1 || echo "Couldn't update yt-dlp; using the built-in version."
+    # it brings mutagen along, which isn't used here and whose licence doesn't go with Dishstash's (see the Dockerfile)
+    pip uninstall -y mutagen >/dev/null 2>&1 || true
 fi
 
+# only what belongs to someone else is changed, so a big collection doesn't slow every start down
+own() {
+    find "$@" \( ! -user "$PUID" -o ! -group "$PGID" \) -exec chown -h "$PUID:$PGID" {} + || echo "Some files in $1 couldn't be given to $PUID:$PGID."
+}
+
 mkdir -p /data/images
-chown -R "$PUID:$PGID" /data
+own /data
 
 # The image has no /videos folder, so one here means the template mapped it (to the array on Unraid):
 # keep the saved videos there instead of in /data, which usually sits on the cache.
 if [ -d /videos ]; then
     export DISHSTASH_VIDEOS=/videos
-    chown "$PUID:$PGID" /videos
+    own /videos -maxdepth 1
 fi
 
 # Forwarded addresses (who is really signing in) are believed only from a proxy on this machine or the local

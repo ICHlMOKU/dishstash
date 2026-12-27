@@ -2,19 +2,11 @@ import json
 
 from fractions import Fraction
 
+import httpx
+
 from app import ingredients
 from app.importers import social, web
 from app.text_parser import has_recipe, parse_text
-
-
-def test_scaling_keeps_wording():
-    assert ingredients.scale_text("1 1/2 cups plain flour", 2) == "3 cups plain flour"
-    assert ingredients.scale_text("1 cup milk", 2) == "2 cups milk"
-    assert ingredients.scale_text("2 cups milk", 0.5) == "1 cup milk"
-    assert ingredients.scale_text("200g butter, softened", 1.5) == "300g butter, softened"
-    assert ingredients.scale_text("½ tsp salt", 3) == "1½ tsp salt"
-    assert ingredients.scale_text("1-2 cloves garlic", 2) == "2–4 cloves garlic"
-    assert ingredients.scale_text("Salt to taste", 4) == "Salt to taste"
 
 
 def test_parse_numbers():
@@ -116,12 +108,17 @@ class FakeResponse:
     def __init__(self, text, status=200, url="https://www.instagram.com/"):
         self.text = text
         self.status_code = status
-        self.url = url
+        self.headers = {}
+        self.request = httpx.Request("GET", url)
 
-    def json(self):
-        import json
+    def __enter__(self):
+        return self
 
-        return json.loads(self.text)
+    def __exit__(self, *args):
+        return False
+
+    def iter_bytes(self, size=None):
+        yield self.text.encode()
 
 
 class FakeClient:
@@ -134,7 +131,7 @@ class FakeClient:
     def __exit__(self, *args):
         return False
 
-    def get(self, url, headers=None):
+    def stream(self, method, url, headers=None):
         self.last_headers = headers or {}
         for key, text in self.pages.items():
             if key in url:

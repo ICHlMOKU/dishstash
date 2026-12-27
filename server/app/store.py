@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import re
+from urllib.parse import urlsplit
 
 from fastapi import HTTPException
 
@@ -14,6 +16,23 @@ def _json(value, default):
         return json.loads(value) if value else default
     except ValueError:
         return default
+
+
+def web_link(raw) -> str:
+    """A web address, or "" for anything else: a link that would run a script when it is tapped is never kept or shown."""
+    link = str(raw or "").strip()[:1000]
+    try:
+        return link if urlsplit(link).scheme.lower() in ("http", "https") else ""
+    except ValueError:
+        return ""
+
+
+# The names this server gives its photo and video files; anything else (a path, another folder) is never opened.
+_FILE = re.compile(r"[A-Za-z0-9][\w-]*\.\w{2,5}")
+
+
+def file_name(name) -> str | None:
+    return name if isinstance(name, str) and _FILE.fullmatch(name) else None
 
 
 def image_url(name: str | None) -> str | None:
@@ -37,6 +56,24 @@ def my_marks(recipe_id: int, user_id: int) -> dict:
                     (user_id, recipe_id))
     return {"favourite": bool(mark and mark["favourite"]), "my_note": mark["note"] if mark else "",
             "cooked": cooked["n"], "last_cooked": cooked["last"]}
+
+
+def all_my_marks(user_id: int) -> dict[int, dict]:
+    """my_marks for every recipe that has any, in two questions instead of two for each recipe."""
+    found: dict[int, dict] = {}
+    for r in db.all_rows("SELECT recipe_id, favourite, note FROM recipe_marks WHERE user_id = ?", (user_id,)):
+        found[r["recipe_id"]] = {**NO_MARKS, "favourite": bool(r["favourite"]), "my_note": r["note"]}
+    for r in db.all_rows("SELECT recipe_id, COUNT(*) AS n, MAX(cooked_at) AS last FROM recipe_cooked WHERE user_id = ? GROUP BY recipe_id", (user_id,)):
+        found[r["recipe_id"]] = {**found.get(r["recipe_id"], NO_MARKS), "cooked": r["n"], "last_cooked": r["last"]}
+    return found
+
+
+NO_MARKS = {"favourite": False, "my_note": "", "cooked": 0, "last_cooked": None}
+
+
+# what recipe_summary needs, so a list of thousands doesn't read every recipe's steps
+SUMMARY = ", ".join(f"r.{column}" for column in (
+    "id", "title", "image", "source_kind", "category", "diets", "total_minutes", "video", "owner_id", "created_at"))
 
 
 def recipe_summary(row, mark: dict | None = None) -> dict:
@@ -70,7 +107,7 @@ def recipe_full(row, user_id: int) -> dict:
         "description": row["description"],
         "image": image_url(row["image"]),
         "video": videos.url(row["video"]),
-        "source_url": row["source_url"],
+        "source_url": web_link(row["source_url"]),
         "source_kind": row["source_kind"],
         "category": row["category"],
         "category_from": row["category_from"],
@@ -160,7 +197,7 @@ def recipe_values(data: dict) -> dict:
     return {
         "title": (str(data.get("title") or "").strip() or "Untitled recipe")[:200],
         "description": str(data.get("description") or "").strip()[:2000],
-        "source_url": str(data.get("source_url") or "").strip()[:1000],
+        "source_url": web_link(data.get("source_url")),
         "source_kind": str(data.get("source_kind") or "manual")[:20],
         "author": str(data.get("author") or "").strip()[:120],
         "servings": _int_or_none(data.get("servings")),
@@ -181,7 +218,9 @@ def insert_recipe(user_id: int, data: dict, image: str | None = None) -> int:
     picked = data.get("diets_from") == "you"
     # a new import brings what the AI said as "diets"; a copy or an export says it apart
     said = data.get("diets_ai") if data.get("diets_from") else data.get("diets")
+    video = file_name(data.get("video"))
     kind, how = data.get("category"), data.get("category_from")
+    kind = kind if isinstance(kind, str) else ""
     if kind not in categories.NAMES or how not in ("you", "title", "guess"):
         kind, how = categories.work_out(values["title"], json.loads(values["ingredients"]), kind)
     cursor = db.execute(
@@ -189,14 +228,14 @@ def insert_recipe(user_id: int, data: dict, image: str | None = None) -> int:
         "yields_text, prep_minutes, cook_minutes, total_minutes, ingredients, steps, nutrition, notes, category, category_from, diets, diets_from, diets_ai, created_at, updated_at) "
         "VALUES (:owner, :title, :description, :image, :video, :source_url, :source_kind, :author, :servings, :yields_text, "
         ":prep_minutes, :cook_minutes, :total_minutes, :ingredients, :steps, :nutrition, :notes, :category, :category_from, :diets, :diets_from, :diets_ai, :stamp, :stamp)",
-        {**values, "owner": user_id, "image": image, "video": data.get("video") or None, "stamp": stamp,
+        {**values, "owner": user_id, "image": image, "video": video, "stamp": stamp,
          "category": kind, "category_from": how,
          "diets": json.dumps(diets.valid(data.get("diets")) if picked else []), "diets_from": "you" if picked else "",
          "diets_ai": None if said is None else json.dumps(diets.valid(said))},
     )
     diets.refresh(int(cursor.lastrowid))
     cloud.queue("images", image, user_id)
-    cloud.queue("videos", data.get("video"), user_id)
+    cloud.queue("videos", video, user_id)
     return int(cursor.lastrowid)
 
 
@@ -241,6 +280,16 @@ def copy_recipe(row, user_id: int) -> int:
     copied = insert_recipe(user_id, data, row["image"])
     db.execute("UPDATE recipes SET step_moments = ? WHERE id = ?", (row["step_moments"], copied))  # it keeps the same video
     return copied
+
+
+def my_copy(row, user_id: int) -> int:
+    """This person's own copy of someone's recipe: the one they saved before, or a new one."""
+    if row["owner_id"] == user_id:
+        return row["id"]
+    link = web_link(row["source_url"])
+    before = db.one("SELECT id FROM recipes WHERE owner_id = ? AND title = ? AND source_url = ?" + ("" if link else " AND ingredients = ?"),
+                    (user_id, row["title"], link, *(() if link else (row["ingredients"],))))
+    return before["id"] if before else copy_recipe(row, user_id)
 
 
 # folders ------------------------------------------------------------------

@@ -14,9 +14,9 @@ from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel
-from starlette.background import BackgroundTask
 
 from .. import auth, backup
+from ..webpage import V
 from .share import simple_page
 
 router = APIRouter()
@@ -46,15 +46,12 @@ def _gone() -> HTMLResponse:
 
 
 @router.get("/export/{token}")
-async def download_export(token: str):
-    link = backup.use_link(token, "export", once=True)
-    if link is None:
-        return _gone()
+def download_export(token: str):
     backup.cleanup_temp()
-    path, _ = await run_in_threadpool(backup.export, link["user_id"], bool(link["data"].get("videos")))
-    stamp = backup._stamp()[:10]
-    return FileResponse(path, media_type="application/zip", filename=f"dishstash-recipes-{stamp}.zip",
-                        background=BackgroundTask(path.unlink, missing_ok=True))
+    path = backup.exported(token)
+    if path is None:
+        return _gone()
+    return FileResponse(path, media_type="application/zip", filename=f"dishstash-recipes-{backup._stamp()[:10]}.zip")
 
 
 def _wants_data(request: Request) -> bool:
@@ -65,24 +62,25 @@ def _wants_data(request: Request) -> bool:
 def _upload_page(title: str, lead: str, accept: str, action: str, button: str) -> str:
     e = html.escape
     return simple_page(title, f"""<h1>{e(title)}</h1><p>{e(lead)}</p>
-<form method="post" action="{e(action)}" enctype="multipart/form-data"
-      onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent='Working… keep this page open';">
+<form method="post" action="{e(action)}" enctype="multipart/form-data" data-working="Working… keep this page open">
 <p><input type="file" name="file"{f' accept="{e(accept)}"' if accept else ''} required></p>
 <p><button class="save" type="submit" style="border:0;font-size:1rem">{e(button)}</button></p>
-</form>""")
+</form><script src="/web/{V}/sending.js"></script>""")
 
 
-async def _keep_upload(file: UploadFile, suffix: str):
+def _keep_upload(file: UploadFile, suffix: str):
     target = backup.temp_file(suffix)
     size = 0
-    with target.open("wb") as out:
-        while chunk := await file.read(1024 * 1024):
-            size += len(chunk)
-            if size > UPLOAD_LIMIT:
-                out.close()
-                target.unlink(missing_ok=True)
-                raise HTTPException(413, "That file is too big.")
-            out.write(chunk)
+    try:
+        with target.open("wb") as out:
+            while chunk := file.file.read(1024 * 1024):
+                size += len(chunk)
+                if size > UPLOAD_LIMIT:
+                    raise HTTPException(413, "That file is too big.")
+                out.write(chunk)
+    except BaseException:
+        target.unlink(missing_ok=True)
+        raise
     return target
 
 
@@ -98,13 +96,13 @@ def import_page(token: str):
 
 
 @router.post("/import/{token}", response_class=HTMLResponse)
-async def import_upload(token: str, request: Request, file: UploadFile = File(...)):
+def import_upload(token: str, request: Request, file: UploadFile = File(...)):
     link = backup.use_link(token, "import", once=True)
     if link is None:
         return _gone()
-    path = await _keep_upload(file, ".zip")
+    path = _keep_upload(file, ".zip")
     try:
-        result = await run_in_threadpool(backup.import_file, link["user_id"], path)
+        result = backup.import_file(link["user_id"], path)
     except backup.ImportProblem as exc:
         log.warning("Import of a recipe file failed: %s", exc)
         if _wants_data(request):
@@ -165,7 +163,7 @@ async def backup_download_link(name: str, user=Depends(auth.admin_user)):
 
 @router.get("/backup/{token}")
 def download_backup(token: str):
-    link = backup.use_link(token, "backup", once=True)
+    link = backup.use_link(token, "backup")  # not once: a browser may look first, or start again where it stopped
     if link is None:
         return _gone()
     path = backup.backup_dir() / link["data"]["name"]
@@ -190,14 +188,13 @@ def restore_page(token: str):
 
 
 @router.post("/restore/{token}", response_class=HTMLResponse)
-async def restore_upload(token: str, request: Request, file: UploadFile = File(...)):
+def restore_upload(token: str, request: Request, file: UploadFile = File(...)):
     link = backup.use_link(token, "restore", once=True)
     if link is None:
         return _gone()
-    path = await _keep_upload(file, ".db")
+    path = _keep_upload(file, ".db")
     try:
-        saved = await run_in_threadpool(backup.save_upload, path)
-        await run_in_threadpool(backup.restore, saved)
+        backup.restore(backup.save_upload(path))
     except backup.ImportProblem as exc:
         log.warning("Restoring an uploaded backup failed: %s", exc)
         if _wants_data(request):

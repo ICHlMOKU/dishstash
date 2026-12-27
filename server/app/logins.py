@@ -46,8 +46,7 @@ def save(user_id: int, platform: str, text: str) -> None:
     path = path_for(user_id, platform)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.parent.chmod(0o700)
-    path.write_text(text, encoding="utf-8")
-    path.chmod(0o600)  # a live sign-in: only the server may read it
+    db.private_file(path).write_text(text, encoding="utf-8")  # a live sign-in: only the server may read it
 
 
 def forget(user_id: int, platform: str) -> None:

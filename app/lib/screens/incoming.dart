@@ -22,7 +22,10 @@ class IncomingLink {
     if (uri == null || uri.pathSegments.isEmpty) return null;
     final kind = uri.host;
     if (kind != 'join' && kind != 'shared') return null;
-    return IncomingLink(kind, uri.pathSegments.first, uri.queryParameters['server']);
+    // only what a code looks like: it becomes part of an address on your server
+    final code = uri.pathSegments.first;
+    if (!RegExp(r'^[A-Za-z0-9_-]{4,64}$').hasMatch(code)) return null;
+    return IncomingLink(kind, code, uri.queryParameters['server']);
   }
 }
 
@@ -38,6 +41,16 @@ Future<void> handleIncoming(BuildContext context, String text, void Function(int
         return;
       }
       if (link.kind == 'join') {
+        // any web page can open such a link, so it's asked first
+        final invite = await state.api.get('/api/invites/${link.code}') as Map;
+        if (!context.mounted) return;
+        final join = await confirm(
+          context,
+          title: 'Join ${invite['name']}?',
+          message: '${invite['inviter']} shares this ${invite['kind'] == 'folder' ? 'recipe folder' : 'grocery list'} with you.',
+          action: 'Join',
+        );
+        if (!join) return;
         final result = await state.api.post('/api/invites/${link.code}/accept') as Map;
         if (!context.mounted) return;
         final id = (result['target_id'] as num).toInt();
@@ -50,6 +63,15 @@ Future<void> handleIncoming(BuildContext context, String text, void Function(int
         }
         return;
       }
+      final shared = await state.api.get('/api/shared/${link.code}') as Map;
+      if (!context.mounted) return;
+      final save = await confirm(
+        context,
+        title: 'Save this recipe?',
+        message: '"${shared['title']}", shared by ${shared['shared_by']}. You get your own copy.',
+        action: 'Save',
+      );
+      if (!save) return;
       final saved = await state.api.post('/api/shared/${link.code}/save') as Map;
       state.recipesChanged();
       if (!context.mounted) return;

@@ -111,6 +111,7 @@ _ACTIONS: list[tuple[str, str, str | None]] = [
     ("PUT", r"/api/storage/apps/(\w+)", None),
     ("DELETE", r"/api/storage/apps/(\w+)", None),
     ("POST", r"/api/storage/connect", None),
+    ("POST", r"/api/storage/callback", None),
     ("PUT", r"/api/me/storage", None),
     ("POST", r"/api/me/storage/move", None),
     ("DELETE", r"/api/me/storage", None),

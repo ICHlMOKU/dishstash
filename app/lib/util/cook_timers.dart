@@ -103,7 +103,11 @@ class CookTimers extends ChangeNotifier {
   }
 
   /// Timers that rang more than half an hour ago are old news.
-  void _drop() => timers.removeWhere((t) => DateTime.now().difference(t.endsAt) > const Duration(minutes: 30));
+  void _drop() => timers.removeWhere((t) {
+        final old = DateTime.now().difference(t.endsAt) > const Duration(minutes: 30);
+        if (old) unawaited(Native.cancelTimer(t.id)); // its message goes too
+        return old;
+      });
 
   void _run() {
     if (timers.isEmpty) {

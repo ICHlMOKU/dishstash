@@ -46,6 +46,7 @@ void main() {
 }
 
 Future<void> _start(AppState state) async {
+  Native.shares.listen(state.receive); // from the first moment, so nothing shared while the app starts is missed
   await AppLog.load();
   Api.deviceName = await Native.deviceName() ?? '';
   final android = await Native.androidVersion() ?? '';
@@ -54,10 +55,9 @@ Future<void> _start(AppState state) async {
   AppLog.info('Dishstash $appVersion started', details: AppLog.facts.value['Phone'] ?? '');
   NetworkWatch.start();
   unawaited(CookTimers.instance.load());
-  await state.load();
   final first = await Native.takeShare();
-  if (first != null && first.trim().isNotEmpty) state.receive(first);
-  Native.shares.listen(state.receive);
+  if (first != null && first.trim().isNotEmpty && state.pendingIncoming == null) state.receive(first);
+  await state.load();
 }
 
 class DishstashApp extends StatelessWidget {

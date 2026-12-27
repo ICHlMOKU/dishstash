@@ -244,32 +244,6 @@ def _trim(value: float, places: int) -> str:
     return text or "0"
 
 
-def scale_text(text: str, factor: float | Fraction) -> str:
-    """Scale the leading amount of an ingredient line, leaving everything else untouched."""
-    factor = Fraction(factor).limit_denominator(100)
-    if factor == 1:
-        return text
-    parsed = parse_ingredient(text)
-    if parsed.low is None:
-        return text
-    m = _QTY_RE.match(text)
-    assert m is not None
-    low = format_number(parsed.low * factor, parsed.unit)
-    amount = low
-    if parsed.high is not None:
-        amount = f"{low}–{format_number(parsed.high * factor, parsed.unit)}"
-    rest = text[m.end():]
-    if parsed.unit and parsed.unit in PLURAL_UNITS and parsed.unit_text:
-        new_qty = (parsed.high or parsed.low) * factor
-        singular_text = parsed.unit_text.lower().rstrip(".")
-        if new_qty > 1 and singular_text == parsed.unit:
-            rest = rest.replace(parsed.unit_text, PLURAL_UNITS[parsed.unit], 1)
-        elif new_qty <= 1 and singular_text == PLURAL_UNITS[parsed.unit]:
-            rest = rest.replace(parsed.unit_text, parsed.unit, 1)
-    leading_space = text[: len(text) - len(text.lstrip())]
-    return f"{leading_space}{amount}{rest}"
-
-
 _PREP_WORDS = re.compile(
     r"\b(finely|roughly|thinly|freshly|coarsely|chopped|diced|minced|sliced|grated|crushed|"
     r"peeled|softened|melted|beaten|divided|optional|to taste|at room temperature|room temperature|"
@@ -393,6 +367,10 @@ _CATEGORY_WORDS: list[tuple[str, list[str]]] = [
 ]
 
 
+# words that other words begin with: iceberg, ginger, rump, teaspoon, hamburger
+_WHOLE = {"ice", "gin", "rum", "tea", "ham", "rib", "cod"}
+
+
 def categorize(name: str) -> str:
     lowered = name.lower()
     # specific items first, in order, so "garlic powder" wins over "garlic"
@@ -455,6 +433,6 @@ def categorize(name: str) -> str:
             return category
     for category, words in _CATEGORY_WORDS:
         for word in words:
-            if re.search(rf"\b{re.escape(word)}", lowered):
+            if re.search(rf"\b{re.escape(word)}" + (r"(?:e?s)?\b" if word in _WHOLE else ""), lowered):
                 return category
     return "Other"

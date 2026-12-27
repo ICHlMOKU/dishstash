@@ -1,5 +1,5 @@
 // Your own folders, then everything sorted by kind of dish and by diet.
-import { html, useState } from '../lib.js';
+import { html, useRef, useState } from '../lib.js';
 import { Button, Confirm, Dialog, Empty, Field, Icon, IconButton, Menu, PageHead, Photo, picture, Problem, RecipeGrid, Spinner } from '../ui.js';
 import { api, attempt, go, recipesChanged, say, session, useData } from '../store.js';
 import { CATEGORIES, DIETS } from '../logic/data.js';
@@ -44,7 +44,7 @@ export function Folder({ id }) {
   const takeOut = (recipe) => attempt(async () => {
     await api.delete(`${path}/recipes/${recipe.id}`);
     load();
-    say(`Taken out of ${folder.name}.`, { label: 'Undo', run: () => attempt(async () => { await api.post(`${path}/recipes`, { recipe_id: recipe.id }); load(); }) });
+    say(`Taken out of ${folder.name}.`, recipe.owner_id === me && { label: 'Undo', run: () => attempt(async () => { await api.post(`${path}/recipes`, { recipe_id: recipe.id }); load(); }) });
   });
   return html`<div class="page"><${PageHead} title=${folder.name} back="/folders" backLabel="Folders" note=${`${count(folder.recipes.length, 'recipe')}${folder.members.length > 1 ? `, shared with ${folder.members.filter((m) => m.id !== me).map((m) => m.display_name).join(', ')}` : ''}`}>
       <${Button} icon="plus" onClick=${() => setOpen('add')}>Add recipes</${Button}><${Button} icon="user-plus" onClick=${() => setOpen('people')}>Share</${Button}>
@@ -60,7 +60,7 @@ export function Folder({ id }) {
 
 /** Ticks recipes for a folder, or picks one for a meal. */
 export function RecipePicker({ picked, onPick }) {
-  const { data } = useData('/api/recipes');
+  const { data } = useData('/api/recipes?scope=all'); // yours, and those in folders shared with you
   const [q, setQ] = useState('');
   if (!data) return html`<${Spinner} />`;
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
@@ -72,9 +72,14 @@ export function RecipePicker({ picked, onPick }) {
 
 function AddRecipes({ folder, onClose }) {
   const [inside, setInside] = useState(new Set(folder.recipes.map((r) => r.id)));
+  const copies = useRef(new Map()); // someone else's recipe → your own copy, which is what goes in
   const flip = (recipe) => attempt(async () => {
     const was = inside.has(recipe.id);
-    await (was ? api.delete(`/api/folders/${folder.id}/recipes/${recipe.id}`) : api.post(`/api/folders/${folder.id}/recipes`, { recipe_id: recipe.id }));
+    if (was) await api.delete(`/api/folders/${folder.id}/recipes/${copies.current.get(recipe.id) ?? recipe.id}`);
+    else {
+      const put = await api.post(`/api/folders/${folder.id}/recipes`, { recipe_id: recipe.id });
+      if (put.copied) { copies.current.set(recipe.id, put.recipe_id); recipesChanged.set((n) => n + 1); say(`Your own copy of ${recipe.title} is in ${folder.name}.`); }
+    }
     setInside((now) => { const next = new Set(now); was ? next.delete(recipe.id) : next.add(recipe.id); return next; });
   });
   return html`<${Dialog} title=${`Add to ${folder.name}`} onClose=${onClose} actions=${html`<${Button} kind="plain" icon="plus" onClick=${() => { onClose(); openSave({ folder: folder.id }); }}>Save a new one</${Button}><${Button} kind="main" onClick=${onClose}>Done</${Button}>`}>

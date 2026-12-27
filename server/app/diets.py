@@ -255,15 +255,29 @@ _TABLE = _table()
 _LONGEST = max(len(name.split()) for name in _TABLE)
 _NOT_REALLY = re.compile(r"\b(?:vegan|plant[- ]based|vegetarian|meat[- ]free|meatless|mock)\b|گیاهی|وگان")
 _GLUTEN_FREE = re.compile(r"\bgluten[- ]?free\b|بدون گلوتن")
-_DAIRY_FREE = re.compile(r"\b(?:dairy|lactose)[- ]?free\b")
+_DAIRY_FREE = re.compile(r"\bdairy[- ]?free\b")  # lactose-free milk is still milk
 _EGG_FREE = re.compile(r"\b(?:flax|chia) eggs?\b|\begg[- ]?(?:replacer|free)\b|\beggless\b|بدون تخم ?مرغ")
 
 
+_CHOICE = re.compile(r"[()\[\]]|\s+or\s+|(?<!\d)/|/(?!\d)|\s+یا\s+")
+
+
 def what_is(line: str) -> str | None:
-    """The flags of the foods in an ingredient line, or None when it names none this file knows."""
-    low = line.lower().replace("\u200c", " ")
+    """The flags of the foods in an ingredient line, or None when it names none this file knows. "Dairy-free" and the
+    like count for the food they are said of: in "cow's milk (or dairy-free milk)" the first is still milk."""
+    parts: list[str] = []
+    for part in _CHOICE.split(line.lower().replace("\u200c", " ")):
+        if parts and (_foods_in(part) is None or _foods_in(parts[-1]) is None):
+            parts[-1] += f" {part}"  # "flour (gluten-free)": said of the food before it
+        else:
+            parts.append(part)
+    found = [flags for flags in map(_part_is, parts) if flags is not None]
+    return "".join(sorted(set("".join(found)))) if found else None
+
+
+def _foods_in(low: str) -> set[str] | None:
     # an endnote such as "(or beef)" counts as an ingredient too, so nothing in brackets is dropped
-    words = fridge._plain(re.sub(r"[()\[\]]", " ", low)).split()
+    words = fridge._plain(low).split()
     found, known, at = set(), False, 0
     while at < len(words):
         for length in range(min(_LONGEST, len(words) - at), 0, -1):
@@ -278,7 +292,12 @@ def what_is(line: str) -> str | None:
                 break
         else:
             at += 1
-    if not known:
+    return found if known else None
+
+
+def _part_is(low: str) -> str | None:
+    found = _foods_in(low)
+    if found is None:
         return None
     if _NOT_REALLY.search(low):
         found = (found - set("mfde")) | {"p"}
@@ -301,6 +320,13 @@ def valid(diets) -> list[str]:
     if not isinstance(diets, (list, tuple)):
         return []
     return [name for name in NAMES if name in diets]
+
+
+def _counted_all(estimate: dict) -> bool:
+    if estimate.get("matched") == estimate.get("total"):
+        return True
+    items = [item for item in estimate.get("items") or [] if isinstance(item, dict)]
+    return bool(items) and all(item.get("food") or what_is(str(item.get("text") or "")) == "" for item in items)
 
 
 def work_out(ingredients: list[dict], estimate: dict | None, said: list[str] | None, title: str = "",
@@ -341,8 +367,8 @@ def work_out(ingredients: list[dict], estimate: dict | None, said: list[str] | N
         if mediterranean or (could_be and "mediterranean" in (said or [])):
             fits.add("mediterranean")
     each = (estimate or {}).get("per_serving") or {}
-    # an estimate that left ingredients out would call a cake low in carbs
-    if each and estimate.get("matched") == estimate.get("total"):
+    # an estimate that left ingredients out would call a cake low in carbs (water and salt have nothing to leave out)
+    if each and _counted_all(estimate):
         try:
             carbs = float(each["carbs"]) - float(each.get("fiber") or 0)
             protein, calories = float(each["protein"]), float(each.get("kcal") or 0)

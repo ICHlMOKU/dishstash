@@ -29,7 +29,12 @@ def _clean(code: str) -> str:
 
 
 def _code() -> str:
-    return os.environ.get("DISHSTASH_SETUP_CODE", "").strip() or settings.get("setup_code")
+    own = os.environ.get("DISHSTASH_SETUP_CODE", "").strip()
+    if len(_clean(own)) >= 4:
+        return own
+    if own:
+        log.warning("DISHSTASH_SETUP_CODE needs at least 4 letters or numbers, so the server made its own code")
+    return settings.get("setup_code")
 
 
 def ensure() -> None:
@@ -41,9 +46,8 @@ def ensure() -> None:
         raw = "".join(secrets.choice(LETTERS) for _ in range(8))
         code = f"{raw[:4]}-{raw[4:]}"
         settings.put("setup_code", code)
-    path = _file()
+    path = db.private_file(_file())
     path.write_text(f"{code}\n", encoding="utf-8")
-    path.chmod(0o600)
     log.warning("This server has no accounts yet. To make the first one (the admin), type this setup code in "
                 "the app: %s (also in %s)", code, path)
 
@@ -53,7 +57,7 @@ def matches(typed: str) -> bool:
     if not code:
         ensure()
         code = _code()
-    return bool(code) and hmac.compare_digest(_clean(typed), _clean(code))
+    return bool(_clean(code)) and hmac.compare_digest(_clean(typed), _clean(code))
 
 
 def used() -> None:

@@ -13,6 +13,7 @@ import difflib
 import hashlib
 import json
 import logging
+import os
 import re
 import subprocess
 import threading
@@ -58,11 +59,19 @@ def _file(kind: str, text: str, language: str) -> Path:
 
 def kept(text: str, language: str) -> bytes | None:
     for provider in _voices():
-        path = _file(provider.kind, text, language)
-        if path.exists():
-            path.touch()  # used lately: the last to go when room is needed
-            return path.read_bytes()
+        sound = _read(_file(provider.kind, text, language))
+        if sound:
+            return sound
     return None
+
+
+def _read(path: Path) -> bytes | None:
+    try:
+        sound = path.read_bytes()
+        os.utime(path)  # used lately: the last to go when room is needed
+        return sound or None
+    except OSError:  # not there, or just cleared away
+        return None
 
 
 def say(text: str, language: str, about: str = "") -> bytes:
@@ -74,10 +83,14 @@ def say(text: str, language: str, about: str = "") -> bytes:
     for provider in providers:
         path = _file(provider.kind, text, language)
         with _guard:
+            if len(_locks) > 500:
+                for name in [name for name, held in _locks.items() if not held.locked()][:250]:
+                    del _locks[name]
             lock = _locks.setdefault(path.name, threading.Lock())
         with lock:  # the app asks for the next step early; asking again meanwhile waits for that one
-            if path.exists():
-                return path.read_bytes()
+            sound = _read(path)
+            if sound:
+                return sound
             started = time.monotonic()
             try:
                 sound = _gemini(provider, text) if provider.kind == "gemini" else _openai(provider, text)
@@ -99,7 +112,17 @@ def say(text: str, language: str, about: str = "") -> bytes:
 
 
 def _tidy() -> None:
-    files = sorted(((f, f.stat()) for f in folder().glob("*.mp3")), key=lambda f: f[1].st_mtime)
+    files = []
+    for file in folder().iterdir():
+        try:
+            stat = file.stat()
+        except OSError:  # another request cleared it
+            continue
+        if file.suffix == ".mp3" and stat.st_size:
+            files.append((file, stat))
+        elif time.time() - stat.st_mtime > 300:  # left behind by a reading that was cut off
+            file.unlink(missing_ok=True)
+    files.sort(key=lambda f: f[1].st_mtime)
     total = sum(stat.st_size for _, stat in files)
     for file, stat in files:
         if total <= MAX_KEPT:

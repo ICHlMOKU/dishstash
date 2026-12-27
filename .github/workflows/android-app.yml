@@ -22,12 +22,12 @@ jobs:
       run:
         working-directory: app
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-java@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: "21"
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           channel: stable
           cache: true
@@ -36,7 +36,7 @@ jobs:
       # Only until the release key exists: the build machine's debug key, kept so test builds still install over
       # each other. Never used once SIGNING_PASSPHRASE is set.
       - if: env.HAS_RELEASE_KEY != 'true'
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.android/debug.keystore
           key: dishstash-signing-key
@@ -60,13 +60,18 @@ jobs:
         env:
           SIGNING_PASSPHRASE: ${{ secrets.SIGNING_PASSPHRASE }}
         run: bash ../.github/scripts/check-signature.sh
+      # the exact versions this build used, to keep in the repository
+      - name: Keep the list of packages
+        run: mkdir -p build/packages && cp pubspec.lock build/packages/
       - name: Draw screenshots of the main screens
         run: flutter test test/screenshots.dart
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: dishstash-apk
           path: app/build/app/outputs/flutter-apk/app-release.apk
+      # Nothing signed with another key is ever offered: it wouldn't install over the app people have.
       - name: Put the APK on the Releases page
+        if: env.HAS_RELEASE_KEY == 'true' && github.ref == 'refs/heads/main'
         working-directory: ${{ github.workspace }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -82,7 +87,12 @@ jobs:
           notes_for "$VERSION" > notes.md
           if [ ! -s notes.md ]; then echo "See CHANGELOG.md." > notes.md; fi
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$FILE" --clobber
+            # what people already downloaded isn't exchanged: a changed app is a new version
+            if gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx "$FILE"; then
+              echo "$TAG already has its APK"
+            else
+              gh release upload "$TAG" "$FILE"
+            fi
           else
             gh release create "$TAG" "$FILE" --target "$GITHUB_SHA" --title "Dishstash $VERSION" --latest --notes-file notes.md
           fi
@@ -92,18 +102,23 @@ jobs:
             if [ -s "notes-$tag.md" ]; then gh release edit "$tag" --notes-file "notes-$tag.md"; fi
           done
       - name: Publish the APK on the apk branch
+        if: env.HAS_RELEASE_KEY == 'true' && github.ref == 'refs/heads/main'
         working-directory: ${{ github.workspace }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p /tmp/apkbranch
           cp app/build/app/outputs/flutter-apk/app-release.apk /tmp/apkbranch/Dishstash.apk
           cp -r app/build/screenshots /tmp/apkbranch/screenshots
+          cp app/build/packages/pubspec.lock /tmp/apkbranch/pubspec.lock
           # the pictures for the README and the guide, made from these screens
-          python3 -m venv /tmp/heroenv && /tmp/heroenv/bin/pip install --quiet pillow
+          python3 -m venv /tmp/heroenv && /tmp/heroenv/bin/pip install --quiet "$(grep -i '^pillow==' server/requirements.txt)"
           /tmp/heroenv/bin/python .github/scripts/pictures.py /tmp/apkbranch/screenshots /tmp/apkbranch
           cd /tmp/apkbranch
           git init -q -b apk
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
-          git add Dishstash.apk screenshots hero.png show framed
+          git add Dishstash.apk pubspec.lock screenshots hero.png show framed
           git commit -q -m "Dishstash APK built from ${GITHUB_SHA::7}"
-          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" apk
+          git -c http.extraheader="Authorization: Basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" \
+            push -q -f "https://github.com/${{ github.repository }}.git" apk

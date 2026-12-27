@@ -27,19 +27,28 @@ class PhotoStore {
       final bytes = await file.readAsBytes();
       if (bytes.isNotEmpty) return bytes;
     }
+    final signedIn = _times;
     final response = await _client.get(Uri.parse(url)).timeout(const Duration(seconds: 40));
     if (response.statusCode != 200 || response.bodyBytes.isEmpty) {
       throw NetworkImageLoadException(statusCode: response.statusCode, uri: Uri.parse(url));
     }
-    if (file != null) unawaited(_keep(file, response.bodyBytes));
+    if (file != null && signedIn == _times) unawaited(_keep(file, response.bodyBytes));
     return response.bodyBytes;
   }
 
+  static int _times = 0; // goes up at every wipe
+  static int _number = 0;
+
   static Future<void> _keep(File file, Uint8List bytes) async {
+    final signedIn = _times;
+    final beside = File('${file.path}.${_number++}.new'); // the same photo can be on its way twice
     try {
       await file.parent.create(recursive: true);
-      final beside = File('${file.path}.new');
       await beside.writeAsBytes(bytes, flush: true);
+      if (signedIn != _times) {
+        await beside.delete();
+        return;
+      }
       await beside.rename(file.path);
     } on FileSystemException {
       // no room: it comes from the server again next time
@@ -52,7 +61,13 @@ class PhotoStore {
       if (directory == null || !await directory!.exists()) return;
       final files = <(File, FileStat)>[];
       await for (final entry in directory!.list()) {
-        if (entry is File) files.add((entry, await entry.stat()));
+        if (entry is! File) continue;
+        final stat = await entry.stat();
+        if (!entry.path.endsWith('.new')) {
+          files.add((entry, stat));
+        } else if (DateTime.now().difference(stat.modified) > const Duration(hours: 1)) {
+          await entry.delete(); // the app was closed while it came in
+        }
       }
       var total = files.fold<int>(0, (sum, f) => sum + f.$2.size);
       files.sort((a, b) => a.$2.modified.compareTo(b.$2.modified));
@@ -67,6 +82,7 @@ class PhotoStore {
   }
 
   static Future<void> clear() async {
+    _times++;
     try {
       if (directory != null && await directory!.exists()) await directory!.delete(recursive: true);
     } on FileSystemException {
@@ -99,9 +115,12 @@ class KeptImage extends ImageProvider<KeptImage> {
     }
   }
 
-  @override
-  bool operator ==(Object other) => other is KeptImage && PhotoStore.nameOf(other.url) == PhotoStore.nameOf(url);
+  /// The photo's name, and which server it is from.
+  String get _which => '${Uri.tryParse(url)?.authority} ${PhotoStore.nameOf(url)}';
 
   @override
-  int get hashCode => PhotoStore.nameOf(url).hashCode;
+  bool operator ==(Object other) => other is KeptImage && other._which == _which;
+
+  @override
+  int get hashCode => _which.hashCode;
 }

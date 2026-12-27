@@ -39,10 +39,7 @@ SAFE_HEADERS = {
 
 
 def _secret() -> bytes:
-    value = settings.get("media_secret")
-    if not value:
-        value = secrets.token_urlsafe(32)
-        settings.put("media_secret", value)
+    value = settings.get("media_secret") or settings.make("media_secret", secrets.token_urlsafe(32))
     return value.encode()
 
 
@@ -71,9 +68,8 @@ def allowed(kind: str, name: str, query_string: bytes) -> bool:
         if any(hmac.compare_digest(grant, _sign(kind, name, w)) for w in (week, week - 1)):
             return True
     share = (query.get("s") or [""])[0]
-    if share:
-        column = "image" if kind == "images" else "video"
-        return db.one(f"SELECT 1 FROM recipes WHERE share_token = ? AND {column} = ?", (share, name)) is not None
+    if share and kind == "images":  # the shared page shows the photo, not the video
+        return db.one("SELECT 1 FROM recipes WHERE share_token = ? AND image = ?", (share, name)) is not None
     return False
 
 

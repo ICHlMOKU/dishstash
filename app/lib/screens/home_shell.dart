@@ -65,6 +65,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       _away = false;
       _checkClipboard();
       final app = AppScope.read(context);
+      app.cameBack();
       unawaited(app.loadJobs());
       unawaited(app.keepRecipes());
       unawaited(EveningReminder.instance.refresh(app.api));

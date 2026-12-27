@@ -94,6 +94,7 @@ export async function sync(api) {
       const { recipes } = await api.post('/api/offline', { ids: missing.slice(i, i + 100) });
       await work('recipes', 'readwrite', (store) => { for (const { tag, ...recipe } of recipes) store.put(recipe, recipe.id); });
       for (const recipe of recipes) tags[recipe.id] = recipe.tag;
+      remember.set('tags', tags); // what is here already isn't fetched again when this is cut short
     }
     remember.set('tags', Object.fromEntries(index.filter((r) => tags[r.id]).map((r) => [r.id, tags[r.id]])));
     // the pages that show them too, opened here before or not
@@ -143,7 +144,7 @@ export async function sendTicks(api) {
   if (sent) log.info(`Sent ${sent} grocery tick${sent === 1 ? '' : 's'} made without a connection`, { source: 'copy' });
 }
 
-/** Signing out: nothing of the account stays in this browser. */
+/** The copy of the account in this browser goes. */
 export async function wipe() {
   saveTicks([]);
   remember.set('tags', {});
@@ -151,4 +152,18 @@ export async function wipe() {
   await work('answers', 'readwrite', (store) => store.clear());
   await work('recipes', 'readwrite', (store) => store.clear());
   if (window.caches) await caches.delete('dishstash-photos').catch(() => {});
+}
+
+const MINE = ['ticks', 'tags', 'list', 'at-home', 'week-ask', 'timers', 'log', 'whose'];
+
+/** Signing out, or someone else signing in: nothing of the account stays in this browser, and it gets no more messages
+ * that were meant for them. */
+export async function leave() {
+  await wipe();
+  log.clear();
+  for (const key of MINE) try { localStorage.removeItem(key); } catch { /* private browsing */ }
+  try {
+    const worker = await Promise.race([navigator.serviceWorker?.ready, new Promise((done) => { setTimeout(done, 1500); })]);
+    await (await worker?.pushManager?.getSubscription())?.unsubscribe();
+  } catch { /* it never had an address */ }
 }

@@ -22,14 +22,16 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.12"
       - name: Install server and test tools
@@ -39,9 +41,9 @@ jobs:
       - name: Run server tests
         working-directory: server
         run: python -m pytest -q tests
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -50,7 +52,32 @@ jobs:
         run: |
           echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
           echo "VERSION=$(sed -n 's/^version: *\([^+]*\).*/\1/p' app/pubspec.yaml)-${GITHUB_SHA::7}" >> "$GITHUB_ENV"
-      - uses: docker/build-push-action@v6
+      - name: Build the image for this machine
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          load: true
+          build-args: VERSION=${{ env.VERSION }}
+          tags: dishstash:try
+      # what is published has started here first, the way it starts on someone's server
+      - name: Start it and see that it answers
+        run: |
+          mkdir -p /tmp/try/data /tmp/try/videos
+          docker run -d --name try -p 18484:8484 -v /tmp/try/data:/data -v /tmp/try/videos:/videos -e PUID=1234 -e PGID=1234 dishstash:try
+          for i in $(seq 60); do
+            if curl -fsS http://127.0.0.1:18484/api/health; then ok=yes; break; fi
+            sleep 3
+          done
+          docker logs try 2>&1 | tail -40
+          test "${ok:-}" = yes
+          curl -fsS http://127.0.0.1:18484/ | grep -q Dishstash
+          if docker exec try pip show mutagen >/dev/null 2>&1; then echo "::error::mutagen is in the running image"; exit 1; fi
+          docker exec try python -c "import yt_dlp, curl_cffi; print('yt-dlp', yt_dlp.version.__version__)"
+          test "$(docker exec try stat -c %u /data/dishstash.db /videos | sort -u)" = 1234
+          docker rm -f try
+      - name: Publish it for both kinds of processors
+        if: github.ref == 'refs/heads/main'
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           push: true

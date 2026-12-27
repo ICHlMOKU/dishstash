@@ -3,6 +3,14 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../screens/video_screen.dart';
 import '../state/app_state.dart';
+import 'common.dart';
+
+/// Videos stay on the server: without a connection it says so at once, instead of a black screen.
+bool canPlay(BuildContext context) {
+  if (!AppScope.read(context).kept.offline.value) return true;
+  showMessage(context, 'The video needs a connection to your server.');
+  return false;
+}
 
 /// "See it 0:32" on a step: opens the video at the bit that shows it.
 class SeeIt extends StatelessWidget {
@@ -36,6 +44,7 @@ class SeeIt extends StatelessWidget {
       avatar: Icon(Icons.play_arrow_rounded, size: 20, color: scheme.onPrimaryContainer),
       label: Text('See it ${_clock(moment.from)}', style: TextStyle(color: scheme.onPrimaryContainer)),
       onPressed: () {
+        if (!canPlay(context)) return;
         onOpen?.call();
         Navigator.of(context).push(MaterialPageRoute<void>(
           builder: (_) => VideoScreen(

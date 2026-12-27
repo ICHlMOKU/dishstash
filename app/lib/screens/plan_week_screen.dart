@@ -318,7 +318,7 @@ class _PlanWeekScreenState extends State<PlanWeekScreen> {
         for (final day in days) ...[
           Padding(
             padding: const EdgeInsets.only(top: 14, bottom: 4),
-            child: Text(dayLabel(DateTime.parse(day)), style: theme.textTheme.titleMedium?.copyWith(color: muted)),
+            child: Text(DateTime.tryParse(day) == null ? day : dayLabel(DateTime.parse(day)), style: theme.textTheme.titleMedium?.copyWith(color: muted)),
           ),
           for (final idea in ideas.where((idea) => idea.day == day)) _idea(theme, idea),
         ],

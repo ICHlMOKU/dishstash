@@ -32,6 +32,10 @@ class Kept {
   List<Map<String, dynamic>> _ticks = [];
   DateTime? _failedAt;
   Timer? _saving;
+
+  /// Goes up when everything is wiped, so nothing that was still under way is written afterwards.
+  int times = 0;
+  Future<void> _writing = Future<void>.value();
   final Set<String> _changed = {};
 
   static final _keep = RegExp(r'^/api/(recipes|lists|lists/\d+|folders|folders/\d+)$');
@@ -61,6 +65,12 @@ class Kept {
   /// It failed moments ago, so asking again now would only make the person wait.
   bool get justFailed => _failedAt != null && now().difference(_failedAt!) < const Duration(seconds: 6);
 
+  /// A week of the meal plan is kept by the day it starts.
+  static String? _week(String path, Map<String, String>? query) =>
+      path == '/api/plan' && query?['days'] == '7' ? '$path?start=${query?['start']}' : null;
+
+  static const _weeks = 4;
+
   // answers ----------------------------------------------------------------------------------------------------------
 
   static bool _plain(Map<String, String>? query) =>
@@ -72,6 +82,13 @@ class Kept {
     if (recipe != null && data is Map) {
       _recipes[recipe] = data;
       _save('recipes');
+    } else if (_week(path, query) case final week? when data is Map) {
+      _answers[week] = data;
+      final weeks = _answers.keys.where((key) => key.startsWith('/api/plan?')).toList()..sort();
+      for (final old in weeks.where((key) => key != week).take(weeks.length - _weeks)) {
+        _answers.remove(old);
+      }
+      _save('answers');
     } else if (_keep.hasMatch(path) && _plain(query)) {
       if (_list.hasMatch(path) && data is Map) _putTicksOn(path, data);
       _answers[path] = data;
@@ -83,6 +100,7 @@ class Kept {
   dynamic answer(String path, Map<String, String>? query) {
     final recipe = _recipe.firstMatch(path)?.group(1);
     if (recipe != null) return _recipes[recipe];
+    if (_week(path, query) case final week?) return _answers[week];
     if (path == '/api/recipes' && !_plain(query)) return _search(query?['q'] ?? '', query?['sort'] ?? 'new');
     return _keep.hasMatch(path) ? _answers[path] : null;
   }
@@ -216,16 +234,17 @@ class Kept {
     _changed.add(name);
     _saving ??= Timer(const Duration(milliseconds: 400), () {
       _saving = null;
-      unawaited(_write());
+      _writing = _writing.then((_) => _write()); // one after the other: two at once would write through each other
     });
   }
 
   Future<void> _write() async {
     final names = _changed.toList();
     _changed.clear();
+    final now = times;
     for (final name in names) {
       final file = _file(name);
-      if (file == null) return;
+      if (file == null || now != times) return;
       final data = switch (name) {
         'answers' => _answers,
         'recipes' => {'recipes': _recipes, 'tags': _tags},
@@ -237,8 +256,8 @@ class Kept {
         final beside = File('${file.path}.new');
         await beside.writeAsString(jsonEncode(data), flush: true);
         await beside.rename(file.path);
-      } on FileSystemException catch (e) {
-        AppLog.warning("The copy on this phone couldn't be saved: ${e.message}");
+      } catch (e) {
+        AppLog.warning("The copy on this phone couldn't be saved: $e");
       }
     }
   }
@@ -255,6 +274,8 @@ class Kept {
     _failedAt = null;
     waiting.value = 0;
     offline.value = false;
+    times++;
+    await _writing; // what is being written now is finished first, or it would come back after the wipe
     try {
       if (directory != null && await directory!.exists()) await directory!.delete(recursive: true);
     } on FileSystemException catch (e) {

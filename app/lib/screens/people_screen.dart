@@ -47,7 +47,7 @@ class _PeopleScreenState extends State<PeopleScreen> {
 
   Future<void> _resetPassword(Member person) async {
     final api = AppScope.read(context).api;
-    final password = await askText(context, title: 'New password for ${person.displayName}', action: 'Set password', hint: 'At least 6 characters');
+    final password = await askText(context, title: 'New password for ${person.displayName}', action: 'Set password', hint: 'At least 6 characters', secret: true);
     if (password == null) return;
     try {
       await api.put('/api/users/${person.id}/password', {'password': password});
@@ -189,7 +189,7 @@ class _NewPersonSheetState extends State<_NewPersonSheet> {
               const SizedBox(height: 12),
               TextField(controller: _username, autocorrect: false, decoration: fieldDecoration(context, label: 'Username')),
               const SizedBox(height: 12),
-              TextField(controller: _password, decoration: fieldDecoration(context, label: 'Password', hint: 'At least 6 characters')),
+              PasswordField(controller: _password, label: 'Password', hint: 'At least 6 characters'),
               const SizedBox(height: 20),
               FilledButton(
                 style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),

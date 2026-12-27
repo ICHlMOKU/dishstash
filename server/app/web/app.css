@@ -200,7 +200,8 @@ input[type=checkbox]:checked { opacity: 1; border-color: var(--saffron); backgro
 .home:has(.latest) > h1 { position: absolute; clip-path: inset(50%); }
 
 /* All recipes: a letter for every group, and all letters at the edge */
-.letter { display: grid; grid-template-columns: 56px 1fr; margin-bottom: 44px; scroll-margin-top: 20px; }
+/* a letter that isn't on the screen isn't drawn, so a thousand recipes open as quickly as ten */
+.letter { content-visibility: auto; contain-intrinsic-size: auto 700px; display: grid; grid-template-columns: 56px 1fr; margin-bottom: 44px; scroll-margin-top: 20px; }
 .letter h2 { font-size: 1.75rem; color: var(--saffron); position: sticky; top: 24px; align-self: start; }
 .letters { position: fixed; right: 8px; top: 50%; transform: translateY(-50%); display: grid; z-index: 5; touch-action: none; user-select: none; max-height: 92vh; }
 .letters button { width: 30px; min-height: 12px; height: min(24px, 3.3vh); font-weight: 700; font-size: .75rem; color: var(--muted); border-radius: 8px; }

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import mimetypes
 import os
@@ -24,6 +25,10 @@ _NAME = re.compile(r"[\w-]+(?:/[\w-]+)*\.(?:js|css|woff2|png|webp|txt|md)")
 POLICY = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https:; "
           "media-src 'self' blob: https:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; "
           "form-action 'self'; frame-ancestors 'none'")
+# The plain pages (a shared recipe, an invite, sending a file): the same, with nothing of the app in them. A shared
+# recipe's photo can be sent on from here to the storage it is in.
+SIMPLE_POLICY = ("default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; font-src 'self'; img-src 'self' data: https: http:; "
+                 "base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 HEADERS = {"Content-Security-Policy": POLICY, "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
            "Referrer-Policy": "same-origin", "Permissions-Policy": "camera=(), microphone=(self), geolocation=()"}
 
@@ -33,6 +38,8 @@ PLACES = ("/", "/recipes", "/recipes/{id:int}", "/recipes/{id:int}/edit", "/reci
 
 
 V = re.sub(r"[^\w.-]", "", os.environ.get("DISHSTASH_VERSION", "")) or "dev"
+if V == "dev":  # a build of one's own: its files have another address when they change, or browsers would keep the old ones
+    V += hashlib.sha256("".join(f"{f}{f.stat().st_mtime_ns}" for f in sorted(HERE.rglob("*")) if f.is_file()).encode()).hexdigest()[:8]
 
 
 def filled(name: str) -> str:
@@ -42,7 +49,7 @@ def filled(name: str) -> str:
 def own_files() -> list[str]:
     """What the page needs to open without a connection: its scripts, look, letters and icons."""
     return sorted(f"/web/{V}/{file.relative_to(HERE).as_posix()}" for file in HERE.rglob("*")
-                  if file.suffix in (".js", ".css", ".woff2") and file.name != "sw.js" or file.parent.name == "icons")
+                  if file.suffix in (".js", ".css", ".woff2") and file.name not in ("sw.js", "sending.js") or file.parent.name == "icons")
 
 
 def page_response(status: int = 200) -> HTMLResponse:
@@ -73,7 +80,7 @@ def routes() -> APIRouter:
         if not found.is_file():
             raise HTTPException(404)
         # the version is in the address, so a browser may keep a file until the next update
-        keep = "public, max-age=31536000, immutable" if asked == v and v != "dev" else "no-cache"
+        keep = "public, max-age=31536000, immutable" if asked == v and not v.startswith("dev") else "no-cache"
         return FileResponse(found, media_type=TYPES.get(found.suffix) or mimetypes.guess_type(found.name)[0],
                             headers={"Cache-Control": keep, "X-Content-Type-Options": "nosniff"})
 
@@ -106,10 +113,16 @@ def from_elsewhere(request: Request) -> bool:
     # browsers say it themselves on https; at a plain http address in the house the names are compared
     if request.headers.get("sec-fetch-site"):
         return request.headers["sec-fetch-site"] in ("cross-site", "same-site")
-    origin = request.headers.get("origin")
+    origin = request.headers.get("origin") or request.headers.get("referer")
     if not origin:
         return False
     hosts = {request.headers.get("host", "").lower(), request.headers.get("x-forwarded-host", "").lower()} - {""}
-    asked = urlsplit(origin)
-    # behind a proxy the port can be missing on one side, so the names have to match
-    return asked.hostname is None or asked.hostname.lower() not in {urlsplit(f"//{host}").hostname for host in hosts}
+    try:
+        asked = urlsplit(origin.lower())
+        named = [urlsplit(f"//{host}") for host in hosts]
+        # another app on the same machine has the same name and another port; behind a proxy the port can be missing on
+        # one side, and then the names are what can be compared
+        return asked.hostname is None or not any(
+            here.hostname == asked.hostname and (here.port is None or asked.port is None or here.port == asked.port) for here in named)
+    except ValueError:  # no address at all
+        return True

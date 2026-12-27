@@ -1,7 +1,6 @@
 package com.arminichi.dishstash
 
 import android.Manifest
-import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -104,13 +103,14 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 "openUrl" -> {
-                    val url = call.argument<String>("url") ?: ""
-                    try {
-                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                        result.success(true)
-                    } catch (e: ActivityNotFoundException) {
-                        result.success(false)
-                    }
+                    // web pages only: a recipe's link can't open anything else on the phone
+                    val uri = Uri.parse(call.argument<String>("url") ?: "")
+                    result.success(uri.scheme?.lowercase() in setOf("http", "https") && try {
+                        startActivity(Intent(Intent.ACTION_VIEW, uri))
+                        true
+                    } catch (e: RuntimeException) { // no browser, or one that refuses
+                        false
+                    })
                 }
                 "keepScreenOn" -> {
                     val on = call.argument<Boolean>("on") ?: false

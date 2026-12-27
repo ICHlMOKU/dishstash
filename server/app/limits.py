@@ -33,15 +33,35 @@ def limit_for(path: str) -> tuple[int, bool]:
     return DEFAULT, False
 
 
-def free_bytes() -> int:
+def free_bytes(folder=None) -> int:
+    """Room on the disk the data is on, or the one [folder] is on: videos can have their own."""
     try:
-        return shutil.disk_usage(db.DATA_DIR).free
+        return shutil.disk_usage(folder or db.DATA_DIR).free
     except OSError:
         return 0
 
 
-class _TooLarge(Exception):
+class _Refused(Exception):
     pass
+
+
+NO_ROOM = "The server doesn't have room for that file right now."
+LOOK_EVERY = 64 * MB  # how often the room on the disk is looked at while a big file arrives
+
+
+async def _no_such_link(scope, receive, send) -> bool:
+    """Big files are only taken from someone with a link this server made: otherwise not one byte is kept."""
+    from . import backup
+    from .routes import backups
+
+    _, purpose, token = scope["path"].split("/")
+    if backup.use_link(token, purpose) is not None:
+        return False
+    if dict(scope.get("headers") or []).get(b"accept", b"").startswith(b"application/json"):
+        await _refuse(send, 410, "This link has run out. Try again.")
+    else:
+        await backups._gone()(scope, receive, send)
+    return True
 
 
 async def _refuse(send, status: int, detail: str) -> None:
@@ -61,33 +81,44 @@ class BodyLimit:
         if scope["type"] != "http" or scope["method"] in ("GET", "HEAD", "OPTIONS"):
             return await self.app(scope, receive, send)
         limit, needs_room = limit_for(scope["path"])
+        if needs_room and await _no_such_link(scope, receive, send):
+            return
         declared = dict(scope.get("headers") or []).get(b"content-length", b"")
         if declared.isdigit():
             size = int(declared)
             if size > limit:
                 return await _refuse(send, 413, f"That's too big to send (the most is {limit // MB} MB here).")
             if needs_room and size + SPARE > free_bytes():
-                return await _refuse(send, 507, "The server doesn't have room for that file right now.")
-        received = 0
-        started = False
+                return await _refuse(send, 507, NO_ROOM)
+        received = looked = 0
+        started, refusal = False, None
 
         async def counted():
-            nonlocal received
+            nonlocal received, looked, refusal
             message = await receive()
             if message["type"] == "http.request":
                 received += len(message.get("body", b""))
                 if received > limit:
-                    raise _TooLarge()
+                    refusal = (413, f"That's too big to send (the most is {limit // MB} MB here).")
+                elif needs_room and received - looked >= LOOK_EVERY:  # what was declared may not be true, or not said at all
+                    looked = received
+                    if free_bytes() < SPARE:
+                        refusal = (507, NO_ROOM)
+                if refusal:
+                    raise _Refused()
             return message
 
         async def watched(message):
             nonlocal started
+            if refusal and not started:  # whatever the app makes of a body that stopped
+                return
             if message["type"] == "http.response.start":
                 started = True
             await send(message)
 
         try:
             await self.app(scope, counted, watched)
-        except _TooLarge:
-            if not started:
-                await _refuse(send, 413, f"That's too big to send (the most is {limit // MB} MB here).")
+        except _Refused:
+            pass
+        if refusal and not started:
+            await _refuse(send, *refusal)

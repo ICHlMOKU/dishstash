@@ -99,11 +99,13 @@ class _GroceriesTabState extends State<GroceriesTab> with WidgetsBindingObserver
     if (id == null || !mounted) return;
     final state = AppScope.read(context);
     // ticks made without a connection go first, so the list that comes back has them
-    if (state.kept.waiting.value > 0) await state.sendTicks();
+    if (state.kept.waiting.value > 0 && !state.kept.offline.value) await state.sendTicks();
     if (!mounted) return;
+    final ticked = _ticked;
     try {
-      final data = await AppScope.read(context).api.get('/api/lists/$id');
-      if (!mounted) return;
+      final data = await state.api.get('/api/lists/$id');
+      if (!mounted || id != _listId) return;
+      if (quiet && ticked != _ticked) return; // something was ticked meanwhile: this is older than what's on the screen
       final detail = GroceryListDetail.fromJson(Map<String, dynamic>.from(data as Map));
       if (quiet && _list != null && _list!.id == detail.id && _list!.updatedAt == detail.updatedAt) return;
       setState(() {
@@ -135,17 +137,21 @@ class _GroceriesTabState extends State<GroceriesTab> with WidgetsBindingObserver
     }
   }
 
+  int _ticked = 0;
+
   Future<void> _toggle(GroceryItem item) async {
     final state = AppScope.read(context);
     final api = state.api;
     final list = _listId;
+    _ticked++;
     setState(() => item.checked = !item.checked);
     if (list != null && state.kept.offline.value) {
       state.kept.tick(list, item.id, item.checked); // sent when the server is back
       return;
     }
     try {
-      await api.put('/api/lists/$_listId/items/${item.id}', {'checked': item.checked});
+      await api.put('/api/lists/$list/items/${item.id}', {'checked': item.checked});
+      _ticked++;
       await _refresh(quiet: true);
     } on ApiException catch (e) {
       if (!mounted) return;

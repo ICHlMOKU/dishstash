@@ -36,9 +36,9 @@ class SettingsScreen extends StatelessWidget {
 
   Future<void> _password(BuildContext context) async {
     final state = AppScope.read(context);
-    final current = await askText(context, title: 'Current password', action: 'Next', keyboard: TextInputType.visiblePassword);
+    final current = await askText(context, title: 'Current password', action: 'Next', secret: true);
     if (current == null || !context.mounted) return;
-    final next = await askText(context, title: 'New password', action: 'Change', hint: 'At least 6 characters', keyboard: TextInputType.visiblePassword);
+    final next = await askText(context, title: 'New password', action: 'Change', hint: 'At least 6 characters', secret: true);
     if (next == null) return;
     try {
       await state.api.put('/api/me/password', {'current_password': current, 'new_password': next});
@@ -95,9 +95,9 @@ class SettingsScreen extends StatelessWidget {
     final state = AppScope.read(context);
     try {
       final data = await state.api.post('/api/me/import') as Map;
+      state.expectRecipes(); // looked for when the app is back on the screen
       await Native.openUrl(state.api.imageUrl(data['url'] as String));
       if (context.mounted) showMessage(context, 'Pick the file in the browser, then come back here.');
-      state.recipesChanged();
     } catch (e) {
       if (context.mounted) showError(context, e);
     }

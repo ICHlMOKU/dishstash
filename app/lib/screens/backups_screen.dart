@@ -69,10 +69,14 @@ class _BackupsScreenState extends State<BackupsScreen> {
     setState(() => _busy = true);
     try {
       await state.api.post('/api/backups/${backup['name']}/restore');
-      state.recipesChanged();
-      if (!mounted) return;
-      showMessage(context, 'Restored.');
+      if (mounted) showMessage(context, 'Restored. Everyone signs in again.');
       await state.refreshStatus();
+      if (!mounted) return;
+      if (!state.signedIn) {
+        Navigator.of(context).popUntil((route) => route.isFirst); // to the sign-in screen
+        return;
+      }
+      state.recipesChanged();
       await _load();
     } catch (e) {
       if (mounted) showError(context, e);

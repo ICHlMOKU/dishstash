@@ -51,7 +51,7 @@ export function Plan() {
     ${entry.ahead?.length > 0 && html`<p class="ahead" title=${entry.ahead.join('\n')}><${Icon} name="moon" size=${14} /><${Words}>${`The evening before: ${entry.ahead.join(' ')}`}</${Words}></p>`}
     <${Menu} icon="ellipsis" label=${`Change ${entry.recipe?.title ?? entry.note}`} items=${[...SLOTS.filter((slot) => slot !== entry.slot).map((slot) => ({ icon: 'clock', label: `Make it ${slot.toLowerCase()}`, run: () => move(entry.id, entry.day, slot) })),
       { icon: 'arrow-right', label: 'Move to the next day', run: () => move(entry.id, dayKey(addDays(new Date(`${entry.day}T12:00`), 1))) }, null, { icon: 'trash-2', label: 'Take it off the plan', danger: true, run: () => remove(entry) }]} /></article>`;
-  const groceries = () => (all.length > 1 ? setListing(true) : toList(all[0]));
+  const groceries = () => (all.length > 1 ? setListing(true) : all[0] && toList(all[0]));
   return html`<div class="page plan"><${PageHead} title="Meal plan" note=${thisWeek ? `This week, ${weekLabel(start)}` : weekLabel(start)}>
       <div class="week"><${IconButton} icon="chevron-left" label="The week before" onClick=${() => setStart(addDays(start, -7))} />${!thisWeek && html`<${Button} small onClick=${() => setStart(startOfWeek(new Date()))}>This week</${Button}>`}<${IconButton} icon="chevron-right" label="The next week" onClick=${() => setStart(addDays(start, 7))} /></div>
       <${Button} icon="shopping-basket" disabled=${!planned || !all.length} onClick=${groceries}>Put on groceries</${Button}>

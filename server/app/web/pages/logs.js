@@ -18,13 +18,15 @@ const asText = (line) => { const [title, ...more] = line.message.split('\n'); re
 function useServerLog(wanted) {
   const [state, setState] = useState({ lines: [], about: {}, problem: null, loaded: false });
   const last = useRef(0);
+  const started = useRef(); // which start of the server the numbers are from
   const busy = useRef(false);
   const load = async () => {
     if (busy.current) return;
     busy.current = true;
     try {
       const data = await api.get(`/api/logs?since=${last.current}&limit=2000`);
-      const again = data.last < last.current; // the server started again and counts from the beginning
+      const again = last.current > 0 && data.started !== started.current; // the server started again and counts from the beginning
+      started.current = data.started;
       last.current = again ? 0 : data.last;
       setState((was) => ({ lines: again ? [] : [...was.lines, ...data.lines].slice(-4000), about: data.about ?? was.about, problem: null, loaded: true }));
     } catch (problem) { setState((was) => ({ ...was, problem })); }

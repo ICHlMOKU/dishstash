@@ -46,7 +46,7 @@ def fetch(url: str) -> tuple[str, str]:
             with client.stream("GET", url) as response:
                 if response.status_code >= 400:
                     raise ImportFailed(f"The website refused the request (error {response.status_code}).")
-                content_type = response.headers.get("content-type", "")
+                content_type = response.headers.get("content-type", "").lower()
                 if "html" not in content_type and "xml" not in content_type and content_type:
                     raise ImportFailed("That link isn't a web page.")
                 body = net.read_capped(response, MAX_PAGE_BYTES, max_seconds=60)

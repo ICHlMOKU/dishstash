@@ -17,7 +17,8 @@ export function PantryWindow({ onClose }) {
   };
   const add = (event) => {
     event.preventDefault();
-    if (text.trim()) save([...foods, text]);
+    const food = text.trim();
+    if (food && !has(food)) save([...foods, food]);
     setText('');
   };
   const rest = COMMON.filter((food) => !has(food));

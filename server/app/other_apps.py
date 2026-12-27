@@ -212,6 +212,9 @@ def _paprika(data: bytes) -> tuple[dict, bytes | None]:
     photo = None
     for picture in pictures:
         if isinstance(picture, str) and picture:
+            if len(picture) > MOST_PHOTO // 3 * 4 + 1024:
+                log.info("Import: a photo was too big and was left out")
+                continue
             try:
                 photo = base64.b64decode(picture)
                 break
@@ -335,8 +338,11 @@ def _loose(files: Files, name: str) -> tuple[dict, bytes | None]:
 
 # Tandoor: a zip with one zip per recipe, that holds recipe.json and its picture. Ingredients belong to steps there.
 
-def _tandoor(files: Files) -> tuple[dict, bytes | None]:
-    row = files.json(next(name for name in files.all if name.rsplit("/", 1)[-1] == "recipe.json"))
+def _tandoor(files: Files, name: str | None = None) -> tuple[dict, bytes | None]:
+    name = name or next((n for n in files.all if n.rsplit("/", 1)[-1] == "recipe.json"), None)
+    if name is None:
+        raise Unreadable("a recipe without its recipe.json")
+    row = files.json(name)
     if not _text(row.get("name")):
         raise Unreadable("a recipe without a name")
     parts = sorted((s for s in row.get("steps") or [] if isinstance(s, dict)), key=lambda s: s.get("order") or 0)
@@ -418,7 +424,7 @@ def read(archive: zipfile.ZipFile) -> tuple[str, Found] | None:
         except Unreadable:
             continue
         if isinstance(row, dict) and isinstance(row.get("steps"), list) and "working_time" in row:
-            return "Tandoor", _each([name], lambda _: _tandoor(files))
+            return "Tandoor", _each(loose, lambda name: _tandoor(files, name))
         if isinstance(row, dict) and ("recipe_ingredient" in row or "recipeIngredient" in row):
             app = "Mealie" if "recipe_ingredient" in row or "orgURL" in row else "another app"
             return app, _each(loose, lambda name: _loose(files, name))

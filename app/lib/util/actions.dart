@@ -126,6 +126,9 @@ String? describeAction(String what) {
 /// The names of recipes, folders and lists this phone has seen, so the log says which one and not only its number.
 final Map<String, String> _known = {};
 
+/// Someone else may use this phone next.
+void forgetNames() => _known.clear();
+
 /// Takes the names out of what the server sent for [path].
 void rememberNames(String path, dynamic data) {
   final kind = path.startsWith('/api/lists') ? 'grocery list' : path.startsWith('/api/folders') ? 'folder' : 'recipe';

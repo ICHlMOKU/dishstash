@@ -33,8 +33,8 @@ export function numbersAsDigits(text) {
   const words = text.replaceAll('\u200c', ' ').replace(/([A-Za-z])-(?=[A-Za-z])/g, '$1 ').split(/\s+/).filter(Boolean);
   const out = [];
   for (let i = 0; i < words.length; i++) {
-    const bare = words[i].toLowerCase().replace(/[.,!?؟،]+$/, '');
-    const tail = words[i].slice(bare.length);
+    const [tail] = /[.,!?؟،]*$/.exec(words[i]);
+    const bare = words[i].slice(0, words[i].length - tail.length).toLowerCase();
     let found = Object.hasOwn(TENS, bare) ? TENS[bare] : null;
     if (found != null) {
       const joined = i + 2 < words.length && words[i + 1] === 'و';

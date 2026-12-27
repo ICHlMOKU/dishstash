@@ -158,7 +158,14 @@ class Native {
     }
   }
 
+  static int _keepingOn = 0;
+
+  /// Every screen that asked for it says so again when it closes: a video opened while cooking doesn't let the phone
+  /// fall asleep when it is closed.
   static Future<void> keepScreenOn(bool on) async {
+    final was = _keepingOn;
+    _keepingOn = on ? was + 1 : (was > 0 ? was - 1 : 0);
+    if ((was > 0) == (_keepingOn > 0)) return;
     try {
       await _channel.invokeMethod<void>('keepScreenOn', {'on': on});
     } on PlatformException {

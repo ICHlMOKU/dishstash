@@ -150,7 +150,10 @@ def delete_user(user_id: int, user=Depends(auth.admin_user)):
         raise HTTPException(400, "You can't delete your own account.")
     files = db.all_rows("SELECT image, video FROM recipes WHERE owner_id = ?", (user_id,))
     # their own Google Drive, Dropbox or OneDrive: anything someone else still uses comes back here first
-    cloud.release_store(f"user:{user_id}")
+    try:
+        cloud.release_store(f"user:{user_id}")
+    except cloud.CloudError as exc:
+        raise HTTPException(503, str(exc)) from exc
     db.execute("DELETE FROM users WHERE id = ?", (user_id,))
     logins.forget_all(user_id)
     removed = 0
@@ -262,10 +265,10 @@ async def test_ai(body: TestBody, user=Depends(auth.admin_user)):
 @router.post("/settings/instagram-cookies")
 async def upload_cookies(file: UploadFile = File(...), user=Depends(auth.admin_user)):
     data = await file.read()
-    text = data.decode("utf-8", errors="ignore")
-    if "instagram.com" not in text or len(data) > 2 * 1024 * 1024:
+    cookies = {} if len(data) > 2 * 1024 * 1024 else site_cookies("instagram", data.decode("utf-8", errors="ignore"))
+    if not cookies:
         raise HTTPException(400, "That doesn't look like an Instagram cookies file (cookies.txt format).")
-    logins.save(user["id"], "instagram", text)
+    logins.save(user["id"], "instagram", cookie_file("instagram", "; ".join(f"{k}={v}" for k, v in cookies.items()), int(time.time())))
     return {"ok": True}
 
 
@@ -409,7 +412,8 @@ def change_order(body: ProviderOrder, user=Depends(auth.current_user)):
 def logs(since: int = 0, problems: bool = False, limit: int = 500, user=Depends(auth.admin_user)):
     """The server's recent log for Settings → Logs, newest last. 'since' gives only the lines after that one."""
     lines = logbook.ring.read(since=since, problems_only=problems, limit=max(1, min(limit, 2000)))
-    answer = {"lines": lines, "last": lines[-1]["id"] if lines else since}
+    # "started" changes when the server restarts: its numbering begins again then
+    answer = {"lines": lines, "last": lines[-1]["id"] if lines else min(since, logbook.ring.last), "started": logbook.ring.started}
     if not since:  # when the screen opens, not every few seconds while it is watched
         answer["about"] = about.facts(os.environ.get("DISHSTASH_VERSION", "dev"))
     return answer

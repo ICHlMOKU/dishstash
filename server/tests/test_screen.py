@@ -81,7 +81,7 @@ def test_an_ollama_model_that_cant_see_leaves_it_to_the_next_ai(clean_ai, monkey
     settings.put("ollama_model", "qwen3:4b")
     turn_on("gemini", "gemini-3.8-flash")
     ai_providers.set_order(["ollama", "gemini"])
-    monkeypatch.setattr(ai_providers, "_can", lambda url, model, what: False)
+    monkeypatch.setattr(ai_providers, "_can", lambda url, model, what, owner=None: False)
     web = FakeWeb({"generativelanguage": Answer(200, {"candidates": [{"content": {"parts": [{"text": '{"written": [], "done": []}'}]}}]})})
     monkeypatch.setattr(ai_providers.httpx, "Client", web)
     assert ai_providers.chat("Look", screen.SCHEMA, 5.0, pictures=[b"x"]) == {"written": [], "done": []}

@@ -62,8 +62,8 @@ def _server_key() -> ec.EllipticCurvePrivateKey:
     if saved:
         return ec.derive_private_key(int(saved, 16), ec.SECP256R1())
     key = ec.generate_private_key(ec.SECP256R1())
-    settings.put("push_key", f"{key.private_numbers().private_value:064x}")
-    return key
+    # two requests at once end up with the same key
+    return ec.derive_private_key(int(settings.make("push_key", f"{key.private_numbers().private_value:064x}"), 16), ec.SECP256R1())
 
 
 def public_key() -> str:
@@ -165,7 +165,10 @@ def ring_due(now: float | None = None) -> int:
 
 # --- the evening before ----------------------------------------------------------------------------------------------
 
-EVENING_LATE = 3 * 60  # minutes: the server was off, but there's still time to soak the beans
+EVENING_LATE = 3 * 60  # minutes: the server was off or the meal was planned late, but there's still time to soak the beans
+AGAIN = 10 * 60  # seconds until a reminder the push service didn't take is tried again
+
+_tried: dict[str, float] = {}
 
 
 def _zone(name: str) -> ZoneInfo:
@@ -207,9 +210,15 @@ def remind_due(now: datetime | None = None) -> int:
         today = there.date()
         if not 0 <= late <= EVENING_LATE or row["sent"] == today.isoformat():
             continue
-        db.execute("UPDATE push_evenings SET sent = ? WHERE endpoint = ?", (today.isoformat(), row["endpoint"]))
+        if now.timestamp() - _tried.get(row["endpoint"], 0) < AGAIN:
+            continue
         tonight = [e for e in ahead.evenings(row["user_id"], today, 1) if e["day"] == today.isoformat()]
-        if tonight and send(dict(row), {"title": tonight[0]["title"], "body": tonight[0]["body"], "tag": f"evening-{today}", "url": "/plan"}):
+        if not tonight:  # nothing yet: a meal planned a little later tonight is still told about
+            continue
+        _tried[row["endpoint"]] = now.timestamp()
+        if send(dict(row), {"title": tonight[0]["title"], "body": tonight[0]["body"], "tag": f"evening-{today}", "url": "/plan"}):
+            db.execute("UPDATE push_evenings SET sent = ? WHERE endpoint = ?", (today.isoformat(), row["endpoint"]))
+            _tried.pop(row["endpoint"], None)
             sent += 1
             log.info("Reminded a browser of what tomorrow's meals need")
     return sent

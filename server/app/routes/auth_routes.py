@@ -20,7 +20,7 @@ _failures: dict[str, list[float]] = defaultdict(list)
 WINDOW = 15 * 60
 # wrong tries allowed in 15 minutes: for one username from one address, for one username from anywhere,
 # and from one address for any usernames
-LIMITS = {"pair": 10, "account": 30, "address": 50}
+LIMITS = {"pair": 10, "account": 30, "address": 50, "everyone": 300}
 MAX_KEYS = 20000  # the memory this may use is bounded, whatever is thrown at it
 
 
@@ -47,8 +47,8 @@ def _check_rate(keys: dict) -> None:
 
 
 def _failed(keys: dict) -> None:
-    if len(_failures) > MAX_KEYS:  # drop the oldest
-        for key in sorted(_failures, key=lambda k: _failures[k][-1] if _failures[k] else 0)[: MAX_KEYS // 2]:
+    if len(_failures) > MAX_KEYS:  # drop the oldest, but not what protects an account
+        for key in sorted((k for k in _failures if not k.startswith(("a:", "w:", "everyone"))) if len(_failures) < 2 * MAX_KEYS else list(_failures), key=lambda k: _failures[k][-1] if _failures[k] else 0)[: MAX_KEYS // 2]:
             _failures.pop(key, None)
     now = time.time()
     for key in keys.values():
@@ -136,23 +136,17 @@ def setup(body: SetupBody, request: Request, response: Response):
     Checking that there is no account yet and making this one happen in one step, so two can't both win."""
     if db.one("SELECT 1 FROM users LIMIT 1"):
         raise HTTPException(400, "This server is already set up. Sign in instead.")
-    keys = {"address": f"i:{_client_ip(request)}"}
+    keys = {"address": f"i:{_client_ip(request)}", "everyone": "everyone:setup"}
     _check_rate(keys)
     if not first_setup.matches(body.setup_code):
         _failed(keys)
         log.warning("First setup refused from %s: wrong setup code", _client_ip(request))
         raise HTTPException(403, "That setup code isn't right. It's in the server's log (on Unraid: the dishstash "
                                  "container's log icon), or in setup-code.txt in its data folder.")
-    connection = db.conn()
-    connection.execute("BEGIN IMMEDIATE")
-    try:
-        if connection.execute("SELECT 1 FROM users LIMIT 1").fetchone():
+    with db.transaction():
+        if db.one("SELECT 1 FROM users LIMIT 1"):
             raise HTTPException(400, "This server is already set up. Sign in instead.")
         user_id = auth.create_user(body.username, body.password, body.display_name, is_admin=True)
-        connection.execute("COMMIT")
-    except BaseException:
-        connection.execute("ROLLBACK")
-        raise
     first_setup.used()
     log.info("%s made the first account (the admin) from %s", body.display_name.strip() or body.username.strip(), _client_ip(request))
     token = auth.create_session(user_id, auth.device_name(request))
@@ -165,6 +159,8 @@ def login(body: LoginBody, request: Request, response: Response):
     keys = _keys(request, body.username)
     _check_rate(keys)
     row = db.one("SELECT id, password_hash FROM users WHERE username = ?", (body.username.strip(),))
+    if row is None:
+        auth.check_nobody(body.password)
     if row is None or not auth.check_password(body.password, row["password_hash"]):
         _failed(keys)
         log.warning("Sign-in failed for username %r from %s (%s)", body.username.strip()[:60], _client_ip(request),
@@ -194,8 +190,9 @@ def register(body: RegisterBody, request: Request, response: Response):
     if invite is None:
         _failed(keys)
         raise HTTPException(400, "That invite link has expired. Ask for a new one.")
-    user_id = auth.create_user(body.username, body.password, body.display_name)
-    accept_invite(invite, user_id)
+    with db.transaction():
+        user_id = auth.create_user(body.username, body.password, body.display_name)
+        accept_invite(invite, user_id)
     token = auth.create_session(user_id, auth.device_name(request))
     auth.set_session_cookie(response, request, token)
     return {"ok": True, "token": token, "kind": invite["kind"], "target_id": invite["target_id"]}
@@ -213,7 +210,10 @@ def update_profile(body: ProfileBody, user=Depends(auth.current_user)):
 @router.put("/me/password")
 def change_password(body: PasswordBody, request: Request, user=Depends(auth.current_user)):
     row = db.one("SELECT password_hash FROM users WHERE id = ?", (user["id"],))
+    keys = {"pair": f"w:{user['id']}"}
+    _check_rate(keys)
     if row is None or not auth.check_password(body.current_password, row["password_hash"]):
+        _failed(keys)
         raise HTTPException(400, "Your current password isn't right.")
     if len(body.new_password) < 6:
         raise HTTPException(400, "Passwords need at least 6 characters.")
@@ -221,6 +221,7 @@ def change_password(body: PasswordBody, request: Request, user=Depends(auth.curr
         raise HTTPException(400, "Choose a password that's different from the one you were given.")
     db.execute("UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?",
                (auth.hash_password(body.new_password), user["id"]))
+    _failures.pop(keys["pair"], None)
     log.info("%s changed their password", user["display_name"])
     token = auth.request_token(request)
     db.execute("DELETE FROM sessions WHERE user_id = ? AND token != ?", (user["id"], auth.stored(token) if token else ""))

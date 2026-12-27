@@ -14,6 +14,7 @@ from __future__ import annotations
 import collections
 import logging
 import re
+import secrets
 import threading
 from datetime import datetime
 from logging.handlers import RotatingFileHandler
@@ -29,10 +30,17 @@ _SECRETS = re.compile(
     r"|(?:sessionid|sessionid_ss|sid_tt|c_user|xs)=[^;\s\"']+"  # sign-in cookies
     r"|Bearer\s+[A-Za-z0-9._\-]{16,})"
 )
+# what stands before a secret stays, so the line still says what it was
+_AFTER = re.compile(
+    r"((?:[?&](?:t|s|token|code|state|key|access_token|refresh_token|X-Amz-Signature|X-Amz-Credential|sig)=)"  # links that let anyone in
+    r"|/(?:s|join|invite|invites|shared|import|export|restore|backup)/(?=[\w-]{10,}(?![\w-])(?!\.))"
+    r"|\"(?:access_token|refresh_token|client_secret|code)\":\s*\")"
+    r"([\w%.~+/=-]{6,})", re.I)
+_SIGN_IN = re.compile(r"(://)[^/@\s:]+:[^/@\s]+@")
 
 
 def hide_secrets(text: str) -> str:
-    return _SECRETS.sub("[hidden]", text)
+    return _SIGN_IN.sub(r"\1[hidden]@", _AFTER.sub(r"\1[hidden]", _SECRETS.sub("[hidden]", text)))
 
 
 class _HidingFormatter(logging.Formatter):
@@ -56,7 +64,12 @@ class Ring(logging.Handler):
         self.lines: collections.deque[dict] = collections.deque(maxlen=keep)
         self._guard = threading.Lock()
         self._next = 1
+        self.started = secrets.token_hex(4)
         self.setFormatter(_HidingFormatter("%(message)s"))
+
+    @property
+    def last(self) -> int:
+        return self._next - 1
 
     def emit(self, record: logging.LogRecord) -> None:
         try:

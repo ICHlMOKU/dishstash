@@ -1,7 +1,7 @@
 // The admin's people and backups.
 import { html, useRef, useState } from '../lib.js';
 import { Button, Confirm, Dialog, Field, Icon, Menu, Problem, Spinner, Switch } from '../ui.js';
-import { api, attempt, loadSession, recipesChanged, say, useData } from '../store.js';
+import { api, attempt, forget, loadSession, recipesChanged, say, useData } from '../store.js';
 import { count } from '../logic/text.js';
 import { Avatar } from './people.js';
 import { Bar, sendFile } from './settings.js';
@@ -69,7 +69,7 @@ export function Backups() {
   const [going, setGoing] = useState(null);
   const picker = useRef();
   if (!data) return problem ? html`<${Problem} problem=${problem} again=${load} />` : html`<${Spinner} />`;
-  const restored = async () => { await wipe(); await loadSession().catch(() => {}); recipesChanged.set((n) => n + 1); say('Restored. Everyone signs in again, you too.'); };
+  const restored = async () => { await wipe(); forget(); await loadSession().catch(() => {}); recipesChanged.set((n) => n + 1); say('Restored. Everyone signs in again, you too.'); };
   const download = (b) => attempt(async () => { const { url } = await api.post(`/api/backups/${b.name}/download`); location.assign(url); });
   const fromFile = async (file) => {
     setOpen(null);

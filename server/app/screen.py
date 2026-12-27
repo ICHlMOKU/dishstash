@@ -12,6 +12,7 @@ import io
 import logging
 import subprocess
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -73,17 +74,22 @@ NOTHING_NEW = 14
 _taken: dict[str, tuple[list[tuple[float, bytes]], float]] = {}  # the last few videos' stills, for moments.py
 
 
+_taken_lock = threading.Lock()
+
+
 def taken(name: str) -> tuple[list[tuple[float, bytes]], float] | None:
     """The stills just taken of this video, once."""
-    return _taken.pop(name, None)
+    with _taken_lock:
+        return _taken.pop(name, None)
 
 
 def stills(video: Path) -> tuple[list[bytes], float]:
     """JPEGs of what the video shows, in order, and its length in seconds."""
     found = stills_at(video)
-    while len(_taken) >= 4:
-        _taken.pop(next(iter(_taken)))
-    _taken[video.name] = found
+    with _taken_lock:
+        while len(_taken) >= 4:
+            _taken.pop(next(iter(_taken)))
+        _taken[video.name] = found
     return [data for _, data in found[0]], found[1]
 
 

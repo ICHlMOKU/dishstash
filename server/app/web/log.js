@@ -2,7 +2,7 @@
 import { shared, remember } from './shared.js';
 
 const KEEP = 600;
-const SECRETS = /(AIza[0-9A-Za-z_-]{20,}|sk-[A-Za-z0-9_-]{16,}|Bearer\s+[A-Za-z0-9._-]{16,}|([?&](?:t|token|code|state)=)[^&\s]+|\/(?:s|join|invite|shared|import|export|restore|backup)\/[\w-]{8,})/g;
+const SECRETS = /(AIza[0-9A-Za-z_-]{20,}|sk-[A-Za-z0-9_-]{16,}|Bearer\s+[A-Za-z0-9._-]{16,}|([?&](?:t|s|token|code|state)=)[^&\s]+|\/(?:s|join|invite|shared|invites|import|export|restore|backup)\/[\w-]{8,}|\/\/[^/@\s:]+:[^/@\s]+@)/g;
 export const hide = (text) => String(text).replace(SECRETS, (all, _, start) => (start ? `${start}[hidden]` : '[hidden]'));
 
 export const lines = shared(remember.get('log', []));

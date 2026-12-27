@@ -16,7 +16,7 @@ CERT=android/release-certificate.txt
 KEYSTORE="$RUNNER_TEMP/release-key.p12"
 
 if [ -z "${SIGNING_PASSPHRASE:-}" ]; then
-  echo "::warning title=No release key::The SIGNING_PASSPHRASE secret isn't set, so this APK is signed with a throwaway debug key. Add the secret (see the wiki: Install the app) to sign with the app's own key."
+  echo "::warning title=No release key::The SIGNING_PASSPHRASE secret isn't set, so this APK is signed with a throwaway debug key and won't be published. Add the secret (see the wiki: Install the app) to sign with the app's own key."
   exit 0
 fi
 if [ "${#SIGNING_PASSPHRASE}" -lt 20 ]; then

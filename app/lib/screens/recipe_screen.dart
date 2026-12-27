@@ -155,6 +155,7 @@ class _RecipeScreenState extends State<RecipeScreen> {
   }
 
   Future<void> _load() async {
+    if (!mounted) return;
     try {
       final data = await AppScope.read(context).api.get('/api/recipes/${widget.recipeId}');
       if (!mounted) return;
@@ -385,9 +386,10 @@ class _RecipeScreenState extends State<RecipeScreen> {
                 image: recipe.image,
                 onPlay: recipe.video == null
                     ? null
-                    : () => Navigator.of(context).push(MaterialPageRoute<void>(
-                          builder: (_) => VideoScreen(url: state.api.imageUrl(recipe.video)),
-                        )),
+                    : () {
+                        if (!canPlay(context)) return;
+                        Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => VideoScreen(url: state.api.imageUrl(recipe.video))));
+                      },
               ),
             ),
           ),

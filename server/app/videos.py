@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextvars
 import logging
+import re
 import secrets
 import time
 from pathlib import Path
@@ -45,6 +46,9 @@ def url(name: str | None) -> str | None:
 
 
 def path(name: str) -> Path:
+    """Where a video is kept. Only names this server gives: never a path out of the folder."""
+    if not re.fullmatch(r"[A-Za-z0-9][\w.-]{0,120}", name):
+        raise ValueError("not a video of this server")
     return db.VIDEO_DIR / name
 
 

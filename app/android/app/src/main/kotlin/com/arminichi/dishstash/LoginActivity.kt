@@ -13,6 +13,8 @@ import android.view.Gravity
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
@@ -43,6 +45,7 @@ class LoginActivity : Activity() {
             val cookies = CookieManager.getInstance()
             cookies.removeAllCookies(null)
             cookies.flush()
+            WebStorage.getInstance().deleteAllData()
         }
     }
 
@@ -75,12 +78,18 @@ class LoginActivity : Activity() {
         cookies.setAcceptThirdPartyCookies(web, true)
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
+        web.settings.allowFileAccess = false
+        web.settings.allowContentAccess = false
         // Look like Chrome on this phone rather than an in-app web view, which some sign-in pages refuse.
         web.settings.userAgentString = web.settings.userAgentString
             .replace("; wv)", ")")
             .replace(Regex("""Version/\d+(\.\d+)*\s"""), "")
         web.webChromeClient = WebChromeClient()
         web.webViewClient = object : WebViewClient() {
+            /** Only protected web pages: no files of the phone, no other apps, no plain http. */
+            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean =
+                request?.url?.scheme?.lowercase() != "https"
+
             override fun onPageFinished(view: WebView?, url: String?) {
                 checkSignedIn()
             }
@@ -138,7 +147,7 @@ class LoginActivity : Activity() {
         }
         if (names.none { it in site.sessionCookies }) return
         finished = true
-        CookieManager.getInstance().flush()
+        forgetAll() // the server has it now: the next person to sign in on this phone starts with an empty page
         setResult(RESULT_OK, Intent().putExtra(EXTRA_COOKIES, header))
         finish()
     }

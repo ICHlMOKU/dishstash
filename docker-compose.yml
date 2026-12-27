@@ -11,7 +11,7 @@ services:
     environment:
       PUID: "1000"   # the user that owns the files (run `id` to see yours)
       PGID: "1000"
-      TZ: Australia/Brisbane
+      TZ: Etc/UTC   # yours, like Australia/Brisbane: when a new day and the nightly backup begin
       # Optional smart import with Ollama (can also be set in the app):
       # OLLAMA_URL: http://192.168.1.20:11434
       # OLLAMA_MODEL: gemma3:4b
@@ -20,6 +20,10 @@ services:
       # DISHSTASH_SETUP_CODE: your-own-code
       # Which proxies may say who is really connecting (default: this machine and the local network):
       # TRUSTED_PROXIES: 127.0.0.1,172.16.0.0/12
+      # What is said in a saved video is written down on the server to find the recipe (the model, about 500 MB, is
+      # downloaded into data/whisper at the first video). Smaller and quicker: tiny or base. Off: false.
+      # WHISPER_MODEL: small
+      # TRANSCRIBE_VIDEOS: "true"
     volumes:
       - ./data:/data       # recipes, photos and settings
       - ./videos:/videos   # saved videos

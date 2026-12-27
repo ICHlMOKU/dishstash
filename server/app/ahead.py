@@ -29,6 +29,9 @@ _FROZEN = re.compile(r"\bfrozen\b|یخ ?زده|منجمد", re.I)
 _THAW = re.compile(r"chicken|beef|lamb|pork|veal|turkey|duck|mince|meat|steak|fish|salmon|cod|tuna|prawn|shrimp|squid|seafood|sausage|pastry|phyllo|filo|dough|"
                    r"مرغ|گوشت|ماهی|میگو|خمیر", re.I)
 _DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+# cooked straight from the freezer
+_AS_FROZEN = re.compile(r"\b(?:no need to|don'?t|do not|without) (?:thaw|defrost)|\bfrom frozen\b|\bstill frozen\b", re.I)
+_THAWS = re.compile(r"\bthaw|\bdefrost", re.I)
 LONG_HOURS = 4  # shorter than this is done on the day itself
 
 
@@ -54,9 +57,11 @@ def _short(text: str, most: int = 160) -> str:
 def tasks(ingredients: list[dict], steps: list[dict]) -> list[str]:
     """What to do the evening before, in the recipe's own words; empty for most recipes."""
     found: list[str] = []
+    said = [sentence for line in steps for sentence in re.split(r"(?<=[.!?؟。])\s+|\n+", line.get("text", ""))]
+    as_frozen = any(_AS_FROZEN.search(s) for s in said) and not any(_THAWS.search(s) and not _AS_FROZEN.search(s) for s in said)
     for line in ingredients:
         text = line.get("text", "")
-        if _FROZEN.search(text) and _THAW.search(text) and not re.search(r"\b(?:no need to|don'?t|do not) (?:thaw|defrost)|\bfrom frozen\b", text, re.I):
+        if _FROZEN.search(text) and _THAW.search(text) and not as_frozen and not _AS_FROZEN.search(text):
             name = to_grocery(text).name or text
             found.append(f"Take out of the freezer: {_short(name, 60)}")
         elif _NIGHT.search(text) and not _AFTER.search(text):

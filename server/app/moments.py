@@ -128,11 +128,13 @@ class _Local:
 
     def __enter__(self) -> Path:
         target = Path(self._folder.name) / Path(self.name).name
-        source = videos.path(self.name)
         try:
+            source = videos.path(self.name)
             try:
+                if not source.is_file():  # moved to the cloud, or not a video
+                    raise FileNotFoundError(source.name)
                 os.link(source, target)
-            except FileNotFoundError:
+            except (FileNotFoundError, ValueError):
                 raise
             except OSError:  # another disk: a copy then
                 import shutil
@@ -191,7 +193,7 @@ def shown(row) -> list[dict | None] | None:
     except (ValueError, KeyError, TypeError):
         return None
     found = [by_text[text].pop(0) if by_text.get(text) else None for text in steps]
-    return found if any(found) or not any(kept["moments"]) else None  # all rewritten: worth looking again
+    return found if any(found) else None  # nothing found, or all rewritten: it can be looked for again
 
 
 # --- in the background, one video at a time: listening takes the whole processor ----------------------------------
@@ -217,6 +219,8 @@ def start(recipe_id: int, user_id: int) -> dict:
 
 def _done(recipe_id: int, state: str, message: str = "") -> None:
     with _jobs_lock:
+        for old in [key for key, job in _jobs.items() if job["status"] != "working"][:-200]:
+            del _jobs[old]  # only the last ones are asked about
         _jobs[recipe_id] = {"status": state, "message": message}
 
 

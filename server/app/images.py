@@ -21,9 +21,21 @@ MAX_BYTES = 20 * 1024 * 1024
 MAX_SIDE = 1400
 
 
+MAX_PIXELS = 120_000_000  # above any phone's camera setting people use; more would take gigabytes to open
+
+
+def opened(data: bytes) -> Image.Image:
+    image = Image.open(io.BytesIO(data))
+    if image.width * image.height > MAX_PIXELS:
+        raise ValueError(f"{image.width} × {image.height} is too big a picture")
+    # a JPEG can be read at half, a quarter or an eighth of its size, which is all a recipe's photo needs
+    image.draft(None, (2 * MAX_SIDE, 2 * MAX_SIDE))
+    return image
+
+
 def save_bytes(data: bytes) -> str | None:
     try:
-        image = Image.open(io.BytesIO(data))
+        image = opened(data)
         image = ImageOps.exif_transpose(image)
         if image.mode not in ("RGB", "L"):
             background = Image.new("RGB", image.size, (255, 255, 255))

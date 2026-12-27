@@ -93,7 +93,7 @@ export function Recipe({ id }) {
       <${IconButton} icon="share-2" label="Share a link" onClick=${() => setOpen('share')} /><${Menu} items=${menu} /></div></div>
     <header class="recipe-head"><${Hero} recipe=${original} />
       <div class="recipe-words">
-        ${recipe.source_kind !== 'manual' && html`<p class="source">${recipe.source_url ? html`<a href=${recipe.source_url} target="_blank" rel="noopener noreferrer">${SOURCES[recipe.source_kind] ?? 'Website'}<${Icon} name="external-link" size=${14} /></a>` : SOURCES[recipe.source_kind]}${recipe.author && html`<span>${recipe.author}</span>`}</p>`}
+        ${recipe.source_kind !== 'manual' && html`<p class="source">${/^https?:/i.test(recipe.source_url) ? html`<a href=${recipe.source_url} target="_blank" rel="noopener noreferrer">${SOURCES[recipe.source_kind] ?? 'Website'}<${Icon} name="external-link" size=${14} /></a>` : SOURCES[recipe.source_kind]}${recipe.author && html`<span>${recipe.author}</span>`}</p>`}
         <${Words} as="h1">${recipe.title}</${Words}>
         ${recipe.description && html`<${Words} as="p" class="lead">${recipe.description}</${Words}>`}
         ${facts.length > 0 && html`<dl class="facts">${facts.map(([name, value]) => html`<div><dt>${name}</dt><dd>${value}</dd></div>`)}</dl>`}
@@ -158,9 +158,14 @@ function Folders({ recipe, onClose, onChange }) {
   const { data: folders, load } = useData('/api/folders');
   const [inside, setInside] = useState(new Set(recipe.folders.map((f) => f.id)));
   const [name, setName] = useState('');
+  const copies = useRef(new Map()); // folder → your own copy that went in, when the recipe is someone else's
   const flip = (folder) => attempt(async () => {
     const was = inside.has(folder.id);
-    await (was ? api.delete(`/api/folders/${folder.id}/recipes/${recipe.id}`) : api.post(`/api/folders/${folder.id}/recipes`, { recipe_id: recipe.id }));
+    if (was) await api.delete(`/api/folders/${folder.id}/recipes/${copies.current.get(folder.id) ?? recipe.id}`);
+    else {
+      const put = await api.post(`/api/folders/${folder.id}/recipes`, { recipe_id: recipe.id });
+      if (put.copied) { copies.current.set(folder.id, put.recipe_id); changed(); say(`This is ${recipe.owner_name}'s recipe, so your own copy is in ${folder.name}.`); }
+    }
     setInside((now) => { const next = new Set(now); was ? next.delete(folder.id) : next.add(folder.id); return next; });
     onChange();
   });
@@ -242,8 +247,17 @@ function Cheaper({ recipe, onClose, onDone }) {
     return () => { here = false; };
   }, []);
   const wanted = (swaps ?? []).filter((swap) => !off.has(swap.index));
-  return html`<${Dialog} title="Make it cheaper" onClose=${onClose} actions=${swaps?.length > 0 && recipe.can_edit && html`<${Button} kind="main" disabled=${!wanted.length}
-      onClick=${async () => { const next = await attempt(() => api.post(`/api/recipes/${recipe.id}/cheaper/apply`, { swaps: wanted })); if (next) onDone(next); }}>Use ${count(wanted.length, 'swap')}</${Button}>`}>
+  const use = async () => {
+    const mine = recipe.can_edit ? recipe : await attempt(() => api.post(`/api/recipes/${recipe.id}/copy`));
+    const next = mine && await attempt(() => api.post(`/api/recipes/${mine.id}/cheaper/apply`, { swaps: wanted }));
+    if (!next) return;
+    if (recipe.can_edit) { onDone(next); return; }
+    changed();
+    go(`/recipes/${next.id}`);
+    say('Saved as your own copy, with the swaps.');
+  };
+  return html`<${Dialog} title="Make it cheaper" onClose=${onClose} actions=${swaps?.length > 0 && html`<${Button} kind="main" disabled=${!wanted.length}
+      onClick=${use}>${recipe.can_edit ? 'Use' : 'Save a copy with'} ${count(wanted.length, 'swap')}</${Button}>`}>
     ${!swaps ? html`<${Spinner} /><p class="hint center">Looking for cheaper ingredients.</p>` : !swaps.length ? html`<${Empty} icon="piggy-bank" title="Already a cheap one">Nothing here has a cheaper swap worth making.</${Empty}>`
       : html`<div class="swaps">${swaps.map((swap) => html`<label key=${swap.index}><input type="checkbox" checked=${!off.has(swap.index)} onChange=${() => setOff((now) => { const next = new Set(now); next.has(swap.index) ? next.delete(swap.index) : next.add(swap.index); return next; })} />
         <span><s>${swap.original}</s><strong>${swap.replacement}</strong><small>${swap.reason}</small></span></label>`)}</div>`}</${Dialog}>`;

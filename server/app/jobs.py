@@ -48,6 +48,13 @@ class Busy(Exception):
 
 
 def start(user_id: int, kind: str, label: str, payload, folder_id: int | None = None) -> str:
+    with db.transaction():  # counted and added in one go, so many sent at once can't all get in
+        job_id = _add(user_id, kind, label, folder_id)
+    _executor.submit(_run, job_id, user_id, kind, payload, folder_id)
+    return job_id
+
+
+def _add(user_id: int, kind: str, label: str, folder_id: int | None) -> str:
     waiting = db.one("SELECT COUNT(*) AS mine, (SELECT COUNT(*) FROM jobs WHERE status IN ('queued', 'working')) AS everyone "
                      "FROM jobs WHERE user_id = ? AND status IN ('queued', 'working')", (user_id,))
     if waiting["mine"] >= PER_PERSON:
@@ -63,7 +70,6 @@ def start(user_id: int, kind: str, label: str, payload, folder_id: int | None = 
         "VALUES (?, ?, ?, ?, 'queued', '', ?, ?, ?)",
         (job_id, user_id, kind, label[:500], folder_id, stamp, stamp),
     )
-    _executor.submit(_run, job_id, user_id, kind, payload, folder_id)
     return job_id
 
 

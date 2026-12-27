@@ -77,6 +77,12 @@ class AppLog {
 
   static final _secrets = RegExp(r'(AIza[0-9A-Za-z_\-]{20,}|sk-[A-Za-z0-9_\-]{16,}|Bearer\s+[A-Za-z0-9._\-]{16,})');
 
+  // links that let anyone in: what stands before the secret stays, so the line still says what it was
+  static final _grants = RegExp(
+      r'([?&](?:t|s|token|code|state)=|/(?:s|join|invite|invites|shared|import|export|restore|backup)/(?=[\w-]{10,}(?![\w.-]))|//(?=[^/@\s:]+:[^/@\s]+@))([^&\s"/]{6,})');
+
+  static String _hide(String text) => text.replaceAll(_secrets, '[hidden]').replaceAllMapped(_grants, (found) => '${found[1]}[hidden]');
+
   static List<LogLine> get lines => List.unmodifiable(_lines);
 
   static Future<void> load() async {
@@ -97,7 +103,7 @@ class AppLog {
 
   static void fact(String name, String value) {
     if (value.isEmpty || facts.value[name] == value) return;
-    facts.value = {...facts.value, name: value.replaceAll(_secrets, '[hidden]')};
+    facts.value = {...facts.value, name: _hide(value)};
   }
 
   static String factsText() => facts.value.entries.map((fact) => '${fact.key}: ${fact.value}').join('\n');
@@ -115,7 +121,7 @@ class AppLog {
 
   static void _add(String level, String source, String message) {
     final now = DateTime.now();
-    final text = message.replaceAll(_secrets, '[hidden]');
+    final text = _hide(message);
     final repeat = _recentSame(level, source, text, now);
     if (repeat != null) {
       // A screen retrying while the server can't be reached writes the same problem every few seconds:

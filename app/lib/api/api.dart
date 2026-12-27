@@ -39,7 +39,10 @@ class UploadFile {
 
 /// Talks to the Dishstash server.
 class Api {
-  Api(this.baseUrl, this.token, {http.Client? client, this.kept}) : _client = client ?? http.Client();
+  Api(this.baseUrl, this.token, {http.Client? client, this.kept}) : _client = client ?? _shared;
+
+  /// One for all, so its connections are used again instead of left open when someone signs in or out.
+  static final _shared = http.Client();
 
   final String baseUrl;
   final String? token;
@@ -58,8 +61,11 @@ class Api {
     }
     if (value.isEmpty) return value;
     if (!value.startsWith('http://') && !value.startsWith('https://')) {
+      final place = value.split('/').first;
+      final six = InternetAddress.tryParse(place);
+      if (six != null && six.type == InternetAddressType.IPv6) value = '[$place]${value.substring(place.length)}';
       // https unless it's an address on the home network, where a server usually has no certificate
-      final host = value.split('/').first.split(':').first;
+      final host = Uri.tryParse('http://$value')?.host ?? '';
       value = '${isHomeAddress(host) ? 'http' : 'https'}://$value';
     }
     return value;
@@ -67,7 +73,10 @@ class Api {
 
   String imageUrl(String? path) {
     if (path == null || path.isEmpty) return '';
-    if (path.startsWith('http')) return path;
+    if (path.startsWith('http://') || path.startsWith('https://')) {
+      final uri = Uri.tryParse(path);
+      return uri != null && (uri.scheme == 'https' || isHomeAddress(uri.host)) ? path : '';
+    }
     return '$baseUrl$path';
   }
 
@@ -76,6 +85,7 @@ class Api {
   /// Anything else is on the internet and must use https.
   static bool isHomeAddress(String host) {
     final name = host.toLowerCase().replaceAll('[', '').replaceAll(']', '');
+    if (name.isEmpty) return false;
     if (name == 'localhost' || name.endsWith('.local') || name.endsWith('.lan') || name.endsWith('.home.arpa')) return true;
     final four = RegExp(r'^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$').firstMatch(name);
     if (four != null) {
@@ -103,6 +113,7 @@ class Api {
 
   Future<dynamic> get(String path, {Map<String, String>? query, Duration timeout = _timeout}) async {
     final kept = this.kept;
+    final signedIn = kept?.times; // an answer that comes after signing out isn't kept
     if (kept != null && kept.justFailed) {
       final copy = kept.answer(path, query);
       if (copy != null) return copy;
@@ -111,7 +122,7 @@ class Api {
       // with a copy to show, nobody waits 40 seconds in a shop with a bad signal
       final patience = kept?.answer(path, query) != null ? const Duration(seconds: 8) : timeout;
       final data = await _send('GET $path', () => _client.get(_uri(path, query), headers: _headers), timeout: patience);
-      kept?.remember(path, query, data);
+      if (kept?.times == signedIn) kept?.remember(path, query, data);
       return data;
     } on ApiException catch (e) {
       final copy = e.unreachable ? kept?.answer(path, query) : null;
@@ -225,16 +236,22 @@ class Api {
       throw ApiException("Your server's secure connection failed. Check the address starts with the right https or http.", 0, 'secure');
     }
     if (bytes && response.statusCode == 200) return response.bodyBytes;
-    final text = utf8.decode(response.bodyBytes);
+    final text = utf8.decode(response.bodyBytes, allowMalformed: true);
     dynamic data;
+    var ours = true;
     if (text.isNotEmpty) {
       try {
         data = jsonDecode(text);
       } on FormatException {
-        data = null;
+        ours = false;
       }
     }
     if (response.statusCode >= 200 && response.statusCode < 300) {
+      if (!ours) {
+        // a hotel's sign-in page, or a proxy's own: as good as no answer from the server
+        AppLog.warning('$what: something other than Dishstash answered', source: 'server', details: 'server $baseUrl · ${response.headers['content-type'] ?? ''}');
+        throw ApiException("Something other than your server answered. On a hotel's or shop's Wi-Fi, sign in to that Wi-Fi first.", response.statusCode, 'format');
+      }
       rememberNames(what.substring(what.indexOf(' ') + 1), data);
       final done = describeAction(what) ?? describeRead(what);
       final size = '${(response.bodyBytes.length / 1024).toStringAsFixed(1)} KB';

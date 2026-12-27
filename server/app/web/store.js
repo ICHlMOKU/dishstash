@@ -2,7 +2,7 @@
 import { useEffect, useState } from './lib.js';
 import { remember, shared } from './shared.js';
 import { browser, log, system } from './log.js';
-import { answer, keep, offline, sendTicks, wipe, withTicks } from './kept.js';
+import { answer, keep, leave, offline, sendTicks, wipe, withTicks } from './kept.js';
 
 export { shared, remember };
 
@@ -53,6 +53,7 @@ async function ask(method, path, body, { wait } = {}) {
   log.warning(`${method} ${path} failed (${response.status})`, { source: 'server', details: message });
   if (response.status === 401 && session.get()?.user) {
     wipe();
+    forget();
     session.set((now) => ({ ...now, user: null }));
     say('You were signed out. Sign in again.');
   }
@@ -116,7 +117,9 @@ export async function loadSession() {
   let now;
   try {
     now = await ask('GET', '/api/auth/status', undefined, { wait: 12000 });
-    if (now.user && remember.get('whose', now.user.id) !== now.user.id) await wipe(); // someone else used this browser
+    const whose = remember.get('whose', null);
+    if (now.user && whose != null && whose !== now.user.id) { await leave(); forget(); } // someone else used this browser
+    else if (!now.user && whose != null) { await wipe(); forget(); } // signed out meanwhile: the copy goes, until they're back
     if (now.user) remember.set('whose', now.user.id);
     keep('/api/auth/status', now);
   } catch (problem) {
