@@ -20,7 +20,7 @@ Future<void> shareInvite(BuildContext context, String path, String name, String 
   }
 }
 
-/// Who a folder or list is shared with. The owner can remove people; anyone else can leave.
+/// Who a folder or list is shared with. The owner can invite and remove people; anyone else can leave.
 /// Returns true when you left.
 Future<bool> showPeople(
   BuildContext context, {
@@ -78,18 +78,24 @@ Future<bool> showPeople(
                     )
                   : null,
             ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-            child: FilledButton.icon(
-              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
-              onPressed: () {
-                Navigator.pop(sheet, false);
-                shareInvite(context, path, name, what);
-              },
-              icon: const Icon(Icons.person_add_alt),
-              label: const Text('Invite someone'),
+          if (!isOwner)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+              child: Text('Only the owner can invite people.', style: theme.textTheme.bodySmall),
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+                onPressed: () {
+                  Navigator.pop(sheet, false);
+                  shareInvite(context, path, name, what);
+                },
+                icon: const Icon(Icons.person_add_alt),
+                label: const Text('Invite someone'),
+              ),
             ),
-          ),
         ],
       ),
     );

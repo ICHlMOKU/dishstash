@@ -12,7 +12,7 @@ export function People({ what, path, thing, onClose, onChange }) {
   const invite = () => attempt(async () => setLink((await api.post(`${path}/invite`)).url));
   return html`<${Dialog} title=${`Share ${thing.name}`} onClose=${onClose}><div class="people">${thing.members.map((person) => html`<div key=${person.id}><${Avatar} name=${person.display_name} /><span><strong>${person.display_name}</strong><small>${person.is_owner ? 'Owner' : 'Can add and take out'}</small></span>
       ${owner && !person.is_owner && person.id !== me && html`<${IconButton} icon="x" size=${18} label=${`Remove ${person.display_name}`} onClick=${() => attempt(async () => { await api.delete(`${path}/members/${person.id}`); onChange(); })} />`}</div>`)}</div>
-    ${link ? html`<p>Send this link to someone. It works for 14 days, and lets them make an account here if they don't have one.</p><div class="copy"><input readonly value=${link} aria-label="Invite link" onFocus=${(event) => event.target.select()} />
+    ${!owner ? html`<p>Only ${thing.members.find((person) => person.is_owner)?.display_name ?? 'the owner'}, who owns this ${what}, can invite people.</p>` : link ? html`<p>Send this link to someone. It works for 14 days, and lets them make an account here if they don't have one.</p><div class="copy"><input readonly value=${link} aria-label="Invite link" onFocus=${(event) => event.target.select()} />
       <${Button} kind="main" icon="copy" onClick=${async () => say(await copyText(link) ? 'Link copied.' : 'Select the link and copy it.')}>Copy</${Button}></div>`
       : html`<p>Everyone you invite sees the same ${what} and can change what's in it.</p><${Button} kind="main" icon="link" onClick=${invite}>Make an invite link</${Button}>`}</${Dialog}>`;
 }

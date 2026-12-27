@@ -3,6 +3,12 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.28.1] - 2026-12-28
+
+### Changed
+- **Only the owner of a shared folder or grocery list can invite people** to it. Everyone in it can still see it and
+  add to it. Invite links made by anyone else have stopped working.
+
 ## [1.28.0] - 2026-12-28
 
 A check-up of the whole of Dishstash by a second pair of eyes, and everything it found put right. Update the server and the

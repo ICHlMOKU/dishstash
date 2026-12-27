@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dishstash/api/api.dart';
+import 'package:dishstash/api/models.dart';
 import 'package:dishstash/native.dart';
 import 'package:dishstash/screens/incoming.dart';
 import 'package:dishstash/state/app_state.dart';
@@ -10,6 +11,7 @@ import 'package:dishstash/util/app_log.dart';
 import 'package:dishstash/util/kept.dart';
 import 'package:dishstash/util/kept_image.dart';
 import 'package:dishstash/widgets/common.dart';
+import 'package:dishstash/widgets/people_sheet.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -134,6 +136,33 @@ void main() {
     expect(text, isNot(contains('SIGNED12345')));
     expect(text, isNot(contains('abcdefghijklmn')));
     expect(text, contains('/images/a.jpg?t=[hidden]'));
+  });
+
+  testWidgets('only the owner of a folder or a list can invite', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final state = AppState();
+    final people = [
+      Person(id: 1, displayName: 'Sam', username: 'sam', isOwner: true),
+      Person(id: 2, displayName: 'Alex', username: 'alex', isOwner: false),
+    ];
+    for (final owner in [true, false]) {
+      await tester.pumpWidget(AppScope(
+        state: state,
+        child: MaterialApp(
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showPeople(context, path: '/api/lists/1', name: 'Groceries', what: 'list', people: people, isOwner: owner),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      expect(find.text('Invite someone'), owner ? findsOneWidget : findsNothing);
+      expect(find.text('Only the owner can invite people.'), owner ? findsNothing : findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    }
   });
 
   testWidgets('a password is typed as dots, and shown when asked', (tester) async {

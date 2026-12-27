@@ -152,7 +152,7 @@ def remove_recipe(folder_id: int, recipe_id: int, user=Depends(auth.current_user
 
 @router.post("/folders/{folder_id}/invite")
 def invite(folder_id: int, request: Request, user=Depends(auth.current_user)):
-    store.require_folder(folder_id, user["id"])
+    store.require_folder(folder_id, user["id"], owner_only=True)
     code = create_invite("folder", folder_id, user["id"])
     return {"code": code, "url": f"{public_base(request)}/join/{code}"}
 

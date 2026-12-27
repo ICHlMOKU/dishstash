@@ -224,6 +224,24 @@ def test_what_was_shared_is_gone_when_someone_is_taken_out(two):
     assert omar.get(f"/api/recipes/{put['recipe_id']}").status_code == 200, "the copy is theirs"
 
 
+@pytest.mark.parametrize("kind, place", [("folder", "folders"), ("list", "lists")])
+def test_only_the_owner_invites(two, kind, place):
+    mina, omar = two
+    thing = mina.post(f"/api/{place}", json={"name": "Together"}).json()["id"]
+    code = mina.post(f"/api/{place}/{thing}/invite").json()["code"]
+    assert omar.post(f"/api/{place}/{thing}/invite").status_code == 404, "not theirs at all yet"
+    assert omar.post(f"/api/invites/{code}/accept").status_code == 200
+    said = omar.post(f"/api/{place}/{thing}/invite")
+    assert said.status_code == 403 and "owner" in said.json()["detail"]
+    # a link a member made before this rule
+    db.execute("INSERT INTO invites (code, kind, target_id, created_by, created_at, expires_at) VALUES ('made-by-a-member', ?, ?, ?, ?, '2099-01-01T00:00:00Z')",
+               (kind, thing, omar.id, db.now()))
+    assert omar.get("/api/invites/made-by-a-member").status_code == 404
+    assert omar.post("/api/invites/made-by-a-member/accept").status_code == 404
+    assert omar.get("/join/made-by-a-member").status_code == 404
+    assert mina.get(f"/api/invites/{code}").status_code == 200, "the owner's own still works"
+
+
 # what the AI may be used for ------------------------------------------------------------------------------------------
 
 def test_reading_aloud_has_room_for_a_recipe_but_not_for_everything(two, monkeypatch):

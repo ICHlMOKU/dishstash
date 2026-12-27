@@ -166,7 +166,7 @@ class _FolderScreenState extends State<FolderScreen> {
       appBar: AppBar(
         title: Text(folder?.name ?? '', style: theme.textTheme.titleLarge),
         actions: [
-          if (folder != null)
+          if (folder != null && folder.isOwner)
             IconButton(
               tooltip: 'Invite someone',
               icon: const Icon(Icons.person_add_alt),

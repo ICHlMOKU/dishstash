@@ -31,7 +31,8 @@ def load_invite(code: str):
     if row["expires_at"] < db.now():
         return None
     table = "folders" if row["kind"] == "folder" else "grocery_lists"
-    if db.one(f"SELECT 1 FROM {table} WHERE id = ?", (row["target_id"],)) is None:
+    # only the owner invites: links other people made before 1.28.1 have stopped working
+    if db.one(f"SELECT 1 FROM {table} WHERE id = ? AND owner_id = ?", (row["target_id"], row["created_by"])) is None:
         return None
     return row
 

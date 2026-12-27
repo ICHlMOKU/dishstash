@@ -309,7 +309,7 @@ def clear(list_id: int, body: ClearBody, user=Depends(auth.current_user)):
 
 @router.post("/lists/{list_id}/invite")
 def invite(list_id: int, request: Request, user=Depends(auth.current_user)):
-    store.require_list(list_id, user["id"])
+    store.require_list(list_id, user["id"], owner_only=True)
     code = create_invite("list", list_id, user["id"])
     return {"code": code, "url": f"{public_base(request)}/join/{code}"}
 

@@ -310,7 +310,7 @@ class _GroceriesTabState extends State<GroceriesTab> with WidgetsBindingObserver
                       ),
                     ),
                   ),
-                  if (list != null)
+                  if (list != null && list.isOwner)
                     IconButton(
                       tooltip: 'Invite someone',
                       icon: const Icon(Icons.person_add_alt),
