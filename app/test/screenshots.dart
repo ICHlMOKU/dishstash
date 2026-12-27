@@ -515,6 +515,9 @@ http.Client _fakeServer() {
       body = {'added': (sent['indexes'] as List?)?.length ?? 7};
     } else if (path == '/api/recipes') {
       body = _library;
+    } else if (path.endsWith('/ask')) {
+      _questions.add(jsonDecode(request.body) as Map<String, dynamic>);
+      body = {'answer': 'Yes. Use the same amount of plain yogurt, and take the pan off the heat first so it does not split.'};
     } else if (path == '/api/recipes/9/moments') {
       if (request.method == 'POST') _looking = true;
       final done = _looking && request.method == 'GET';
@@ -543,9 +546,6 @@ http.Client _fakeServer() {
       body = {'foods': _pantry};
     } else if (path == '/api/plan/evenings') {
       body = {'evenings': <Object>[]};
-    } else if (path.endsWith('/ask')) {
-      _questions.add(jsonDecode(request.body) as Map<String, dynamic>);
-      body = {'answer': 'Yes. Use the same amount of plain yogurt, and take the pan off the heat first so it does not split.'};
     } else if (path == '/api/plan/ideas') {
       final ask = jsonDecode(request.body) as Map<String, dynamic>;
       _planAsks.add(ask);
