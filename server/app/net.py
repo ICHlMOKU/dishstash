@@ -99,12 +99,13 @@ def check_url(url: str) -> None:
     """Refuse a link before trying it: not http(s), no host, or a host on a private or home network."""
     try:
         parsed = urlparse(url)
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
     except ValueError as exc:
         raise Blocked("That link isn't a web address.") from exc
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         raise Blocked("Only web links (http or https) can be imported.")
     host = parsed.hostname
-    addresses = _resolve(host, parsed.port or (443 if parsed.scheme == "https" else 80))
+    addresses = _resolve(host, port)
     if addresses and not all(public_ip(a) for a in addresses):
         raise Blocked(f"{host} is a private or home-network address. Dishstash only opens public web pages.")
 

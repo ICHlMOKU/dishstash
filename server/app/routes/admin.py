@@ -67,9 +67,10 @@ LOGIN_DOMAINS = {"instagram": ".instagram.com", "tiktok": ".tiktok.com", "facebo
 @router.get("/users")
 def users(user=Depends(auth.admin_user)):
     rows = db.all_rows(
-        "SELECT u.id, u.username, u.display_name, u.is_admin, u.created_at, u.ai_daily_limit, u.storage_limit_mb, "
+        "SELECT u.id, u.username, u.display_name, u.is_admin, u.created_at, u.ai_daily_limit, u.storage_limit_mb, u.ai_source, u.ai_allowed, "
         "(SELECT COUNT(*) FROM recipes r WHERE r.owner_id = u.id) AS recipe_count FROM users u ORDER BY u.created_at"
     )
+    used, space = quota.everyone_today(), quota.everyone_storage()
     return [
         {
             "id": r["id"],
@@ -79,11 +80,11 @@ def users(user=Depends(auth.admin_user)):
             "recipe_count": r["recipe_count"],
             "is_you": r["id"] == user["id"],
             "ai_daily_limit": r["ai_daily_limit"],
-            "ai_used_today": quota.ai_used_today(r["id"]),
+            "ai_used_today": used.get(r["id"], 0),
             "storage_limit_mb": r["storage_limit_mb"],
-            "storage_used_bytes": quota.storage_used(r["id"]),
-            "ai_source": ai_providers.source_of(r["id"]),
-            "ai_allowed": ai_providers.allowed(r["id"]),
+            "storage_used_bytes": space.get(r["id"], 0),
+            "ai_source": "own" if r["ai_source"] == "own" and not r["is_admin"] else "server",
+            "ai_allowed": bool(r["is_admin"] or r["ai_allowed"]),
         }
         for r in rows
     ]

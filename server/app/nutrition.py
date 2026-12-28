@@ -275,22 +275,27 @@ def status(recipe_id: int) -> dict:
         return dict(_jobs.get(recipe_id) or {"status": "idle", "message": ""})
 
 
-def start(recipe_id: int, recipe: dict, user_id: int | None = None) -> dict:
+def start(recipe_id: int, recipe: dict, user_id: int | None = None, refund=lambda: None) -> dict:
+    """[refund] is called when nothing comes of it, or somebody else's is already on its way."""
     with _jobs_lock:
-        if (_jobs.get(recipe_id) or {}).get("status") == "working":
-            return dict(_jobs[recipe_id])
-        _jobs[recipe_id] = {"status": "working", "message": ""}
-    _workers.submit(_run_for, recipe_id, recipe, user_id)
+        going = dict(_jobs.get(recipe_id) or {})
+        if going.get("status") != "working":
+            _jobs[recipe_id] = {"status": "working", "message": ""}
+    if going.get("status") == "working":
+        refund()
+        return going
+    _workers.submit(_run_for, recipe_id, recipe, user_id, refund)
     return status(recipe_id)
 
 
-def _run_for(recipe_id: int, recipe: dict, user_id: int | None) -> None:
+def _run_for(recipe_id: int, recipe: dict, user_id: int | None, refund=lambda: None) -> None:
     """Work it out with the AI of the person who asked (theirs or the server's)."""
     try:
         with ai_providers.acting_for(user_id):
-            _run(recipe_id, recipe)
+            _run(recipe_id, recipe, refund)
     except Exception as exc:  # the app is waiting for an answer, whatever went wrong
         log.exception("Nutrition for recipe %s failed", recipe_id)
+        refund()
         _done(recipe_id, "failed", f"Couldn't work out nutrition ({exc.__class__.__name__}).")
     finally:
         db.reset_connection()
@@ -303,17 +308,14 @@ def _done(recipe_id: int, state: str, message: str = "") -> None:
         _jobs[recipe_id] = {"status": state, "message": message}
 
 
-def _run(recipe_id: int, recipe: dict) -> None:
+def _run(recipe_id: int, recipe: dict, refund=lambda: None) -> None:
     started = time.monotonic()
     try:
         estimate = work_out(recipe)
     except ai.AIUnavailable as exc:
         log.warning("Nutrition for recipe %s failed: %s", recipe_id, exc)
+        refund()
         _done(recipe_id, "failed", str(exc))
-        return
-    except Exception as exc:  # a bug must not leave the app waiting forever
-        log.exception("Nutrition for recipe %s failed", recipe_id)
-        _done(recipe_id, "failed", f"Couldn't work out nutrition ({exc.__class__.__name__}).")
         return
     kept = db.one("SELECT ingredients, servings FROM recipes WHERE id = ?", (recipe_id,))
     if kept is None or json.loads(kept["ingredients"] or "[]") != recipe["ingredients"] or kept["servings"] != recipe["servings"]:

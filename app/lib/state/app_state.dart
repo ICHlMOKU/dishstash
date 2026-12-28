@@ -425,6 +425,7 @@ class AppState extends ChangeNotifier {
 
   /// The app is on the screen again.
   void cameBack() {
+    _serverKeeps = true; // it may have been updated, or only been starting, when it said it couldn't
     final since = _sending;
     if (since == null || !signedIn) return;
     if (DateTime.now().difference(since) > const Duration(hours: 1)) _sending = null;

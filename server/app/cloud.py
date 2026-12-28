@@ -112,6 +112,10 @@ def clean_endpoint(endpoint: str) -> str:
     endpoint = endpoint.strip().rstrip("/")
     if endpoint and not endpoint.startswith(("http://", "https://")):
         endpoint = "https://" + endpoint
+    try:
+        urlparse(endpoint).port
+    except ValueError as exc:
+        raise CloudError("That storage address isn't a web address.") from exc
     return endpoint
 
 
@@ -265,6 +269,16 @@ def store_of(kind: str, name: str) -> str | None:
     return row["store"] if row else None
 
 
+def server_size(kind: str, name: str) -> int:
+    """What this file takes in the server's cloud storage; nothing when it isn't there."""
+    row = _row(kind, name)
+    return int(row["size"] or 0) if row and row["store"] == "server" else 0
+
+
+def server_sizes() -> dict[tuple[str, str], int]:
+    return {(row["kind"], row["name"]): int(row["size"] or 0) for row in db.all_rows("SELECT kind, name, size FROM cloud_files WHERE store = 'server'")}
+
+
 def _row(kind: str, name: str):
     return db.one("SELECT store, ref, size FROM cloud_files WHERE kind = ? AND name = ?", (kind, name))
 
@@ -383,7 +397,7 @@ def _send(cfg: Config, method: str, key: str, content=b"", payload_hash: str = E
     try:
         with httpx.Client(timeout=timeout) as client:
             return client.request(method, _url(cfg, key), content=content, headers=sent)
-    except httpx.HTTPError as exc:
+    except (httpx.HTTPError, httpx.InvalidURL) as exc:
         raise CloudError(f"Couldn't reach the storage at {cfg.host} ({exc.__class__.__name__}).") from exc
 
 
@@ -469,7 +483,7 @@ def _s3_download(cfg: Config, key: str, path: Path) -> None:
                     response.read()
                     raise _explain(cfg, response)
                 drives.save_stream(response, path)
-    except httpx.HTTPError as exc:
+    except (httpx.HTTPError, httpx.InvalidURL) as exc:
         raise CloudError(f"Couldn't reach the storage at {cfg.host} ({exc.__class__.__name__}).") from exc
 
 
@@ -506,7 +520,7 @@ def _s3_list_keys(cfg: Config, prefix: str) -> list[tuple[str, int]]:
         try:
             with httpx.Client(timeout=60.0) as client:
                 response = client.request("GET", url, headers=sent)
-        except httpx.HTTPError as exc:
+        except (httpx.HTTPError, httpx.InvalidURL) as exc:
             raise CloudError(f"Couldn't reach the storage at {cfg.host} ({exc.__class__.__name__}).") from exc
         if response.status_code >= 300:
             raise _explain(cfg, response)

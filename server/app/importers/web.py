@@ -56,7 +56,7 @@ def fetch(url: str) -> tuple[str, str]:
         raise ImportFailed(str(exc)) from exc
     except net.TooBig as exc:
         raise ImportFailed("That web page is too big to read.") from exc
-    except httpx.HTTPError as exc:
+    except (httpx.HTTPError, httpx.InvalidURL) as exc:
         raise ImportFailed(net.blocked_reason(exc) or f"Couldn't open that link: {exc}") from exc
     return final_url, body.decode(encoding, errors="replace")
 

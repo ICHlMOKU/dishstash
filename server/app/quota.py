@@ -20,7 +20,7 @@ _ai_ok = contextvars.ContextVar("ai_ok", default=True)
 _videos_ok = contextvars.ContextVar("videos_ok", default=True)
 _ai_used = contextvars.ContextVar("ai_used", default=False)
 _whose: contextvars.ContextVar[int | None] = contextvars.ContextVar("whose", default=None)  # whose import it is
-_taken = contextvars.ContextVar("taken", default=False)  # it has its one AI use already
+_taken: contextvars.ContextVar[str] = contextvars.ContextVar("taken", default="")  # the day its one AI use was taken
 _notes: contextvars.ContextVar[tuple] = contextvars.ContextVar("notes", default=())
 
 
@@ -37,19 +37,32 @@ def ai_used_today(user_id: int) -> int:
     return row["count"] if row else 0
 
 
+def everyone_today() -> dict[int, int]:
+    return {row["user_id"]: row["count"] for row in db.all_rows("SELECT user_id, count FROM ai_usage WHERE day = ?", (today(),))}
+
+
 def storage_used(user_id: int) -> int:
     """Bytes taken by this person's recipe photos and videos, on the server or in the server's cloud storage.
-    What they keep in their own Google Drive, Dropbox or OneDrive doesn't count: that space is theirs."""
-    total = 0
-    own = f"user:{user_id}"
-    for row in db.all_rows("SELECT image, video FROM recipes WHERE owner_id = ?", (user_id,)):
+    What is kept in anyone's own Google Drive, Dropbox or OneDrive doesn't count: that space is theirs."""
+    return _space(db.all_rows("SELECT owner_id, image, video FROM recipes WHERE owner_id = ?", (user_id,)), cloud.server_size).get(user_id, 0)
+
+
+def everyone_storage() -> dict[int, int]:
+    sizes = cloud.server_sizes()
+    return _space(db.all_rows("SELECT owner_id, image, video FROM recipes"), lambda kind, name: sizes.get((kind, name), 0))
+
+
+def _space(rows, in_cloud) -> dict[int, int]:
+    total: dict[int, int] = {}
+    for row in rows:
         for kind, folder, name in (("images", db.IMAGE_DIR, row["image"]), ("videos", db.VIDEO_DIR, row["video"])):
             if name:
                 try:
-                    total += (folder / name).stat().st_size
+                    size = (folder / name).stat().st_size
                 except OSError:
-                    if cloud.store_of(kind, name) != own:
-                        total += cloud.size_of(kind, name) or 0  # moved to the cloud
+                    # moved to the cloud; a copy of someone's recipe can still use the file in their own storage
+                    size = in_cloud(kind, name)
+                total[row["owner_id"]] = total.get(row["owner_id"], 0) + size
     return total
 
 
@@ -80,26 +93,27 @@ def storage_full(user_id: int) -> bool:
     return storage_used(user_id) >= person["storage_limit_mb"] * 1024 * 1024
 
 
-def count_ai(user_id: int) -> None:
+def count_ai(user_id: int, day: str | None = None) -> None:
     db.execute(
         "INSERT INTO ai_usage (user_id, day, count) VALUES (?, ?, 1) "
         "ON CONFLICT(user_id, day) DO UPDATE SET count = count + 1",
-        (user_id, today()),
+        (user_id, day or today()),
     )
 
 
-def take_ai(user_id: int) -> str | None:
+def take_ai(user_id: int, day: str | None = None) -> str | None:
     """Count one AI use before it happens, so many asked for at once can't slip past the day's limit. Why not, when
     the limit is used up. give_back_ai() when the AI didn't answer."""
     with db.transaction():
         refusal = ai_refusal(user_id)
         if refusal is None:
-            count_ai(user_id)
+            count_ai(user_id, day)
     return refusal
 
 
-def give_back_ai(user_id: int) -> None:
-    db.execute("UPDATE ai_usage SET count = count - 1 WHERE user_id = ? AND day = ?", (user_id, today()))
+def give_back_ai(user_id: int, day: str | None = None) -> None:
+    """[day]: the one it was taken on, for work that can go on past midnight."""
+    db.execute("UPDATE ai_usage SET count = count - 1 WHERE user_id = ? AND day = ?", (user_id, day or today()))
     db.execute("DELETE FROM ai_usage WHERE user_id = ? AND count <= 0", (user_id,))
 
 
@@ -111,7 +125,7 @@ def begin_import(user_id: int) -> None:
     _videos_ok.set(not full)
     _ai_used.set(False)
     _whose.set(user_id)
-    _taken.set(False)
+    _taken.set("")
     _notes.set(())
     if refusal or full:
         person = _person(user_id)
@@ -127,18 +141,25 @@ def ai_ok() -> bool:
     user_id = _whose.get()
     if user_id is None or _taken.get() or not _ai_ok.get():
         return _ai_ok.get()
-    if take_ai(user_id):
+    day = today()
+    if take_ai(user_id, day):
         _ai_ok.set(False)
         return False
-    _taken.set(True)
+    _taken.set(day)
     return True
 
 
+def refund():
+    """Gives back this import's AI use when called, also later and from another thread."""
+    user_id, day = _whose.get(), _taken.get()
+    return lambda: give_back_ai(user_id, day) if day else None
+
+
 def end_import(used: bool) -> None:
-    if _taken.get() and not used:
-        give_back_ai(_whose.get())
+    if not used:
+        refund()()
     _whose.set(None)
-    _taken.set(False)
+    _taken.set("")
 
 
 def videos_ok() -> bool:

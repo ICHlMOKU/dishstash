@@ -9,7 +9,7 @@ import '../api/api.dart';
 import 'app_log.dart';
 
 class StepVoice {
-  StepVoice(this._api, this._recipeId, this._language);
+  StepVoice(this._api, this._recipeId, this._language, {this.rest = const Duration(seconds: 30)});
 
   final Api _api;
   final int _recipeId;
@@ -17,19 +17,27 @@ class StepVoice {
   final Map<String, Future<Uint8List?>> _fetched = {};
   bool _none = false;
 
+  /// How long the phone's own voice reads at once after the AI's failed, so a busy AI isn't waited for at every step.
+  final Duration rest;
+  DateTime _again = DateTime(2000);
+
   /// The sound of [text], or null when the phone has to read it itself.
   Future<Uint8List?> fetch(String text) {
     if (_none || text.trim().isEmpty) return Future.value();
-    return _fetched[text] ??= _ask(text);
+    final known = _fetched[text];
+    if (known != null) return known;
+    if (DateTime.now().isBefore(_again)) return Future.value();
+    return _fetched[text] = _ask(text);
   }
 
   Future<Uint8List?> _ask(String text) async {
     try {
       return await _api.postForBytes('/api/recipes/$_recipeId/speech', {'text': text, 'language': _language}, const Duration(seconds: 60));
     } on ApiException catch (e) {
-      // asked again next time, unless there simply is no such voice here
+      // asked again a little later, unless there simply is no such voice here: a server from before it, or no AI that has one
       unawaited(Future<void>.microtask(() => _fetched.remove(text)));
-      if (const [404, 405, 429, 503].contains(e.status)) {
+      _again = DateTime.now().add(rest);
+      if (e.status == 404 || e.status == 405 || (e.status == 503 && e.message.contains('switched on'))) {
         _none = true;
         AppLog.info("Hands-free uses the phone's own voice: ${e.message}");
       }

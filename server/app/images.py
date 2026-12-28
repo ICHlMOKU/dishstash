@@ -72,7 +72,7 @@ def download(url: str, referer: str | None = None) -> str | None:
     except net.TooBig:
         log.info("Image at %s is too big", url)
         return None
-    except httpx.HTTPError as exc:
+    except (httpx.HTTPError, httpx.InvalidURL) as exc:
         log.info("Image download failed for %s: %s", url, net.blocked_reason(exc) or exc)
         return None
 

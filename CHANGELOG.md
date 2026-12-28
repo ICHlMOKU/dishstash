@@ -3,6 +3,26 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.28.3] - 2026-12-29
+
+A third check-up. Every address of the server is now tested by itself with thousands of wrong values, and as someone who
+shouldn't get in, each time a new version is made.
+
+### Security
+- Someone in a shared folder who uses their own AI can't put what it says on your recipe any more. They can save a copy.
+
+### Fixed
+- **OneDrive and Dropbox stay connected.** Two photos or videos asked for at the same moment could make the service close the
+  sign-in.
+- **An AI use is given back when the AI fails**: for nutrition, the steps in a video and reading aloud too, and around midnight.
+- **Hands-free in the app:** when the AI voice fails once, the phone's own voice takes over and the AI voice comes back later.
+  Before, it stayed away until you left the recipe.
+- A copy of someone's recipe no longer counts the video in their own cloud storage against your space.
+- Wrong or damaged data sent to the server is refused with a clear answer, instead of an error or a recipe without its steps.
+- The same link shared twice at once is saved once, and so is a copy tapped twice.
+- After the server was updated, the app keeps its offline copy again without being restarted.
+- The recipe list and the People page ask the server's database far less, which helps with thousands of recipes.
+
 ## [1.28.2] - 2026-12-29
 
 A second check-up, and what it found put right. Update the server and the app together.

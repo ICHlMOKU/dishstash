@@ -90,7 +90,10 @@ class Connection(BaseModel):
 async def connect(body: Connection, user=Depends(auth.admin_user)):
     """Check the bucket really takes a file (write, read back, delete); when it does, save the connection."""
     saved = cloud.config()
-    endpoint = cloud.clean_endpoint(body.endpoint)
+    try:
+        endpoint = cloud.clean_endpoint(body.endpoint)
+    except cloud.CloudError as exc:
+        raise HTTPException(400, str(exc)) from exc
     cfg = cloud.Config(
         provider=body.provider if body.provider in cloud.S3_PROVIDERS else "s3",
         endpoint=endpoint,
@@ -120,7 +123,7 @@ class Choices(BaseModel):
 @router.put("/storage")
 def change_storage(body: Choices, user=Depends(auth.admin_user)):
     if body.limit_gb is not None:
-        if body.limit_gb <= 0 or body.limit_gb > 100000:
+        if not 0 < body.limit_gb <= 100000:
             raise HTTPException(400, "Type the limit in GB, for example 10.")
         settings.put("cloud_limit_gb", f"{body.limit_gb:g}")
         settings.put("cloud_full", "false")
@@ -346,7 +349,7 @@ class MyChoices(BaseModel):
 async def change_my_storage(body: MyChoices, user=Depends(auth.current_user)):
     store = f"user:{user['id']}"
     if body.limit_gb is not None:
-        if body.limit_gb < 0 or body.limit_gb > 100000:
+        if not 0 <= body.limit_gb <= 100000:
             raise HTTPException(400, "Type the limit in GB, for example 5, or 0 for no limit.")
         cloud.set_limit(store, body.limit_gb)
         log.info("%s's own storage limit: %s", user["display_name"], f"{body.limit_gb:g} GB" if body.limit_gb else "none")

@@ -85,8 +85,8 @@ def languages(row) -> list[str]:
         "SELECT language FROM recipe_translations WHERE recipe_id = ? AND made_from = ? ORDER BY language", (row["id"], made_from))]
 
 
-def make(row, language: str) -> dict:
-    """Ask the AI, check nothing was left out, keep it."""
+def make(row, language: str, keep: bool = True) -> dict:
+    """Ask the AI, check nothing was left out, and [keep] it with the recipe for everyone who reads it."""
     ingredients, steps, made_from = _source(row)
     headings = list(dict.fromkeys(line["group"] for line in [*ingredients, *steps] if line.get("group")))
     lines = [line["text"] for line in ingredients] + [line["text"] for line in steps] + headings
@@ -123,12 +123,13 @@ def make(row, language: str) -> dict:
         "ingredients": [{"text": said[i + 1], "group": names.get(line.get("group"))} for i, line in enumerate(ingredients)],
         "steps": [{"text": said[len(ingredients) + i + 1], "group": names.get(line.get("group"))} for i, line in enumerate(steps)],
     }
-    db.execute(
-        "INSERT INTO recipe_translations (recipe_id, language, data, made_from, created_at) VALUES (?, ?, ?, ?, ?) "
-        "ON CONFLICT(recipe_id, language) DO UPDATE SET data = excluded.data, made_from = excluded.made_from, "
-        "created_at = excluded.created_at",
-        (row["id"], language, json.dumps(result, ensure_ascii=False), made_from, db.now()),
-    )
+    if keep:
+        db.execute(
+            "INSERT INTO recipe_translations (recipe_id, language, data, made_from, created_at) VALUES (?, ?, ?, ?, ?) "
+            "ON CONFLICT(recipe_id, language) DO UPDATE SET data = excluded.data, made_from = excluded.made_from, "
+            "created_at = excluded.created_at",
+            (row["id"], language, json.dumps(result, ensure_ascii=False), made_from, db.now()),
+        )
     log.info("Translated recipe %s into %s (%s lines)\n\"%s\" → \"%s\" · %s ingredients · %s steps · try %s · %.1f s",
              row["id"], LANGUAGES[language], len(lines), row["title"], result["title"], len(ingredients), len(steps), attempt,
              time.monotonic() - started)

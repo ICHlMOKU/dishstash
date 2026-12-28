@@ -161,7 +161,7 @@ def get_own_recipe(recipe_id: int, user_id: int):
 
 def _clean_lines(items) -> list[dict]:
     out = []
-    for item in items or []:
+    for item in items if isinstance(items, list) else []:
         if isinstance(item, str):
             text, group = item, None
         elif isinstance(item, dict):
@@ -179,9 +179,9 @@ def _clean_lines(items) -> list[dict]:
 def _int_or_none(value):
     try:
         number = int(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
-    return number if number > 0 else None
+    return number if 0 < number < 1_000_000 else None
 
 
 def recipe_values(data: dict) -> dict:
@@ -287,9 +287,10 @@ def my_copy(row, user_id: int) -> int:
     if row["owner_id"] == user_id:
         return row["id"]
     link = web_link(row["source_url"])
-    before = db.one("SELECT id FROM recipes WHERE owner_id = ? AND title = ? AND source_url = ?" + ("" if link else " AND ingredients = ?"),
-                    (user_id, row["title"], link, *(() if link else (row["ingredients"],))))
-    return before["id"] if before else copy_recipe(row, user_id)
+    with db.transaction():  # two taps make one copy
+        before = db.one("SELECT id FROM recipes WHERE owner_id = ? AND title = ? AND source_url = ?" + ("" if link else " AND ingredients = ?"),
+                        (user_id, row["title"], link, *(() if link else (row["ingredients"],))))
+        return before["id"] if before else copy_recipe(row, user_id)
 
 
 # folders ------------------------------------------------------------------

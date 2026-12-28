@@ -276,7 +276,7 @@ def _instagram_embed(url: str) -> Post | None:
     try:
         with _client() as client:
             response = _get(client, embed_url, EMBED_HEADERS)
-    except httpx.HTTPError:
+    except (httpx.HTTPError, httpx.InvalidURL):
         return None
     if response.status_code != 200:
         log.info("Instagram embed page for %s answered %s", code, response.status_code)
@@ -355,7 +355,7 @@ def _facebook_page(url: str) -> Post | None:
             if jar is not None:
                 client.cookies = jar
             response = _get(client, url, BROWSER_HEADERS)
-    except httpx.HTTPError as exc:
+    except (httpx.HTTPError, httpx.InvalidURL) as exc:
         log.info("Facebook page %s couldn't be read: %s", url, exc)
         return None
     if response.status_code != 200:
@@ -404,7 +404,7 @@ def _open_graph(url: str, platform: str) -> Post | None:
     try:
         with net.client(timeout=20.0, headers=headers) as client:
             response = _get(client, url)
-    except httpx.HTTPError:
+    except (httpx.HTTPError, httpx.InvalidURL):
         return None
     if response.status_code != 200:
         return None
@@ -449,7 +449,7 @@ def _tiktok_oembed(url: str) -> Post | None:
     try:
         with _client() as client:
             response = _get(client, f"https://www.tiktok.com/oembed?url={quote(url, safe='')}")
-    except httpx.HTTPError as exc:
+    except (httpx.HTTPError, httpx.InvalidURL) as exc:
         log.info("TikTok's oEmbed couldn't be reached for %s: %s", url, net.blocked_reason(exc) or exc)
         return None
     if response.status_code != 200:
@@ -508,7 +508,7 @@ def resolve_short_link(url: str) -> str:
         if "/login" in urlparse(resolved).path:
             return url
         return resolved
-    except httpx.HTTPError:
+    except (httpx.HTTPError, httpx.InvalidURL):
         return url
 
 

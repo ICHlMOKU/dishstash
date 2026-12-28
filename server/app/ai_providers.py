@@ -382,7 +382,7 @@ def _send(provider: Provider, method: str, url: str, timeout: float, **kwargs) -
     """One request to an AI's web API, with its failures put in plain words."""
     try:
         response = _request(provider, method, url, timeout, **kwargs)
-    except httpx.HTTPError as exc:
+    except (httpx.HTTPError, httpx.InvalidURL) as exc:
         raise AIUnavailable(f"couldn't reach {provider.name} ({exc.__class__.__name__})") from exc
     if response.status_code in (401, 403) or (
         # Gemini answers a wrong key with 400 and the reason API_KEY_INVALID.
@@ -419,7 +419,7 @@ def _can(url: str, model: str, what: str, owner: int | None = None) -> bool:
         try:
             response = _request(Provider("ollama", url=url, owner=owner), "POST", url.rstrip("/") + "/api/show", 15.0, json={"model": model})
             _capabilities[key] = list(response.json().get("capabilities") or [])
-        except (AIUnavailable, httpx.HTTPError, ValueError, AttributeError, TypeError):
+        except (AIUnavailable, httpx.HTTPError, httpx.InvalidURL, ValueError, AttributeError, TypeError):
             return False
     return what in _capabilities[key]
 
@@ -459,7 +459,7 @@ def _ask_ollama(provider: Provider, prompt: str, schema: dict, timeout: float, s
         payload["think"] = False
     try:
         response = _request(provider, "POST", url, timeout, json=payload)
-    except httpx.HTTPError as exc:
+    except (httpx.HTTPError, httpx.InvalidURL) as exc:
         raise AIUnavailable(f"couldn't reach Ollama at {provider.url}: {exc}") from exc
     if response.status_code != 200:
         raise AIUnavailable(f"Ollama answered with an error ({response.status_code}): {response.text[:200]}")

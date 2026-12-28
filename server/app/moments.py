@@ -208,12 +208,16 @@ def status(recipe_id: int) -> dict:
         return dict(_jobs.get(recipe_id) or {"status": "idle", "message": ""})
 
 
-def start(recipe_id: int, user_id: int) -> dict:
+def start(recipe_id: int, user_id: int, refund=lambda: None) -> dict:
+    """[refund] is called when nothing comes of it, or somebody else's is already on its way."""
     with _jobs_lock:
-        if (_jobs.get(recipe_id) or {}).get("status") == "working":
-            return dict(_jobs[recipe_id])
-        _jobs[recipe_id] = {"status": "working", "message": ""}
-    _line.submit(_run, recipe_id, user_id)
+        going = dict(_jobs.get(recipe_id) or {})
+        if going.get("status") != "working":
+            _jobs[recipe_id] = {"status": "working", "message": ""}
+    if going.get("status") == "working":
+        refund()
+        return going
+    _line.submit(_run, recipe_id, user_id, refund)
     return status(recipe_id)
 
 
@@ -224,12 +228,13 @@ def _done(recipe_id: int, state: str, message: str = "") -> None:
         _jobs[recipe_id] = {"status": state, "message": message}
 
 
-def _run(recipe_id: int, user_id: int) -> None:
+def _run(recipe_id: int, user_id: int, refund=lambda: None) -> None:
     began = time.monotonic()
     try:
         row = db.one("SELECT title, video, steps FROM recipes WHERE id = ?", (recipe_id,))
         steps = [step["text"] for step in json.loads(row["steps"] or "[]")] if row else []
         if not row or not row["video"] or not steps:
+            refund()
             _done(recipe_id, "failed", "This recipe has no video or no steps.")
             return
         with ai_providers.acting_for(user_id):
@@ -242,9 +247,11 @@ def _run(recipe_id: int, user_id: int) -> None:
         _done(recipe_id, "done", "" if count else "The steps couldn't be found in this video.")
     except ai.AIUnavailable as exc:
         log.warning("The steps of recipe %s weren't found in its video: %s", recipe_id, exc)
+        refund()
         _done(recipe_id, "failed", str(exc))
     except Exception as exc:  # a bug must not leave the app waiting forever
         log.exception("Finding the steps of recipe %s in its video failed", recipe_id)
+        refund()
         _done(recipe_id, "failed", f"Couldn't look through the video ({exc.__class__.__name__}).")
     finally:
         db.reset_connection()

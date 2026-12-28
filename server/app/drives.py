@@ -215,16 +215,27 @@ def _token_request(service: str, form: dict) -> dict:
 # --- access tokens -------------------------------------------------------------------------------------------------
 
 _access: dict[tuple[str, str], tuple[str, float]] = {}
-_access_lock = threading.Lock()
+# Microsoft (and sometimes Dropbox) replace the account's refresh token when it's used, and the old one may be used only
+# once: (store, old token) → the one that took its place, for a Config that was read just before.
+_replaced: dict[tuple[str, str], str] = {}
+_access_lock = threading.Lock()  # for the three dicts; held for a moment only
+_asking: dict[str, threading.Lock] = {}  # store → held while its token is refreshed, so everyone else waits for that one
 
 
 def access_token(cfg: Config) -> str:
-    """A short-lived token for this account, refreshed shortly before it runs out."""
-    key = (cfg.store, cfg.token)
+    """A short-lived token for this account, refreshed shortly before it runs out: once, however many ask at that moment."""
     with _access_lock:
-        found = _access.get(key)
+        asking = _asking.setdefault(cfg.store, threading.Lock())
+    with asking:
+        with _access_lock:
+            cfg.token = _replaced.get((cfg.store, cfg.token), cfg.token)
+            found = _access.get((cfg.store, cfg.token))
         if found and found[1] - 60 > time.time():
             return found[0]
+        return _refresh(cfg)
+
+
+def _refresh(cfg: Config) -> str:
     client_id, secret = app_of(cfg.provider)
     form = {"grant_type": "refresh_token", "refresh_token": cfg.token, "client_id": client_id, "client_secret": secret}
     if SERVICES[cfg.provider].scope and cfg.provider == "onedrive":
@@ -235,12 +246,17 @@ def access_token(cfg: Config) -> str:
         raise DriveError(f"{SERVICES[cfg.provider].name} didn't give Dishstash an access token.")
     renewed = str(answer.get("refresh_token") or "")
     if renewed and renewed != cfg.token:
-        # Microsoft (and sometimes Dropbox) replace the refresh token: keep the new one
         from . import cloud
 
         cloud.keep_token(cfg.store, cfg.token, renewed)
         with _access_lock:
-            _access.pop(key, None)
+            _access.pop((cfg.store, cfg.token), None)
+            older = [key for key, now in _replaced.items() if key[0] == cfg.store and now == cfg.token]
+            for key in older:
+                _replaced[key] = renewed
+            _replaced[(cfg.store, cfg.token)] = renewed
+            for key in [key for key in _replaced if key[0] == cfg.store][:-20]:
+                del _replaced[key]
         cfg.token = renewed
     with _access_lock:
         _access[(cfg.store, cfg.token)] = (token, time.time() + float(answer.get("expires_in") or 3600))
@@ -249,8 +265,9 @@ def access_token(cfg: Config) -> str:
 
 def forget(store: str) -> None:
     with _access_lock:
-        for key in [k for k in _access if k[0] == store]:
-            _access.pop(key, None)
+        for known in (_access, _replaced):
+            for key in [k for k in known if k[0] == store]:
+                known.pop(key, None)
 
 
 def _call(cfg: Config, method: str, url: str, *, json_body=None, content=None, headers: dict | None = None,

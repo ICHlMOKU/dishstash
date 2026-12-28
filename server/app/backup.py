@@ -26,7 +26,7 @@ import zipfile
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import categories, cloud, db, diets, images, limits, other_apps, pantry, quota, settings, store, videos
+from . import categories, cloud, db, diets, images, limits, media, other_apps, pantry, quota, settings, store, videos
 
 log = logging.getLogger("dishstash.backup")
 
@@ -642,6 +642,7 @@ def restore(path: Path) -> None:
             with _backup_lock:
                 source.backup(db.conn())
                 db.init()  # brings an older backup up to date with this version
+                media.forget_secret()
         finally:
             source.close()
     finally:

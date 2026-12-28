@@ -8,7 +8,7 @@ import tempfile
 import time
 
 from fastapi import FastAPI, Request
-from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -73,7 +73,16 @@ async def refused(request: Request, exc: StarletteHTTPException):
 async def not_understood(request: Request, exc: RequestValidationError):
     # which field and what's wrong with it, never what was sent: it can be a password
     request.state.reason = "; ".join(f"{'.'.join(str(part) for part in e['loc'])}: {e['msg']}" for e in exc.errors()[:4])
-    return await request_validation_exception_handler(request, exc)
+    # what was sent isn't said back either: it can be a password, or a number JSON has no word for
+    return JSONResponse({"detail": [{"type": e["type"], "loc": list(e["loc"]), "msg": e["msg"]} for e in exc.errors()]}, 422)
+
+
+@app.exception_handler(OverflowError)
+@app.exception_handler(UnicodeEncodeError)
+async def not_storable(request: Request, exc: Exception):
+    """A number too big for the database, or half a letter: a mistake in what was asked, wherever it turns up."""
+    request.state.reason = f"something in it can't be kept ({exc.__class__.__name__}: {str(exc)[:80]})".encode("utf-8", "replace").decode()
+    return JSONResponse({"detail": "There's a number or a letter in that Dishstash can't keep."}, 400)
 
 
 app.add_middleware(limits.BodyLimit)

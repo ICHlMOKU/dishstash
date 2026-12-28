@@ -18,6 +18,7 @@ function useVoice(id, language) {
   const [reading, setReading] = useState(false);
   const player = useRef();
   const kept = useRef(new Map());
+  const again = useRef(0); // after the AI's voice failed, the browser's own reads at once until then
   const turn = useRef(0);
   const words = useRef({ text: '', until: 0 }); // what is being read, or was until a moment ago
   const done = useRef();
@@ -74,7 +75,7 @@ function useVoice(id, language) {
     done.current = after;
     words.current = { text, until: Infinity };
     setReading(true);
-    let sound = kept.current.get(text);
+    let sound = kept.current.get(text) ?? (Date.now() < again.current ? null : undefined);
     if (sound === undefined) {
       sound = null;
       if (session.get()?.ai_enabled && !offline.get()) {
@@ -84,7 +85,8 @@ function useVoice(id, language) {
           else log.info("No AI voice, using the browser's own", { source: 'voice', details: `${answer.status} ${(await answer.json().catch(() => null))?.detail ?? ''}` });
         } catch (problem) { log.warning("The AI voice didn't come, using the browser's own", { source: 'voice', details: problem.message }); }
       }
-      if (sound) kept.current.set(text, sound); // else it's asked for again: a slow answer is kept by the server, a busy AI comes back
+      // else it's asked for again a little later: a slow answer is kept by the server, a busy AI comes back
+      if (sound) kept.current.set(text, sound); else again.current = Date.now() + 30000;
     }
     if (turn.current !== mine) return;
     if (!sound) { own(text, mine); return; }

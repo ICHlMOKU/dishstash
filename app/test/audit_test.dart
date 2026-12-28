@@ -10,6 +10,7 @@ import 'package:dishstash/state/app_state.dart';
 import 'package:dishstash/util/app_log.dart';
 import 'package:dishstash/util/kept.dart';
 import 'package:dishstash/util/kept_image.dart';
+import 'package:dishstash/util/step_voice.dart';
 import 'package:dishstash/widgets/common.dart';
 import 'package:dishstash/widgets/people_sheet.dart';
 import 'package:flutter/services.dart';
@@ -136,6 +137,55 @@ void main() {
     expect(text, isNot(contains('SIGNED12345')));
     expect(text, isNot(contains('abcdefghijklmn')));
     expect(text, contains('/images/a.jpg?t=[hidden]'));
+  });
+
+  group('the AI voice', () {
+    const none = 'No AI with a voice is switched on. ChatGPT and Google Gemini have one.';
+
+    /// A server that gives these answers, one after the other; its calls are counted.
+    (Api, List<int>) server(List<http.Response> answers) {
+      final calls = <int>[];
+      return (
+        Api('https://recipes.example.com', 'x', client: MockClient((_) async {
+          calls.add(1);
+          return answers[calls.length - 1];
+        })),
+        calls,
+      );
+    }
+
+    http.Response busy(String why, [int status = 503]) => http.Response(jsonEncode({'detail': why}), status);
+    final sound = http.Response.bytes([0x49, 0x44, 0x33], 200, headers: {'content-type': 'audio/mpeg'});
+
+    test('comes back after it failed once', () async {
+      for (final failed in [busy('the reading timed out'), busy("Today's AI limit (3) is used up.", 429), busy('oops', 500)]) {
+        final (api, calls) = server([failed, sound]);
+        final voice = StepVoice(api, 1, 'en', rest: Duration.zero);
+        expect(await voice.fetch('Step 1'), isNull);
+        await Future<void>.delayed(Duration.zero);
+        expect(await voice.fetch('Step 2'), [0x49, 0x44, 0x33]);
+        expect(calls.length, 2);
+      }
+    });
+
+    test("isn't waited for at every step while it's down", () async {
+      final (api, calls) = server([sound, busy('the reading timed out')]);
+      final voice = StepVoice(api, 1, 'en');
+      expect(await voice.fetch('Step 1'), isNotNull);
+      expect(await voice.fetch('Step 2'), isNull);
+      expect(await voice.fetch('Step 3'), isNull);
+      expect(await voice.fetch('Step 1'), isNotNull, reason: 'what is there is still used');
+      expect(calls.length, 2);
+    });
+
+    test("isn't asked for again when no AI has one", () async {
+      final (api, calls) = server([busy(none)]);
+      final voice = StepVoice(api, 1, 'en', rest: Duration.zero);
+      expect(await voice.fetch('Step 1'), isNull);
+      await Future<void>.delayed(Duration.zero);
+      expect(await voice.fetch('Step 2'), isNull);
+      expect(calls.length, 1);
+    });
   });
 
   testWidgets('only the owner of a folder or a list can invite', (tester) async {

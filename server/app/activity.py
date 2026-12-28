@@ -133,7 +133,7 @@ def describe(method: str, path: str) -> str | None:
 
 _NAMED = {"recipe": ("recipes", "title"), "folder": ("folders", "name"), "grocery list": ("grocery_lists", "name"),
           "person": ("users", "display_name")}
-_PATHS = [(re.compile(rf"/api/{part}/(\d+)"), kind)
+_PATHS = [(re.compile(rf"/api/{part}/(\d{{1,18}})(?!\d)"), kind)
           for part, kind in (("recipes", "recipe"), ("folders", "folder"), ("lists", "grocery list"), ("users", "person"),
                              (r"(?:folders|lists)/\d+/members", "person"), (r"folders/\d+/recipes", "recipe"))]
 

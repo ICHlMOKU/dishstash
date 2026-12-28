@@ -122,7 +122,7 @@ def send(subscription: dict, message: dict, client: httpx.Client | None = None) 
     try:
         with client or httpx.Client(timeout=15, follow_redirects=False) as opened:
             answer = opened.post(subscription["endpoint"], content=body, headers=headers)
-    except httpx.HTTPError as exc:
+    except (httpx.HTTPError, httpx.InvalidURL) as exc:
         log.warning("A message couldn't be sent through %s: %s", host, exc.__class__.__name__)
         return False
     if answer.status_code in (404, 410):

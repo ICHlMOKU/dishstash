@@ -144,32 +144,32 @@ def _work(job_id: str, user_id: int, kind: str, payload, folder_id: int | None) 
         else:
             raise ImportFailed("Unknown import type.")
 
-        if recipe.get("source_url"):
-            existing = db.one(
-                "SELECT id FROM recipes WHERE owner_id = ? AND source_url = ?",
-                (user_id, recipe["source_url"]),
-            )
-            if existing:
-                videos.delete(recipe.get("video"))
-                _add_to_folder(folder_id, existing["id"], user_id)
-                _set(job_id, status="done", recipe_id=existing["id"], message="You already saved this one.")
-                return
+        existing = _saved(user_id, recipe)
+        if existing:
+            _had_it(job_id, user_id, folder_id, existing, recipe, None)
+            return
 
         image = None
         try:
             if recipe.get("image_url"):
                 image = images.download(recipe["image_url"], referer=recipe.get("source_url") or None)
-            recipe_id = store.insert_recipe(user_id, recipe, image)
+            with db.transaction():  # the same link shared twice, read at the same time, is one recipe
+                existing = _saved(user_id, recipe)
+                recipe_id = None if existing else store.insert_recipe(user_id, recipe, image)
         except BaseException:
             videos.delete(recipe.get("video"))
             raise
+        if existing:
+            _had_it(job_id, user_id, folder_id, existing, recipe, image)
+            return
         _add_to_folder(folder_id, recipe_id, user_id)
         asked = categories.ask_about(recipe_id)
         for whose in logins.used_shared():
             quota.note(f"Read with {whose}.")
         used = quota.ai_was_used() or asked
         if recipe.get("video") and recipe.get("steps") and settings.transcribe_enabled() and ai.configured() and quota.ai_ok():
-            moments.start(recipe_id, user_id)  # part of reading the video, so not another AI use
+            # part of reading the video, so not another AI use; the only one there was when the rest needed no AI
+            moments.start(recipe_id, user_id, *(() if used else (quota.refund(),)))
             used = True
         # "Read without AI: today's AI limit is used up." and the like, shown on the import card
         _set(job_id, status="done", recipe_id=recipe_id, message=quota.notes())
@@ -181,6 +181,20 @@ def _work(job_id: str, user_id: int, kind: str, payload, folder_id: int | None) 
     finally:
         quota.end_import(used)  # one that failed costs nothing
         db.reset_connection()
+
+
+def _saved(user_id: int, recipe: dict) -> int | None:
+    link = recipe.get("source_url")
+    row = db.one("SELECT id FROM recipes WHERE owner_id = ? AND source_url = ?", (user_id, link)) if link else None
+    return row["id"] if row else None
+
+
+def _had_it(job_id: str, user_id: int, folder_id: int | None, recipe_id: int, recipe: dict, image: str | None) -> None:
+    videos.delete(recipe.get("video"))
+    if image:
+        images.delete(image)
+    _add_to_folder(folder_id, recipe_id, user_id)
+    _set(job_id, status="done", recipe_id=recipe_id, message="You already saved this one.")
 
 
 def _add_to_folder(folder_id: int | None, recipe_id: int, user_id: int) -> None:

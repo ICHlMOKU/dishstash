@@ -270,18 +270,22 @@ def ask_about(recipe_id: int) -> bool:
 def _ask_for(user_id: int) -> None:
     last = 0  # each recipe is asked about once: one the AI leaves out isn't asked about again and again
     with ai_providers.acting_for(user_id):
-        while ai_providers.active() and quota.ai_refusal(user_id) is None:
+        while ai_providers.active():
             rows = db.all_rows(f"SELECT id, title, ingredients FROM recipes WHERE owner_id = ? AND id > ? AND {_UNCLEAR} "
                                "ORDER BY id LIMIT ?", (user_id, last, AT_ONCE))
             if not rows:
                 return
-            last = rows[-1]["id"]
+            last, day = rows[-1]["id"], quota.today()
+            if quota.take_ai(user_id, day):
+                return
             try:
                 done = ask(rows)
-            except ai_providers.AIUnavailable as exc:
+            except BaseException as exc:
+                quota.give_back_ai(user_id, day)
+                if not isinstance(exc, ai_providers.AIUnavailable):
+                    raise
                 log.warning("Couldn't ask an AI about %s unclear recipes; they stay as they are for now: %s", len(rows), exc)
                 return
-            quota.count_ai(user_id)
             log.info("The AI sorted %s of %s unclear recipes into categories and diets", done, len(rows))
             if not done:
                 return

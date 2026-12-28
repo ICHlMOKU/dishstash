@@ -38,9 +38,20 @@ SAFE_HEADERS = {
 }
 
 
+_known = b""  # every photo of every list is signed with it
+
+
 def _secret() -> bytes:
-    value = settings.get("media_secret") or settings.make("media_secret", secrets.token_urlsafe(32))
-    return value.encode()
+    global _known
+    if not _known:
+        _known = (settings.get("media_secret") or settings.make("media_secret", secrets.token_urlsafe(32))).encode()
+    return _known
+
+
+def forget_secret() -> None:
+    """The database was replaced: what it says now counts."""
+    global _known
+    _known = b""
 
 
 def _sign(kind: str, name: str, week: int) -> str:

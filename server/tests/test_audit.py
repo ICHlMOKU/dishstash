@@ -603,3 +603,205 @@ def test_every_recipe_of_a_big_collection_and_few_questions_to_the_database(two)
     assert len(got) == 2 and all(tags[r["id"]] == r["tag"] for r in got)
     one = db.one("SELECT * FROM recipes WHERE id = ?", (first,))
     assert tags[first] == recipes._tag(one, store.my_marks(first, mina.id)), "phones don't fetch everything again after the update"
+
+
+# the third audit ----------------------------------------------------------------------------------------------------
+
+def test_an_accounts_token_is_refreshed_once_however_many_ask(two, monkeypatch):
+    """Microsoft takes a refresh token once: a second use can close the whole sign-in."""
+    mina, _ = two
+    store = f"user:{mina.id}"
+    cloud.save_config(cloud.Config(provider="onedrive", token="first", store=store))
+    cloud.drives.forget(store)
+    used, both = [], threading.Barrier(6)
+
+    def answer(service, form):
+        used.append(form["refresh_token"])
+        assert used.count(form["refresh_token"]) == 1, "used twice"
+        time.sleep(0.05)
+        return {"access_token": f"key {len(used)}", "refresh_token": f"next {len(used)}", "expires_in": 3600}
+
+    monkeypatch.setattr(cloud.drives, "_token_request", answer)
+    monkeypatch.setattr(cloud.drives, "app_of", lambda service: ("id", "secret"))
+    configs, got = [cloud.config(store) for _ in range(6)], []
+
+    def ask(cfg):
+        both.wait()
+        got.append(cloud.drives.access_token(cfg))
+        db.reset_connection()
+
+    threads = [threading.Thread(target=ask, args=(cfg,)) for cfg in configs]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert got == ["key 1"] * 6 and used == ["first"]
+    assert cloud.config(store).token == "next 1"
+    # an hour later, with what was read before the first change
+    stale = cloud.Config(provider="onedrive", token="first", store=store)
+    cloud.drives._access.clear()
+    assert cloud.drives.access_token(stale) == "key 2" and used == ["first", "next 1"] and stale.token == "next 2"
+    cloud.drives._access.clear()
+    assert cloud.drives.access_token(cloud.Config(provider="onedrive", token="first", store=store)) == "key 3" and used[-1] == "next 2"
+    # another account in its place is asked for with its own token
+    assert cloud.drives.access_token(cloud.Config(provider="onedrive", token="other", store=store)) == "key 4" and used[-1] == "other"
+    cloud.clear_config(store)
+    assert not [key for key in (*cloud.drives._access, *cloud.drives._replaced) if key[0] == store]
+
+
+def finished(client, address: str) -> dict:
+    for _ in range(200):
+        state = client.get(address).json()
+        if state["status"] != "working":
+            return state
+        time.sleep(0.02)
+    raise AssertionError("it never finished")
+
+
+def test_an_ai_that_fails_later_costs_nothing(two, monkeypatch):
+    mina, _ = two
+    recipe = add(mina)
+    db.execute("UPDATE users SET ai_daily_limit = 1 WHERE id = ?", (mina.id,))
+    db.execute("UPDATE recipes SET video = 'a.mp4' WHERE id = ?", (recipe,))
+    monkeypatch.setattr(ai, "configured", lambda: True)
+
+    def down(*args, **kwargs):
+        raise ai.AIUnavailable("it's down")
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("a bug")
+
+    for module, address in ((nutrition, "nutrition"), (moments, "moments")):
+        for fails in (down, broken):
+            monkeypatch.setattr(module, "work_out", fails)
+            assert mina.post(f"/api/recipes/{recipe}/{address}").status_code == 200
+            assert finished(mina, f"/api/recipes/{recipe}/{address}")["status"] == "failed"
+            assert quota.ai_used_today(mina.id) == 0, address
+    # and what somebody else already started isn't paid for twice
+    given = []
+    monkeypatch.setitem(nutrition._jobs, recipe, {"status": "working", "message": ""})
+    nutrition.start(recipe, {}, mina.id, lambda: given.append(1))
+    assert given == [1]
+
+
+def test_a_voice_that_says_nothing_costs_nothing(two, monkeypatch):
+    from app.routes import recipes
+
+    recipes._reading.clear()  # another test's person can have had the same number
+    mina, _ = two
+    recipe = add(mina)
+    db.execute("UPDATE users SET ai_daily_limit = 1 WHERE id = ?", (mina.id,))
+    monkeypatch.setattr(speech, "available", lambda: True)
+    monkeypatch.setattr(speech, "kept", lambda text, language: None)
+    works = []
+
+    def say(text, language, about=""):
+        if not works:
+            raise ai.AIUnavailable("it's down")
+        return b"ID3"
+
+    monkeypatch.setattr(speech, "say", say)
+    read = lambda text: mina.post(f"/api/recipes/{recipe}/speech", json={"text": text}).status_code  # noqa: E731
+    assert [read("Boil."), read("Stir.")] == [503, 503] and quota.ai_used_today(mina.id) == 0
+    works.append(1)
+    assert read("Boil.") == 200 and quota.ai_used_today(mina.id) == 1
+    works.clear()
+    assert read("Stir.") == 503 and quota.ai_used_today(mina.id) == 1, "it did read some of it today"
+
+
+def test_an_ai_use_goes_back_to_the_day_it_was_taken(two, monkeypatch):
+    mina, _ = two
+    days = ["2027-01-01"]
+    monkeypatch.setattr(quota, "today", lambda: days[-1])
+    count = lambda: {r["day"]: r["count"] for r in db.all_rows("SELECT day, count FROM ai_usage WHERE user_id = ?", (mina.id,))}  # noqa: E731
+    quota.begin_import(mina.id)
+    assert quota.ai_ok() and count() == {"2027-01-01": 1}
+    days.append("2027-01-02")
+    quota.take_ai(mina.id)
+    quota.end_import(used=False)
+    assert count() == {"2027-01-02": 1}
+
+
+def test_a_copy_doesnt_count_what_is_in_someone_elses_cloud(two):
+    mina, omar = two
+    recipe = add(mina)
+    db.execute("UPDATE recipes SET video = 'far.mp4' WHERE id = ?", (recipe,))
+    db.execute("INSERT INTO cloud_files (kind, name, store, ref, size, uploaded_at) VALUES ('videos', 'far.mp4', ?, '', 500000000, '')", (f"user:{mina.id}",))
+    copy = store.copy_recipe(db.one("SELECT * FROM recipes WHERE id = ?", (recipe,)), omar.id)
+    assert quota.storage_used(omar.id) == quota.storage_used(mina.id) == 0
+    db.execute("UPDATE cloud_files SET store = 'server' WHERE name = 'far.mp4'")
+    assert quota.storage_used(omar.id) == 500000000 == quota.everyone_storage()[omar.id]
+    db.execute("UPDATE recipes SET video = NULL WHERE id IN (?, ?)", (recipe, copy))
+    db.execute("DELETE FROM cloud_files WHERE name = 'far.mp4'")
+
+
+def test_a_recipe_in_the_wrong_shape_changes_nothing(two):
+    mina, _ = two
+    recipe = add(mina)
+    before = mina.get(f"/api/recipes/{recipe}").json()
+    for wrong in ({"ingredients": 123}, {"steps": 99.5}, {"steps": {"bad": 1}}, {"ingredients": [1]}, {"title": ["x"]}, {"notes": {"a": 1}}, {"nutrition": [1]}):
+        assert mina.post("/api/recipes", json={"title": "x", **wrong}).status_code == 400, wrong
+        assert mina.put(f"/api/recipes/{recipe}", json=wrong).status_code == 400, wrong
+    assert mina.get(f"/api/recipes/{recipe}").json() == before
+    assert mina.put(f"/api/recipes/{recipe}", json={"steps": ["Boil.", {"text": "Eat.", "group": None}]}).json()["steps"][1]["text"] == "Eat."
+
+
+def test_what_someones_own_ai_says_stays_off_other_peoples_recipes(two, monkeypatch):
+    mina, omar = two
+    folder = mina.post("/api/folders", json={"name": "Family"}).json()["id"]
+    recipe = add(mina, folder_id=folder)
+    db.execute("UPDATE recipes SET video = 'a.mp4' WHERE id = ?", (recipe,))
+    omar.post(f"/api/invites/{mina.post(f'/api/folders/{folder}/invite').json()['code']}/accept")
+    monkeypatch.setattr(ai, "configured", lambda: True)
+    monkeypatch.setattr(ai, "_chat", lambda *a, **k: {"title": "Suppe", "lines": [{"number": n, "text": f"Zeile {n}"} for n in (1, 2, 3)]})
+    ai_providers.set_source(omar.id, "own")
+    for address in ("nutrition", "moments"):
+        said = omar.post(f"/api/recipes/{recipe}/{address}")
+        assert said.status_code == 403 and "copy" in said.json()["detail"]
+    assert omar.post(f"/api/recipes/{recipe}/translate", json={"language": "de"}).json()["title"] == "Suppe", "it's still read to them"
+    assert mina.get(f"/api/recipes/{recipe}").json()["translations"] == []
+    ai_providers.set_source(omar.id, "server")
+    assert omar.post(f"/api/recipes/{recipe}/translate", json={"language": "de"}).status_code == 200
+    assert mina.get(f"/api/recipes/{recipe}").json()["translations"] == ["de"]
+    # the first time is for everyone, again is the owner's
+    monkeypatch.setattr(moments, "start", lambda *args: {"status": "working"})
+    assert omar.post(f"/api/recipes/{recipe}/moments").status_code == 200
+    db.execute("UPDATE recipes SET step_moments = ? WHERE id = ?", (json.dumps(
+        {"video": "a.mp4", "steps": ["Boil."], "moments": [{"at": 1, "to": 2}]}), recipe))
+    assert omar.post(f"/api/recipes/{recipe}/moments").status_code == 403
+    assert mina.post(f"/api/recipes/{recipe}/moments").status_code == 200
+
+
+def test_long_lists_ask_the_database_a_few_times(two, app_module, monkeypatch):
+    mina, _ = two
+    admin = person(app_module, "admin-of-many")
+    db.execute("UPDATE users SET is_admin = 1 WHERE id = ?", (admin.id,))
+    for i in range(60):
+        db.execute("INSERT INTO recipes (owner_id, title, image, video, created_at, updated_at) VALUES (?, ?, ?, ?, '', '')", (mina.id, f"Dish {i}", f"p{i}.jpg", f"v{i}.mp4"))
+    asked = []
+    monkeypatch.setattr(db, "one", lambda *a, one=db.one: asked.append(a) or one(*a))
+    monkeypatch.setattr(db, "all_rows", lambda *a, many=db.all_rows: asked.append(a) or many(*a))
+    assert len(mina.get("/api/recipes").json()) == 60 and len(asked) < 12
+    asked.clear()
+    assert len(admin.get("/api/users").json()) >= 3 and len(asked) < 12
+    db.execute("DELETE FROM users WHERE id = ?", (admin.id,))
+
+
+def test_one_link_shared_twice_is_one_recipe(two, monkeypatch):
+    from app import jobs
+    from app.importers import pipeline
+
+    mina, _ = two
+    both = threading.Barrier(2)
+
+    def read(link):
+        both.wait(5)
+        return {"title": "Soup", "source_url": "https://example.com/soup", "ingredients": ["1 egg"], "steps": ["Boil."]}
+
+    monkeypatch.setattr(pipeline, "import_url", read)
+    ids = [jobs.start(mina.id, "url", "x", f"https://example.com/{i}") for i in (1, 2)]
+    for _ in range(300):
+        rows = [db.one("SELECT status, recipe_id FROM jobs WHERE id = ?", (i,)) for i in ids]
+        if all(r["status"] in ("done", "failed") for r in rows):
+            break
+        time.sleep(0.02)
+    assert [r["status"] for r in rows] == ["done", "done"] and rows[0]["recipe_id"] == rows[1]["recipe_id"]
+    assert db.one("SELECT COUNT(*) AS n FROM recipes WHERE owner_id = ?", (mina.id,))["n"] == 1

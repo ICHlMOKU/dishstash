@@ -97,7 +97,7 @@ def add_entry(body: PlanBody, user=Depends(auth.current_user)):
         raise HTTPException(400, "Pick a recipe or type a meal.")
     cursor = db.execute(
         "INSERT INTO meal_plan (user_id, day, slot, recipe_id, note, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-        (user["id"], _day(body.day), _slot(body.slot), body.recipe_id, body.note.strip()[:200], db.now()),
+        (user["id"], _day(body.day), _slot(body.slot), body.recipe_id or None, body.note.strip()[:200], db.now()),
     )
     return {"id": cursor.lastrowid}
 
@@ -134,13 +134,14 @@ def _ideas_for(user_id: int, body: IdeasBody, meals, with_ai: bool) -> dict:
 def plan_ideas(body: IdeasBody, user=Depends(auth.current_user)):
     """Meals for the open places of a week, from this person's own recipes. Nothing is planned yet."""
     meals = [(day, slot) for day in sorted({_day(d) for d in body.days}) for slot in SLOTS if slot in {_slot(s) for s in body.slots}]
-    refusal = None if body.quick else quota.take_ai(user["id"])
+    day = quota.today()
+    refusal = None if body.quick else quota.take_ai(user["id"], day)
     found = None
     try:
         found = _ideas_for(user["id"], body, meals, not body.quick and refusal is None)
     finally:
         if not body.quick and refusal is None and not (found and found["by_ai"]):
-            quota.give_back_ai(user["id"])
+            quota.give_back_ai(user["id"], day)
     if refusal and not body.quick:
         found["notes"].append(f"Planned without AI. {refusal}")
     return found
