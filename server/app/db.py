@@ -287,6 +287,23 @@ def init() -> None:
         pass
     c = conn()
     c.execute("PRAGMA journal_mode = WAL")
+    bring_up_to_date(c)
+
+
+def missing_columns(c: sqlite3.Connection) -> list[str]:
+    """What this version's tables have and these don't: then it isn't a Dishstash database, whatever its tables are called."""
+    ours = sqlite3.connect(":memory:", isolation_level=None)
+    try:
+        bring_up_to_date(ours)
+        tables = [row[0] for row in ours.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite%'")]
+        return [f"{table}.{column}" for table in tables
+                for column in sorted({row[1] for row in ours.execute(f"PRAGMA table_info({table})")} - {row[1] for row in c.execute(f"PRAGMA table_info({table})")})]
+    finally:
+        ours.close()
+
+
+def bring_up_to_date(c: sqlite3.Connection) -> None:
+    """The tables and columns of this version, in a new database or one from an older version."""
     c.executescript(SCHEMA)
     # databases made before videos were kept get the column added
     columns = [row[1] for row in c.execute("PRAGMA table_info(recipes)")]

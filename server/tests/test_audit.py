@@ -377,11 +377,11 @@ def test_an_import_that_breaks_halfway_leaves_nothing(two, monkeypatch, tmp_path
 
     with monkeypatch.context() as patch:
         patch.setattr(backup, "_copy_at_most", breaks)
-        with pytest.raises(RuntimeError):
+        with pytest.raises(backup.ImportProblem, match="nothing was added"):
             backup.import_file(mina.id, file)
     with monkeypatch.context() as patch:  # and when it is the database that refuses
         patch.setattr(diets, "refresh", breaks)
-        with pytest.raises(RuntimeError):
+        with pytest.raises(backup.ImportProblem, match="nothing was added"):
             backup.import_file(mina.id, file)
     assert not db.one("SELECT 1 FROM recipes WHERE owner_id = ?", (mina.id,)) and not db.one("SELECT 1 FROM folders WHERE owner_id = ?", (mina.id,))
     assert set(db.IMAGE_DIR.iterdir()) == photos and set(db.VIDEO_DIR.iterdir()) == films
@@ -805,3 +805,26 @@ def test_one_link_shared_twice_is_one_recipe(two, monkeypatch):
         time.sleep(0.02)
     assert [r["status"] for r in rows] == ["done", "done"] and rows[0]["recipe_id"] == rows[1]["recipe_id"]
     assert db.one("SELECT COUNT(*) AS n FROM recipes WHERE owner_id = ?", (mina.id,))["n"] == 1
+
+
+# the fourth audit ---------------------------------------------------------------------------------------------------
+
+def test_a_folder_that_cant_be_saves_no_recipe(two):
+    mina, _ = two
+    for folder in (2 ** 70, -1, True, 1.5, "²", [1], "x"):
+        assert mina.post("/api/recipes", json={"title": "Ghost", "folder_id": folder}).status_code == 400, folder
+    assert mina.get("/api/recipes").json() == []
+
+
+def test_a_recipe_with_half_an_emoji_opens(two):
+    """Cutting a text in the middle of an emoji leaves half of it, which can be kept but not sent."""
+    mina, _ = two
+    half = json.loads('"\\ud83d"')
+    recipe = mina.post("/api/recipes", content=json.dumps({"title": f"Soup {half}", "ingredients": [f"1 egg {half}"], "steps": ["Boil 🍲."]}),
+                       headers={"content-type": "application/json"}).json()
+    assert recipe["title"] == "Soup \ufffd" and recipe["ingredients"][0]["text"] == "1 egg \ufffd" and recipe["steps"][0]["text"] == "Boil 🍲."
+    db.execute("UPDATE recipes SET ingredients = ?, nutrition_estimate = ? WHERE id = ?",  # one that was saved before
+               (json.dumps([{"text": f"1 egg {half}", "group": None}]), json.dumps({"per_serving": {"kcal": float("nan")}}), recipe["id"]))
+    assert mina.get(f"/api/recipes/{recipe['id']}").json()["ingredients"][0]["text"] == "1 egg \ufffd"
+    assert mina.get(f"/api/recipes/{recipe['id']}/nutrition").status_code == 200
+    assert mina.post("/api/offline", json={"ids": [recipe["id"]]}).status_code == 200

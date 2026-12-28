@@ -143,6 +143,7 @@ def _work(job_id: str, user_id: int, kind: str, payload, folder_id: int | None) 
             recipe = pipeline.import_photos(payload)
         else:
             raise ImportFailed("Unknown import type.")
+        recipe = store.storable(recipe)
 
         existing = _saved(user_id, recipe)
         if existing:

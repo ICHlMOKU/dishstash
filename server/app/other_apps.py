@@ -208,8 +208,10 @@ def _each(items, read) -> Found:
             return
         try:
             yield read(item)
-        except (Unreadable, KeyError, TypeError, ValueError, AttributeError, OSError, EOFError, zipfile.BadZipFile) as exc:
-            log.warning("Import: one recipe couldn't be read: %s", str(exc)[:200])
+        except TooMuch:
+            raise
+        except Exception as exc:  # whatever is wrong with one recipe, the others still come
+            log.warning("Import: one recipe couldn't be read: %s: %s", exc.__class__.__name__, str(exc)[:200])
             yield None
 
 

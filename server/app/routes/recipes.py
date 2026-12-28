@@ -105,14 +105,16 @@ def _checked(data: dict) -> dict:
             raise HTTPException(400, f"The {key.replace('_', ' ')} should be text.")
     if data.get("nutrition") is not None and not isinstance(data["nutrition"], dict):
         raise HTTPException(400, "The nutrition should be names and values.")
-    return data
+    return store.storable(data)
 
 
 @router.post("/recipes")
 def create_recipe(data: dict = Body(...), user=Depends(auth.current_user)):
-    kind, folder_id = _checked(data).get("category"), data.get("folder_id")
-    if folder_id is not None and not (isinstance(folder_id, int) or re.fullmatch(r"[0-9]{0,18}", str(folder_id))):
+    kind, folder_id = data.get("category"), data.get("folder_id")
+    # looked at before anything is saved: a refused request must leave nothing behind
+    if folder_id is not None and (isinstance(folder_id, bool) or not re.fullmatch(r"[0-9]{0,18}", str(folder_id))):
         raise HTTPException(400, "That folder isn't one of yours.")
+    data = _checked(data)
     # its photo and video are this server's own files, which only an upload or an import adds
     data = {**{key: value for key, value in data.items() if key not in ("video", "image")}, "source_kind": data.get("source_kind") or "manual",
             "category_from": "you" if isinstance(kind, str) and kind in categories.NAMES else "",
@@ -518,10 +520,7 @@ def start_nutrition(recipe_id: int, user=Depends(auth.current_user)):
 def nutrition_status(recipe_id: int, user=Depends(auth.current_user)):
     row = store.get_visible_recipe(recipe_id, user["id"])
     state = nutrition.status(recipe_id)
-    try:
-        state["estimate"] = json.loads(row["nutrition_estimate"]) if row["nutrition_estimate"] else None
-    except ValueError:
-        state["estimate"] = None
+    state["estimate"] = store._json(row["nutrition_estimate"], None)
     return state
 
 

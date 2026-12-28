@@ -1,4 +1,5 @@
 import 'package:dishstash/native.dart';
+import 'package:dishstash/util/step_voice.dart';
 import 'package:dishstash/util/voice_commands.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -59,6 +60,16 @@ void main() {
     expect(timerIn('then turn timer 3 minutes', reading: step), const Duration(minutes: 3));
     expect(timerIn('timer'), isNull);
     expect(timerIn('my timer broke 3 weeks ago'), isNull);
+  });
+
+  test('when there is no AI voice at all, and when it only failed', () {
+    expect(noVoice(503, 'No AI with a voice is switched on. ChatGPT and Google Gemini have one.'), isTrue);
+    expect(noVoice(503, 'None of the AIs that are switched on has a voice. ChatGPT and Google Gemini do.'), isTrue);
+    expect(noVoice(404), isTrue);
+    expect(noVoice(405), isTrue);
+    expect(noVoice(503, 'the reading timed out'), isFalse);
+    expect(noVoice(429, "Today's AI limit (3) is used up."), isFalse);
+    expect(noVoice(500), isFalse);
   });
 
   test('after "ask" a command is still a command', () {

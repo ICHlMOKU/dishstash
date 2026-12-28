@@ -67,7 +67,7 @@ def _source(row) -> tuple[list[dict], list[dict], str]:
     ingredients = json.loads(row["ingredients"] or "[]")
     steps = json.loads(row["steps"] or "[]")
     words = json.dumps([row["title"], row["description"], row["notes"], ingredients, steps], ensure_ascii=False)
-    return ingredients, steps, hashlib.sha256(words.encode()).hexdigest()[:24]
+    return ingredients, steps, hashlib.sha256(words.encode("utf-8", "replace")).hexdigest()[:24]
 
 
 def saved(row, language: str) -> dict | None:

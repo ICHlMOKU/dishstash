@@ -23,10 +23,11 @@ import tempfile
 import threading
 import time
 import zipfile
+import zlib
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import categories, cloud, db, diets, images, limits, media, other_apps, pantry, quota, settings, store, videos
+from . import categories, cloud, db, diets, images, limits, media, nutrition, other_apps, pantry, quota, settings, store, videos
 
 log = logging.getLogger("dishstash.backup")
 
@@ -259,7 +260,7 @@ def _add_other(user_id: int, app: str, found, added: _Added) -> dict:
         if item is None:
             result["unreadable"] += 1
             continue
-        recipe, picture = item
+        recipe, picture = store.storable(item[0]), item[1]
         values = store.recipe_values(recipe)
         # two recipes of one file can come from one page, so among themselves only the same words count
         if (values["source_url"] and values["source_url"] in links) or (values["title"], values["ingredients"]) in words:
@@ -297,8 +298,17 @@ def import_file(user_id: int, path: Path) -> dict:
     """Load an export into this person's account, Dishstash's own or another app's. Returns what was added and skipped."""
     try:
         return _import_file(user_id, path)
+    except ImportProblem:
+        raise
     except other_apps.TooMuch as exc:
         raise ImportProblem(TOO_MUCH) from exc
+    except Exception as exc:  # such a file can come from anywhere, and be wrong in any way
+        log.exception("Importing a recipe file stopped")
+        raise ImportProblem("Something in that file can't be read, so nothing was added. The server's log says more.") from exc
+
+
+def _list(value) -> list:
+    return value if isinstance(value, list) else []
 
 
 def _import_file(user_id: int, path: Path) -> dict:
@@ -314,6 +324,8 @@ def _import_file(user_id: int, path: Path) -> dict:
     with archive, _Added() as added:
         entries = {info.filename: info for info in archive.infolist()}
         for info in entries.values():
+            if info.flag_bits & 1:
+                raise ImportProblem("That zip has a password. Export your recipes again without one.")
             # a few bytes that unpack into gigabytes: refused before anything is unpacked
             if info.file_size > 5 * limits.MB and info.compress_size and info.file_size / info.compress_size > 200:
                 raise ImportProblem(TOO_MUCH)
@@ -336,14 +348,14 @@ def _import_file(user_id: int, path: Path) -> dict:
             raise ImportProblem("That zip isn't a Dishstash export: it has no recipe list in it.") from exc
         if not isinstance(data, dict) or data.get("format") != FORMAT:
             raise ImportProblem("That zip isn't a Dishstash export.")
-        names = set(archive.namelist())
+        data = store.storable(data)
         have = db.all_rows("SELECT id, title, source_url, ingredients FROM recipes WHERE owner_id = ?", (user_id,))
         by_link = {r["source_url"]: r["id"] for r in have if r["source_url"]}
         by_text = {(r["title"], r["ingredients"]): r["id"] for r in have}
         result = {"recipes": 0, "skipped": 0, "photos": 0, "videos": 0, "videos_skipped": 0, "folders": 0, "lists": 0}
         id_of: dict[int, int] = {}
         ready = []
-        for index, recipe in enumerate(data.get("recipes") or []):
+        for index, recipe in enumerate(_list(data.get("recipes"))):
             if not isinstance(recipe, dict):
                 continue
             values = store.recipe_values(recipe)
@@ -354,24 +366,25 @@ def _import_file(user_id: int, path: Path) -> dict:
                 result["skipped"] += 1
                 continue
             photo = None
-            if recipe.get("image") in names and entries[recipe["image"]].file_size <= MAX_PHOTO_BYTES:
-                budget.take(entries[recipe["image"]].file_size)
+            image, film = (entries.get(name) if isinstance(name, str) else None for name in (recipe.get("image"), recipe.get("video")))
+            if image and image.file_size <= MAX_PHOTO_BYTES:
+                budget.take(image.file_size)
                 try:
-                    photo = added.photo(_read_at_most(archive, recipe["image"], MAX_PHOTO_BYTES))
-                except zipfile.BadZipFile:  # one damaged photo doesn't cost the rest
-                    log.warning("Import: the photo %s is damaged and was left out", str(recipe["image"])[:80])
+                    photo = added.photo(_read_at_most(archive, image.filename, MAX_PHOTO_BYTES))
+                except (zipfile.BadZipFile, zlib.error, NotImplementedError):  # one damaged photo doesn't cost the rest
+                    log.warning("Import: the photo %s is damaged and was left out", image.filename[:80])
                 result["photos"] += bool(photo)
             video = None
-            if recipe.get("video") in names:
-                size = entries[recipe["video"]].file_size
+            if film:
+                size = film.file_size
                 if size > MAX_VIDEO_BYTES or (room is not None and size > room):
                     result["videos_skipped"] += 1
                 else:
-                    with archive.open(recipe["video"]) as source:
+                    with archive.open(film) as source:
                         kind = videos.kind_of(source.read(64))
                     if kind is None:  # not a video, whatever its name says: never saved
                         result["videos_skipped"] += 1
-                        log.warning("Import: left out %s, which isn't a video", recipe["video"][:80])
+                        log.warning("Import: left out %s, which isn't a video", film.filename[:80])
                     else:
                         budget.take(size)
                         if size + limits.SPARE > limits.free_bytes(db.VIDEO_DIR):  # one video can be in the list more than once
@@ -379,7 +392,7 @@ def _import_file(user_id: int, path: Path) -> dict:
                         video = f"{secrets.token_hex(12)}{kind}"
                         target_path = db.VIDEO_DIR / video
                         added.files.append(target_path)
-                        _copy_at_most(archive, recipe["video"], target_path, size)
+                        _copy_at_most(archive, film.filename, target_path, size)
                         if room is not None:
                             room -= size
                         result["videos"] += 1
@@ -389,8 +402,8 @@ def _import_file(user_id: int, path: Path) -> dict:
         with db.transaction():  # everything in the file, or nothing
             for index, recipe, photo in ready:
                 recipe_id = store.insert_recipe(user_id, recipe, photo)
-                estimate = recipe.get("nutrition_estimate")
-                if isinstance(estimate, dict):
+                estimate = nutrition.from_file(recipe.get("nutrition_estimate"))
+                if estimate:
                     db.execute("UPDATE recipes SET nutrition_estimate = ? WHERE id = ?", (json.dumps(estimate), recipe_id))
                     diets.refresh(recipe_id)
                 mine = recipe.get("mine")
@@ -399,14 +412,15 @@ def _import_file(user_id: int, path: Path) -> dict:
                     if mine.get("favourite") is True or note:
                         db.execute("INSERT INTO recipe_marks (user_id, recipe_id, favourite, note) VALUES (?, ?, ?, ?)",
                                    (user_id, recipe_id, int(mine.get("favourite") is True), note))
-                    times = mine.get("cooked_at") if isinstance(mine.get("cooked_at"), list) else []
-                    for when in times[:1000]:
+                    for when in _list(mine.get("cooked_at"))[:1000]:
+                        if not re.match(r"\d{4}-\d\d-\d\dT\d\d:\d\d", str(when)):
+                            continue
                         db.execute("INSERT INTO recipe_cooked (user_id, recipe_id, cooked_at) VALUES (?, ?, ?)",
                                    (user_id, recipe_id, str(when)[:20]))
                 id_of[index] = recipe_id
                 result["recipes"] += 1
             id_of = {index: found if found > 0 else id_of[-1 - found] for index, found in id_of.items()}
-            for folder in data.get("folders") or []:
+            for folder in _list(data.get("folders")):
                 name = str(folder.get("name") or "").strip()[:80] if isinstance(folder, dict) else ""
                 if not name:
                     continue
@@ -417,11 +431,11 @@ def _import_file(user_id: int, path: Path) -> dict:
                     result["folders"] += 1
                 else:
                     folder_id = row["id"]
-                for index in folder.get("recipes") or []:
+                for index in _list(folder.get("recipes")):
                     if isinstance(index, int) and index in id_of:
                         db.execute("INSERT OR IGNORE INTO folder_recipes (folder_id, recipe_id, added_by, added_at) VALUES (?, ?, ?, ?)",
                                    (folder_id, id_of[index], user_id, db.now()))
-            for grocery in data.get("lists") or []:
+            for grocery in _list(data.get("lists")):
                 name = str(grocery.get("name") or "").strip()[:80] if isinstance(grocery, dict) else ""
                 if not name:
                     continue
@@ -434,7 +448,7 @@ def _import_file(user_id: int, path: Path) -> dict:
                 else:
                     list_id = row["id"]
                 there = {(r["name"], r["amount"]) for r in db.all_rows("SELECT name, amount FROM grocery_items WHERE list_id = ?", (list_id,))}
-                for item in grocery.get("items") or []:
+                for item in _list(grocery.get("items")):
                     if not isinstance(item, dict) or not str(item.get("name") or "").strip():
                         continue
                     key = (str(item["name"])[:200], str(item.get("amount") or "")[:60])
@@ -451,9 +465,10 @@ def _import_file(user_id: int, path: Path) -> dict:
             if units in ("asWritten", "metric", "us"):
                 db.execute("INSERT INTO user_settings (user_id, key, value) VALUES (?, 'app:units', ?) "
                            "ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value", (user_id, units))
-            always = _json((data.get("settings") or {}).get("pantry"), None) if isinstance(data.get("settings"), dict) else None
-            if isinstance(always, list):
-                pantry.put(user_id, always)
+            always = data["settings"].get("pantry") if isinstance(data.get("settings"), dict) else None
+            always = _list(_json(always, None)) if isinstance(always, str) else []
+            if always:
+                pantry.put(user_id, [food for food in store.storable(always) if isinstance(food, str)])
     person = db.one("SELECT display_name FROM users WHERE id = ?", (user_id,))
     log.info("Imported for %s: %s recipes (%s already there), %s photos, %s videos (%s left out, storage full), "
              "%s new folders, %s new grocery lists", person["display_name"] if person else user_id, result["recipes"],
@@ -629,19 +644,28 @@ def restore(path: Path) -> None:
     """Put a backup in place of the current database. The current one is backed up first. Everyone is signed
     out, and the keys this server has now (AI keys, the cloud storage secret) are kept, since backups have none."""
     check_database(path)
-    keep = _current_secrets()
-    make_backup("before-restore")
     ready = temp_file(".db")
     try:
         shutil.copyfile(path, ready)
-        # The keys are put in before it takes the database's place: a request in between would otherwise find none and
-        # make new ones, and every photo's address and every browser's timers would stop working.
-        source = sqlite3.connect(ready)
+        source = sqlite3.connect(ready, isolation_level=None)
         try:
+            # Everything that can go wrong goes wrong here, with a copy, while the server still has its own database.
+            try:
+                db.bring_up_to_date(source)  # a backup from an older version
+                missing = db.missing_columns(source)
+            except sqlite3.Error as exc:
+                raise ImportProblem("That database isn't a Dishstash backup, or it is damaged.") from exc
+            if missing:
+                log.warning("A backup can't be restored: it has no %s", ", ".join(missing[:8]))
+                raise ImportProblem("That database isn't a Dishstash backup.")
+            keep = _current_secrets()
+            make_backup("before-restore")
+            # The keys are put in before it takes the database's place: a request in between would otherwise find none and
+            # make new ones, and every photo's address and every browser's timers would stop working.
             _with_secrets(source, keep)
             with _backup_lock:
                 source.backup(db.conn())
-                db.init()  # brings an older backup up to date with this version
+                db.init()
                 media.forget_secret()
         finally:
             source.close()

@@ -97,6 +97,10 @@ export function questionIn(heard, { reading = '' } = {}) {
   return asked && asked.split(' ').length > 1 && !commandIn(text, { guess: false }) ? asked : null;
 }
 
+/** Whether an answer about the AI's voice means there simply is none here: a server from before it, or no AI that has one.
+ * Anything else can be better a little later. */
+export const noVoice = (status, why = '') => status === 404 || status === 405 || (status === 503 && why.includes('switched on'));
+
 /** After "ask" was said on its own: what is heard next is the question, unless it's a command or a timer. */
 export function followUp(heard, { reading = '' } = {}) {
   const text = heard.trim();

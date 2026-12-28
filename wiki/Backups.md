@@ -18,7 +18,7 @@ The same **Import recipes** reads what these apps export. You get the recipes wi
 
 Pick the file as it is; don't unpack it. Recipes from **Nextcloud Cookbook** (its folder as a zip) work as well.
 
-The upload link works once, within 15 minutes, and the download link for an hour; tap the button again for a new one. An import goes in whole or not at all: if something stops it halfway, nothing is added and you can simply try again. An import file can be up to 8 GB, the server needs room for it, and videos in it count toward your storage limit; a "video" in it that isn't really one is left out.
+The upload link works once, within 15 minutes, and the download link for an hour; tap the button again for a new one. An import goes in whole or not at all: if something stops it halfway, nothing is added and you can simply try again. A recipe or a photo in the file that can't be read is left out, and the rest comes in. A zip with a password can't be read: export again without one. An import file can be up to 8 GB, the server needs room for it, and videos in it count toward your storage limit; a "video" in it that isn't really one is left out.
 
 ## Server backups (admin)
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 from urllib.parse import urlsplit
 
@@ -13,9 +14,11 @@ from . import categories, cloud, db, diets, images, media, moments, translate, v
 
 def _json(value, default):
     try:
-        return json.loads(value) if value else default
+        found = json.loads(value) if value else default
     except ValueError:
         return default
+    # saved before such things were taken out: a recipe with half an emoji in it couldn't be opened any more
+    return storable(found) if value and ("\\ud" in value or "NaN" in value or "Infinity" in value) else found
 
 
 def web_link(raw) -> str:
@@ -157,6 +160,22 @@ def get_own_recipe(recipe_id: int, user_id: int):
     if row["owner_id"] != user_id:
         raise HTTPException(403, "Only the person who saved this recipe can change it. Save a copy to edit it.")
     return row
+
+
+def storable(value):
+    """What another program wrote (an export, a website, an AI), without what the database or an answer can't hold: half a
+    letter (an emoji cut in two), and numbers without an end."""
+    if isinstance(value, str):
+        return value.encode("utf-16", "surrogatepass").decode("utf-16", "replace").replace("\x00", "")
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value if abs(value) < 2 ** 53 else None
+    if isinstance(value, (list, tuple)):
+        return [storable(item) for item in value]
+    if isinstance(value, dict):
+        return {storable(key) if isinstance(key, str) else key: storable(item) for key, item in value.items()}
+    return value
 
 
 def _clean_lines(items) -> list[dict]:

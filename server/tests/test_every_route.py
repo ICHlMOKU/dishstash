@@ -98,13 +98,27 @@ def offline(monkeypatch):
     monkeypatch.setattr(socket, "getaddrinfo", none)
 
 
-def test_no_value_breaks_the_server(app_module, house, offline):
+def everything() -> dict[str, list]:
+    """All that is kept, but for what a refused request may change: when someone was last here, and an AI use that is taken
+    and given back."""
+    tables = [r[0] for r in db.conn().execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite%'")]
+    return {table: [tuple(row) for row in db.conn().execute(f"SELECT * FROM {table}")] for table in tables if table not in ("sessions", "ai_usage")}
+
+
+def test_no_value_breaks_the_server(app_module, house, offline, monkeypatch):
+    """No unexpected error, and a request that is refused leaves nothing behind."""
+    from app import categories, jobs
+
+    monkeypatch.setattr(jobs, "_run", lambda *args: None)
+    monkeypatch.setattr(categories, "start", lambda *args: None)  # it sorts in the background, whenever it gets to it
     owner, _, _, ids, _ = house
     routes = Routes(app_module, {**ids, "user_id": house[1].id, "session_id": 0})  # who asks stays signed in
     broken, asked = set(), 0
+    changed = lambda: db.conn().execute("PRAGMA data_version").fetchone()[0]  # noqa: E731  (goes up when someone else writes)
+    version, kept = changed(), everything()
 
     def ask(method, path, **more):
-        nonlocal asked
+        nonlocal asked, version, kept
         asked += 1
         try:
             status = owner.request(method, path, **more).status_code
@@ -112,8 +126,18 @@ def test_no_value_breaks_the_server(app_module, house, offline):
             status = f"{exc.__class__.__name__}: {str(exc)[:80]}"
         if status == 500 or isinstance(status, str):
             broken.add(f"{method} {path[:60]} {str(more)[:120]}: {status}")
+        if changed() != version:
+            before, version, kept = kept, changed(), everything()
+            if isinstance(status, int) and status >= 400 and kept != before:
+                broken.add(f"{method} {path[:60]} {str(more)[:120]}: {status}, but it changed {[t for t in kept if kept[t] != before[t]]}")
 
     for method, path, about in routes:
+        if "multipart/form-data" in about.get("requestBody", {}).get("content", {}):
+            for data in (b"", b"x", b"\xff\xd8\xff\xe0" + b"\0" * 50, b"\x89PNG\r\n\x1a\n", b"GIF89a\xff\xff\xff\xff\x00", b"a\tb\tc\td\te\tsessionid\t\xff"):
+                for name in ("file", "files"):
+                    ask(method, routes.path(path), files={name: ("x.jpg", data)})
+                    for value in ("", "x", "9" * 23, "\x00"):
+                        ask(method, routes.path(path), files={name: ("\x00", data)}, data={"folder_id": value})
         whole = method == "DELETE" and path.count("{") == 1  # with a real number it would take away what the rest needs
         body = routes.body(about)
         if "{" in path:

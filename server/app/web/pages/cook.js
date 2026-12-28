@@ -4,7 +4,7 @@ import { Button, Dialog, Empty, Field, Icon, IconButton, picture, Problem, Spinn
 import { api, attempt, back, go, remember, say, session, units, useData } from '../store.js';
 import { offline } from '../kept.js';
 import { apple, installed, log, secure } from '../log.js';
-import { Ear, followUp, isEcho, questionIn, timerIn } from '../logic/voice.js';
+import { Ear, followUp, isEcho, noVoice, questionIn, timerIn } from '../logic/voice.js';
 import { showIngredient, showStep, splitAmount } from '../logic/amounts.js';
 import { shortTime, spokenTime, timeInWords, timesIn } from '../logic/times.js';
 import { grouped, ingredientIcon, neat } from '../logic/text.js';
@@ -19,6 +19,7 @@ function useVoice(id, language) {
   const player = useRef();
   const kept = useRef(new Map());
   const again = useRef(0); // after the AI's voice failed, the browser's own reads at once until then
+  const none = useRef(false); // no AI here has a voice: not asked for again while cooking this
   const turn = useRef(0);
   const words = useRef({ text: '', until: 0 }); // what is being read, or was until a moment ago
   const done = useRef();
@@ -78,11 +79,15 @@ function useVoice(id, language) {
     let sound = kept.current.get(text) ?? (Date.now() < again.current ? null : undefined);
     if (sound === undefined) {
       sound = null;
-      if (session.get()?.ai_enabled && !offline.get()) {
+      if (session.get()?.ai_enabled && !offline.get() && !none.current) {
         try {
           const answer = await fetch(`/api/recipes/${id}/speech`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, language }), signal: AbortSignal.timeout(15000) });
           if (answer.ok) sound = URL.createObjectURL(await answer.blob());
-          else log.info("No AI voice, using the browser's own", { source: 'voice', details: `${answer.status} ${(await answer.json().catch(() => null))?.detail ?? ''}` });
+          else {
+            const why = String((await answer.json().catch(() => null))?.detail ?? '');
+            none.current = noVoice(answer.status, why);
+            log.info("No AI voice, using the browser's own", { source: 'voice', details: `${answer.status} ${why}` });
+          }
         } catch (problem) { log.warning("The AI voice didn't come, using the browser's own", { source: 'voice', details: problem.message }); }
       }
       // else it's asked for again a little later: a slow answer is kept by the server, a busy AI comes back

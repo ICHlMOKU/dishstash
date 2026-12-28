@@ -8,6 +8,9 @@ import 'dart:typed_data';
 import '../api/api.dart';
 import 'app_log.dart';
 
+/// Whether an answer about the AI's voice means there simply is none here. Anything else can be better a little later.
+bool noVoice(int status, [String why = '']) => status == 404 || status == 405 || (status == 503 && why.contains('switched on'));
+
 class StepVoice {
   StepVoice(this._api, this._recipeId, this._language, {this.rest = const Duration(seconds: 30)});
 
@@ -37,7 +40,7 @@ class StepVoice {
       // asked again a little later, unless there simply is no such voice here: a server from before it, or no AI that has one
       unawaited(Future<void>.microtask(() => _fetched.remove(text)));
       _again = DateTime.now().add(rest);
-      if (e.status == 404 || e.status == 405 || (e.status == 503 && e.message.contains('switched on'))) {
+      if (noVoice(e.status, e.message)) {
         _none = true;
         AppLog.info("Hands-free uses the phone's own voice: ${e.message}");
       }

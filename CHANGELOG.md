@@ -3,6 +3,19 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.28.4] - 2026-12-29
+
+A fourth check-up. Files from Dishstash, Paprika, Mealie and Tandoor are now tested too, each with every single part of it
+wrong, whenever a new version is made.
+
+### Fixed
+- **Importing recipes:** one odd thing in a file no longer stops the whole import. The rest comes in, and when nothing can be
+  read, it says so in plain words. A zip with a password says that too.
+- **Restoring a backup:** the file is checked completely, with a copy, before anything on the server is replaced.
+- **A recipe with half an emoji in it opens.** Cutting a long text in the middle of one could make a recipe impossible to open.
+- A request the server refuses leaves nothing behind. A recipe or a storage limit could be saved although it said no.
+- Cooking on the web page no longer asks for an AI voice again and again when none of your AIs has one.
+
 ## [1.28.3] - 2026-12-29
 
 A third check-up. Every address of the server is now tested by itself with thousands of wrong values, and as someone who

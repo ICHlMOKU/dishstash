@@ -194,7 +194,12 @@ def restore_upload(token: str, request: Request, file: UploadFile = File(...)):
         return _gone()
     path = _keep_upload(file, ".db")
     try:
-        backup.restore(backup.save_upload(path))
+        saved = backup.save_upload(path)
+        try:
+            backup.restore(saved)
+        except backup.ImportProblem:
+            saved.unlink(missing_ok=True)  # not one to pick again
+            raise
     except backup.ImportProblem as exc:
         log.warning("Restoring an uploaded backup failed: %s", exc)
         if _wants_data(request):

@@ -263,6 +263,25 @@ def work_out(recipe: dict) -> dict:
     }
 
 
+def from_file(estimate) -> dict | None:
+    """An estimate that came in an export file: only what an estimate has, or none when it isn't one."""
+    def number(value) -> float:
+        return value if isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value < 10_000_000 else 0
+
+    if not isinstance(estimate, dict) or not isinstance(estimate.get("per_serving"), dict):
+        return None
+    items = estimate.get("items") if isinstance(estimate.get("items"), list) else []
+    items = [{"text": str(item.get("text") or "")[:500], "food": str(item.get("food") or "")[:200], "grams": number(item.get("grams")), "kcal": number(item.get("kcal"))}
+             for item in items[:200] if isinstance(item, dict)]
+    return {
+        "per_serving": {name: number(estimate["per_serving"].get(name)) for name in ("kcal", "protein", "fat", "carbs", "fiber", "sugar", "sodium")},
+        "servings": max(1, int(number(estimate.get("servings")))),
+        "daily_percent": round(number(estimate["per_serving"].get("kcal")) * 100 / DAILY_KCAL),
+        "matched": int(number(estimate.get("matched"))), "total": int(number(estimate.get("total"))),
+        "items": items, "source": str(estimate.get("source") or SOURCE)[:120], "made_at": str(estimate.get("made_at") or "")[:20],
+    }
+
+
 # --- running it in the background, so a slow AI doesn't hold up the app's request ---------------------------
 
 _workers = ThreadPoolExecutor(max_workers=3, thread_name_prefix="nutrition")

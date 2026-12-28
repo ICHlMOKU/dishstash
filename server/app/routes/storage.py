@@ -122,6 +122,8 @@ class Choices(BaseModel):
 
 @router.put("/storage")
 def change_storage(body: Choices, user=Depends(auth.admin_user)):
+    if body.on and not cloud.config().complete:
+        raise HTTPException(400, "Connect the cloud storage first.")
     if body.limit_gb is not None:
         if not 0 < body.limit_gb <= 100000:
             raise HTTPException(400, "Type the limit in GB, for example 10.")
@@ -129,8 +131,6 @@ def change_storage(body: Choices, user=Depends(auth.admin_user)):
         settings.put("cloud_full", "false")
         log.info("Cloud storage limit: %s GB", f"{body.limit_gb:g}")
     if body.on is not None:
-        if body.on and not cloud.config().complete:
-            raise HTTPException(400, "Connect the cloud storage first.")
         settings.put("cloud_on", "true" if body.on else "false")
         log.info("New videos and photos go %s", "to the cloud" if body.on else "on the server")
     return _state()
@@ -348,14 +348,14 @@ class MyChoices(BaseModel):
 @router.put("/me/storage")
 async def change_my_storage(body: MyChoices, user=Depends(auth.current_user)):
     store = f"user:{user['id']}"
+    if body.on and not cloud.config(store).complete:
+        raise HTTPException(400, "Connect Google Drive, Dropbox or OneDrive first.")
     if body.limit_gb is not None:
         if not 0 <= body.limit_gb <= 100000:
             raise HTTPException(400, "Type the limit in GB, for example 5, or 0 for no limit.")
         cloud.set_limit(store, body.limit_gb)
         log.info("%s's own storage limit: %s", user["display_name"], f"{body.limit_gb:g} GB" if body.limit_gb else "none")
     if body.on is not None:
-        if body.on and not cloud.config(store).complete:
-            raise HTTPException(400, "Connect Google Drive, Dropbox or OneDrive first.")
         cloud.set_on(store, body.on)
         log.info("%s keeps new videos and photos %s", user["display_name"],
                  f"in their {cloud.PROVIDERS.get(cloud.config(store).provider, 'storage')}" if body.on else "on the server")
