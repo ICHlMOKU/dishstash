@@ -143,8 +143,8 @@ class _CookScreenState extends State<CookScreen> {
   bool _takeQuestion(Heard heard, String reading) {
     if (!heard.finished || heard.texts.isEmpty) return false;
     final text = heard.texts.first;
-    final waited = _wonderingUntil.isAfter(DateTime.now()) && !isEcho(text, reading) && text.trim().contains(' ');
-    final question = questionIn(text, reading: reading) ?? (waited ? text.trim() : null);
+    final waited = _wonderingUntil.isAfter(DateTime.now());
+    final question = questionIn(text, reading: reading) ?? (waited ? followUp(text, reading: reading) : null);
     if (question == null) return false;
     _ear.answered(heard);
     _tookIn(heard, text, 'a question');

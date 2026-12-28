@@ -54,7 +54,7 @@ run('step_amounts', { helpers: { metric: step('metric'), us: step('us'), scaled:
 run('ingredients', { cut: "    expect(ingredientIcon('1 onion')" });
 run('step_times', { helpers: { spokenTime: times.spokenTime, timeInWords: times.timeInWords }, cut: "    expect(timeInWords(const Duration(minutes: 90), persian" });
 run('voice_commands', { helpers: {
-  commandIn: voice.commandIn, commandOver: voice.commandOver, timerIn: (heard, ...rest) => voice.timerIn(heard, options(rest)), questionIn: (heard, ...rest) => voice.questionIn(heard, options(rest)),
+  commandIn: voice.commandIn, commandOver: voice.commandOver, timerIn: (heard, ...rest) => voice.timerIn(heard, options(rest)), questionIn: (heard, ...rest) => voice.questionIn(heard, options(rest)), followUp: (heard, ...rest) => voice.followUp(heard, options(rest)),
   VoiceCommand: new Proxy({}, { get: (_, name) => name }),
   VoiceEar: () => { const ear = new voice.Ear(); return { take: (heard, ...rest) => ear.take(heard, options(rest)) }; },
   Heard: (session, texts, finished) => ({ session, texts, ...finished }),

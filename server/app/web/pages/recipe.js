@@ -78,7 +78,7 @@ export function Recipe({ id }) {
     null,
     ai && { icon: 'languages', label: told ? 'Read in another language' : 'Translate', run: () => setOpen('translate') },
     ai && { icon: 'piggy-bank', label: 'Make it cheaper', run: () => setOpen('cheaper') },
-    ai && { icon: 'chart-pie', label: original.nutrition_estimate ? 'Work out nutrition again' : 'Nutrition', run: () => { nutrition.start(); setTab('notes'); } },
+    ai && (recipe.can_edit || !original.nutrition_estimate) && { icon: 'chart-pie', label: original.nutrition_estimate ? 'Work out nutrition again' : 'Nutrition', run: () => { nutrition.start(); setTab('notes'); } },
     ai && null,
     recipe.can_edit ? { icon: 'pencil', label: 'Edit', run: () => go(`/recipes/${id}/edit`) }
       : { icon: 'copy', label: 'Save a copy to your recipes', run: () => attempt(async () => { const copy = await api.post(`${path}/copy`); changed(); go(`/recipes/${copy.id}`); say('Copied to your recipes.'); }) },
@@ -215,7 +215,8 @@ function Share({ recipe, onClose, onChange }) {
   const make = () => attempt(async () => { setLink((await api.post(`/api/recipes/${recipe.id}/share`)).url); onChange(); });
   const stop = () => attempt(async () => { await api.delete(`/api/recipes/${recipe.id}/share`); onChange(); onClose(); say('The link stopped working.'); });
   return html`<${Dialog} title="Share this recipe" onClose=${onClose}>
-    ${link ? html`<p>Anyone with this link can read the recipe, without an account.</p><div class="copy"><input readonly value=${link} aria-label="Link" onFocus=${(event) => event.target.select()} />
+    ${!recipe.can_edit && !recipe.share_token ? html`<p>This is ${recipe.owner_name || 'someone else'}'s recipe, so only they can make a link to it. Save a copy to your recipes, and share that.</p>`
+      : link ? html`<p>Anyone with this link can read the recipe, without an account.</p><div class="copy"><input readonly value=${link} aria-label="Link" onFocus=${(event) => event.target.select()} />
         <${Button} kind="main" icon="copy" onClick=${async () => say(await copyText(link) ? 'Link copied.' : 'Select the link and copy it.')}>Copy</${Button}></div>
       ${recipe.can_edit && html`<${Button} kind="plain" onClick=${stop}>Stop sharing</${Button}>`}`
       : html`<p>Make a link that anyone can open to read this recipe. Your other recipes stay private, and you can stop sharing at any time.</p><${Button} kind="main" icon="link" onClick=${make}>Make a link</${Button}>`}</${Dialog}>`;

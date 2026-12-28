@@ -19,6 +19,8 @@ log = logging.getLogger("dishstash.quota")
 _ai_ok = contextvars.ContextVar("ai_ok", default=True)
 _videos_ok = contextvars.ContextVar("videos_ok", default=True)
 _ai_used = contextvars.ContextVar("ai_used", default=False)
+_whose: contextvars.ContextVar[int | None] = contextvars.ContextVar("whose", default=None)  # whose import it is
+_taken = contextvars.ContextVar("taken", default=False)  # it has its one AI use already
 _notes: contextvars.ContextVar[tuple] = contextvars.ContextVar("notes", default=())
 
 
@@ -108,6 +110,8 @@ def begin_import(user_id: int) -> None:
     _ai_ok.set(refusal is None)
     _videos_ok.set(not full)
     _ai_used.set(False)
+    _whose.set(user_id)
+    _taken.set(False)
     _notes.set(())
     if refusal or full:
         person = _person(user_id)
@@ -118,7 +122,23 @@ def begin_import(user_id: int) -> None:
 
 
 def ai_ok() -> bool:
-    return _ai_ok.get()
+    """Whether this import may ask the AI. The first time takes its one use, so two imports at once can't both have the
+    last one of the day; end_import() gives it back when nothing came of it."""
+    user_id = _whose.get()
+    if user_id is None or _taken.get() or not _ai_ok.get():
+        return _ai_ok.get()
+    if take_ai(user_id):
+        _ai_ok.set(False)
+        return False
+    _taken.set(True)
+    return True
+
+
+def end_import(used: bool) -> None:
+    if _taken.get() and not used:
+        give_back_ai(_whose.get())
+    _whose.set(None)
+    _taken.set(False)
 
 
 def videos_ok() -> bool:

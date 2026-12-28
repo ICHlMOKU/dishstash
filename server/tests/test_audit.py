@@ -14,7 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from app import ahead, ai_providers, auth, backup, cloud, db, diets, first_setup, images, ingredients, limits, logbook, media, moments, net, other_apps, push, quota, settings, speech, store, videos, webpage
+from app import ahead, ai, ai_providers, auth, backup, cloud, db, diets, first_setup, images, ingredients, limits, logbook, media, moments, net, nutrition, other_apps, push, quota, settings, speech, store, videos, webpage
 from app.importers import social
 
 
@@ -224,6 +224,28 @@ def test_what_was_shared_is_gone_when_someone_is_taken_out(two):
     assert omar.get(f"/api/recipes/{put['recipe_id']}").status_code == 200, "the copy is theirs"
 
 
+def test_only_the_owner_opens_a_recipe_to_the_world(two, monkeypatch):
+    mina, omar = two
+    folder = mina.post("/api/folders", json={"name": "Family"}).json()["id"]
+    recipe = add(mina, folder_id=folder)
+    omar.post(f"/api/invites/{mina.post(f'/api/folders/{folder}/invite').json()['code']}/accept")
+    assert omar.get(f"/api/recipes/{recipe}").json()["can_edit"] is False
+    said = omar.post(f"/api/recipes/{recipe}/share")
+    assert said.status_code == 403 and "copy" in said.json()["detail"]
+    assert db.one("SELECT share_token FROM recipes WHERE id = ?", (recipe,))["share_token"] is None
+    token = mina.post(f"/api/recipes/{recipe}/share").json()["token"]
+    assert omar.post(f"/api/recipes/{recipe}/share").json()["token"] == token, "what is open to everyone can be passed on"
+
+    monkeypatch.setattr(ai, "configured", lambda: True)
+    started = []
+    monkeypatch.setattr(nutrition, "start", lambda *args: started.append(args) or {"status": "working"})
+    assert omar.post(f"/api/recipes/{recipe}/nutrition").status_code == 200, "the first time it helps everyone"
+    db.execute("UPDATE recipes SET nutrition_estimate = '{\"per_serving\": {}}' WHERE id = ?", (recipe,))
+    assert omar.post(f"/api/recipes/{recipe}/nutrition").status_code == 403
+    assert mina.post(f"/api/recipes/{recipe}/nutrition").status_code == 200
+    assert len(started) == 2
+
+
 @pytest.mark.parametrize("kind, place", [("folder", "folders"), ("list", "lists")])
 def test_only_the_owner_invites(two, kind, place):
     mina, omar = two
@@ -242,7 +264,62 @@ def test_only_the_owner_invites(two, kind, place):
     assert mina.get(f"/api/invites/{code}").status_code == 200, "the owner's own still works"
 
 
+# imports that unpack to far too much ---------------------------------------------------------------------------------
+
+def test_many_parts_that_unpack_to_a_lot_stop_the_import(two, monkeypatch, tmp_path):
+    mina, _ = two
+    monkeypatch.setattr(other_apps.Budget, "__init__", lambda self, size, times=30: setattr(self, "left", max(20 * other_apps.MB, size * times)))
+    recipe = gzip.compress(json.dumps({"name": "Soup", "ingredients": "1 egg", "notes": " " * 4 * other_apps.MB}).encode())
+    for count, fine in ((3, True), (12, False)):
+        path = tmp_path / f"{count}.paprikarecipes"
+        with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
+            for i in range(count):
+                archive.writestr(f"{i}.paprikarecipe", recipe)
+        if fine:
+            assert backup.import_file(mina.id, path)["recipes"] == 1
+        else:
+            with pytest.raises(backup.ImportProblem, match="unpacks"):
+                backup.import_file(mina.id, path)
+
+
+def test_one_video_named_by_every_recipe_doesnt_fill_the_disk(two, monkeypatch, tmp_path):
+    mina, _ = two
+    film = b"\0\0\0\x18ftypmp42" + b"\0" * 60
+    file = export_zip(tmp_path / "a.zip", [{"title": f"Dish {i}", "ingredients": [f"{i} eggs"], "video": "videos/a.mp4"} for i in range(5)], videos__a_mp4=film)
+    films = set(db.VIDEO_DIR.iterdir())
+    room = iter([10**12, 10**12, 10**12, 5])
+    monkeypatch.setattr(limits, "free_bytes", lambda folder=None: next(room, 5))
+    with pytest.raises(backup.ImportProblem, match="room"):
+        backup.import_file(mina.id, file)
+    assert set(db.VIDEO_DIR.iterdir()) == films
+
+
 # what the AI may be used for ------------------------------------------------------------------------------------------
+
+def test_two_imports_at_once_share_the_last_ai_use(two):
+    mina, _ = two
+    db.execute("UPDATE users SET ai_daily_limit = 1 WHERE id = ?", (mina.id,))
+    both, answers = threading.Barrier(2), []
+
+    def one():
+        quota.begin_import(mina.id)
+        both.wait()
+        answers.append(quota.ai_ok())
+        both.wait()
+        quota.end_import(used=False)
+        db.reset_connection()
+
+    threads = [threading.Thread(target=one) for _ in range(2)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert sorted(answers) == [False, True]
+    assert quota.ai_used_today(mina.id) == 0, "nothing came of it, so it's given back"
+    quota.begin_import(mina.id)
+    assert quota.ai_ok() and quota.ai_ok()
+    quota.end_import(used=True)
+    assert quota.ai_used_today(mina.id) == 1
+    assert quota.ai_ok(), "outside an import nothing is taken"
+
 
 def test_reading_aloud_has_room_for_a_recipe_but_not_for_everything(two, monkeypatch):
     mina, _ = two
@@ -321,7 +398,7 @@ def test_files_that_unpack_to_far_too_much(two, tmp_path):
     out = io.BytesIO()
     with gzip.GzipFile(fileobj=out, mode="wb") as packed:
         packed.write(json.dumps({"name": "Big", "ingredients": "1 cup water", "photo_data": base64.b64encode(b"P" * (26 * limits.MB)).decode()}).encode())
-    recipe, photo = other_apps._paprika(out.getvalue())
+    recipe, photo = other_apps._paprika(out.getvalue(), other_apps.Budget(0))
     assert recipe["title"] == "Big" and photo is None
     monster = io.BytesIO()
     Image.new("1", (20000, 20000)).save(monster, "PNG")
@@ -333,7 +410,7 @@ def test_single_recipes_from_tandoor_whatever_the_files_are_called():
     with zipfile.ZipFile(out, "w") as archive:
         for name in ("Soup", "Stew"):
             archive.writestr(f"{name}.json", json.dumps({"name": name, "working_time": 5, "steps": [{"instruction": "Boil"}]}))
-    kind, found = other_apps.read(zipfile.ZipFile(io.BytesIO(out.getvalue())))
+    kind, found = other_apps.read(zipfile.ZipFile(io.BytesIO(out.getvalue())), 0)
     assert kind == "Tandoor" and [item[0]["title"] for item in found] == ["Soup", "Stew"]
 
 

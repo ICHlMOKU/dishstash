@@ -61,6 +61,18 @@ void main() {
     expect(timerIn('my timer broke 3 weeks ago'), isNull);
   });
 
+  test('after "ask" a command is still a command', () {
+    expect(followUp('can I use cream instead'), 'can I use cream instead');
+    expect(followUp('go back'), isNull);
+    expect(followUp('next step please'), isNull);
+    expect(followUp('stop listening'), isNull);
+    expect(followUp('cancel the timer'), isNull);
+    expect(followUp('timer five minutes'), isNull);
+    expect(followUp('how long do I wait before the next step'), 'how long do I wait before the next step');
+    expect(followUp('what do you want to know', reading: 'What do you want to know?'), isNull);
+    expect(followUp('yes'), isNull);
+  });
+
   test('a question, in one go or after "ask"', () {
     expect(questionIn('ask can I use yogurt instead of cream'), 'can i use yogurt instead of cream');
     expect(questionIn('ok, question: how do I know it is done?'), 'how do i know it is done');

@@ -3,8 +3,9 @@ set -e
 
 # Instagram and TikTok change often; a fresh yt-dlp keeps imports working.
 if [ "$UPDATE_YTDLP" = "true" ]; then
+    # ready-made packages only: nothing that is downloaded runs while it's being installed
     # with its extras, so curl-cffi (TikTok's browser look) and deno (YouTube) stay versions the new yt-dlp supports
-    timeout 120 pip install --no-cache-dir --quiet --upgrade "yt-dlp[default,curl-cffi,deno]" >/dev/null 2>&1 || echo "Couldn't update yt-dlp; using the built-in version."
+    timeout 120 pip install --no-cache-dir --quiet --only-binary :all: --upgrade "yt-dlp[default,curl-cffi,deno]" >/dev/null 2>&1 || echo "Couldn't update yt-dlp; using the built-in version."
     # it brings mutagen along, which isn't used here and whose licence doesn't go with Dishstash's (see the Dockerfile)
     pip uninstall -y mutagen >/dev/null 2>&1 || true
 fi

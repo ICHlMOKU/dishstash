@@ -97,6 +97,13 @@ export function questionIn(heard, { reading = '' } = {}) {
   return asked && asked.split(' ').length > 1 && !commandIn(text, { guess: false }) ? asked : null;
 }
 
+/** After "ask" was said on its own: what is heard next is the question, unless it's a command or a timer. */
+export function followUp(heard, { reading = '' } = {}) {
+  const text = heard.trim();
+  if (!text.includes(' ') || isEcho(text, reading) || commandIn(text) || timerIn(text)) return null;
+  return text;
+}
+
 /** Turns what is heard into commands, each once. heard: {session, texts, finished}. */
 export class Ear {
   #answered = 0;

@@ -29,6 +29,11 @@ class RecipeActions {
   AppState get _state => AppScope.read(context);
 
   Future<void> share() async {
+    if (!recipe.canEdit && recipe.shareToken == null) {
+      final whose = recipe.ownerName.isEmpty ? "someone else's" : "${recipe.ownerName}'s";
+      showMessage(context, 'This is $whose recipe, so only they can make a link. Save a copy (in the ⋮ menu) and share that.');
+      return;
+    }
     final api = _state.api;
     try {
       final result = await api.post('/api/recipes/${recipe.id}/share') as Map;

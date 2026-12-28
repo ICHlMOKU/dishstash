@@ -123,6 +123,7 @@ def _run(job_id: str, user_id: int, kind: str, payload, folder_id: int | None) -
 
 
 def _work(job_id: str, user_id: int, kind: str, payload, folder_id: int | None) -> None:
+    used = False
     try:
         _set(job_id, status="working")
         quota.begin_import(user_id)
@@ -166,10 +167,10 @@ def _work(job_id: str, user_id: int, kind: str, payload, folder_id: int | None) 
         asked = categories.ask_about(recipe_id)
         for whose in logins.used_shared():
             quota.note(f"Read with {whose}.")
-        if quota.ai_was_used() or asked:
-            quota.count_ai(user_id)
-        if recipe.get("video") and recipe.get("steps") and quota.ai_ok() and ai.configured() and settings.transcribe_enabled():
+        used = quota.ai_was_used() or asked
+        if recipe.get("video") and recipe.get("steps") and settings.transcribe_enabled() and ai.configured() and quota.ai_ok():
             moments.start(recipe_id, user_id)  # part of reading the video, so not another AI use
+            used = True
         # "Read without AI: today's AI limit is used up." and the like, shown on the import card
         _set(job_id, status="done", recipe_id=recipe_id, message=quota.notes())
     except ImportFailed as exc:
@@ -178,6 +179,7 @@ def _work(job_id: str, user_id: int, kind: str, payload, folder_id: int | None) 
         log.exception("Import %s failed", job_id)
         _set(job_id, status="failed", message=f"Something went wrong while importing: {str(exc)[:200]}")
     finally:
+        quota.end_import(used)  # one that failed costs nothing
         db.reset_connection()
 
 

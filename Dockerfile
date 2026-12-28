@@ -23,7 +23,7 @@ WORKDIR /app
 COPY server/requirements.txt /app/requirements.txt
 # mutagen comes along with yt-dlp for putting cover pictures into files, which isn't done here. It is under the GPL, which
 # doesn't go with Dishstash's own licence, so the image is published without it.
-RUN pip install --no-cache-dir -r /app/requirements.txt && pip uninstall -y mutagen && deno --version && python -c "import yt_dlp"
+RUN pip install --no-cache-dir --upgrade pip && pip install --no-cache-dir -r /app/requirements.txt && pip uninstall -y mutagen && deno --version && python -c "import yt_dlp"
 
 COPY server/app /app/app
 # the web page shows what's new and the phone app's food pictures

@@ -242,6 +242,8 @@ def _run() -> None:
             log.exception("Looking for timers that are done failed")
             coming = time.time() + 30
         _wake.wait(None if coming is None else max(0.2, coming - time.time()))
+        # Cleared before the next look, never after it: a timer is saved first and wakes this second, so one that comes
+        # while looking leaves the wait set, and one that comes just now is found by the look that follows.
         _wake.clear()
 
 

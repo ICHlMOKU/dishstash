@@ -3,6 +3,26 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.28.2] - 2026-12-29
+
+A second check-up, and what it found put right. Update the server and the app together.
+
+### Security
+- **Only the person who saved a recipe can make a public link to it.** Someone you share a folder with can save a copy and
+  share that. A link you made yourself can still be passed on.
+- An import file made to keep the server busy or fill its disk is stopped sooner.
+
+### Changed
+- Nutrition of a recipe in a shared folder can be worked out by anyone the first time. Working it out again is up to its owner.
+
+### Fixed
+- **Hands-free: after "ask", a command is a command again.** "Stop listening" or "timer five minutes" went to the AI as a
+  question.
+- Cooking a translated recipe on the web page no longer waits forever when the translation fails. It says why, and you can
+  try again or cook it as written.
+- On the web page, a step the AI voice couldn't read once is tried again the next time.
+- Two recipes saved at the same moment can no longer both use the last AI use of the day.
+
 ## [1.28.1] - 2026-12-28
 
 ### Changed

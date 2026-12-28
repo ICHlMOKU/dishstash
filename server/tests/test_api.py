@@ -162,7 +162,7 @@ def test_photo_import_reads_text(clients):
     owner, _ = clients
     image = Image.new("RGB", (1400, 1000), "white")
     draw = ImageDraw.Draw(image)
-    font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 40)
+    font = ImageFont.load_default(size=40)  # Pillow's own, so the test runs on any computer
     lines = [
         "Simple Scones",
         "Ingredients",

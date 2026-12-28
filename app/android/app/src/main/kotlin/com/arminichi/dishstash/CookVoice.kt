@@ -147,6 +147,7 @@ class CookVoice(private val context: Context, private val tell: (method: String,
     }
 
     private fun finishSpeaking(how: String) {
+        File(context.cacheDir, "step.mp3").delete()
         val result = speaking ?: return
         speaking = null
         result.success(how)

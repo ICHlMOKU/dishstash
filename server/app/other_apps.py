@@ -31,6 +31,23 @@ class Unreadable(Exception):
     pass
 
 
+class TooMuch(Exception):
+    """The file unpacks to far more than its size: the whole import stops, not one recipe."""
+
+
+class Budget:
+    """How much one import may unpack in all. Each part has its own limit, and thousands of parts just under it would keep
+    the server busy for hours. Real recipes unpack to ten times their size or so, and small files get plenty."""
+
+    def __init__(self, size: int, times: int = 30):
+        self.left = max(500 * MB, size * times)
+
+    def take(self, size: int) -> None:
+        self.left -= size
+        if self.left < 0:
+            raise TooMuch
+
+
 # --- small things they all need -------------------------------------------------------------------------------------
 
 def _text(value) -> str:
@@ -147,14 +164,16 @@ def _names(value) -> list[str]:
 class Files:
     """A zip's files, never more of one than a sane size."""
 
-    def __init__(self, archive: zipfile.ZipFile):
+    def __init__(self, archive: zipfile.ZipFile, budget: Budget):
         self.archive = archive
+        self.budget = budget
         self.all = {i.filename: i for i in archive.infolist() if not i.is_dir() and not i.filename.startswith("__MACOSX/") and "/._" not in i.filename}
 
     def read(self, name: str, most: int = MOST_TEXT) -> bytes:
         info = self.all[name]
         if info.file_size > most or (info.file_size > 50 * MB and info.compress_size and info.file_size / info.compress_size > 200):
             raise Unreadable(f"{name} is too big")
+        self.budget.take(info.file_size)
         with self.archive.open(name) as source:
             data = source.read(most + 1)
         if len(data) > most:
@@ -196,16 +215,17 @@ def _each(items, read) -> Found:
 
 # Paprika: a zip with one gzipped JSON per recipe; the ingredients and the directions are plain text, the photo is in it.
 
-def _gunzip(data: bytes) -> bytes:
+def _gunzip(data: bytes, budget: Budget) -> bytes:
     with gzip.GzipFile(fileobj=io.BytesIO(data)) as source:
         out = source.read(MOST_TEXT + 1)
     if len(out) > MOST_TEXT:
         raise Unreadable("a recipe unpacks to far too much")
+    budget.take(len(out))
     return out
 
 
-def _paprika(data: bytes) -> tuple[dict, bytes | None]:
-    recipe = json.loads(_gunzip(data).decode("utf-8"))
+def _paprika(data: bytes, budget: Budget) -> tuple[dict, bytes | None]:
+    recipe = json.loads(_gunzip(data, budget).decode("utf-8"))
     if not _text(recipe.get("name")):
         raise Unreadable("a recipe without a name")
     pictures = [recipe.get("photo_data")] + [p.get("data") for p in recipe.get("photos") or [] if isinstance(p, dict)]
@@ -384,7 +404,7 @@ def _tandoor(files: Files, name: str | None = None) -> tuple[dict, bytes | None]
 
 def _tandoor_inside(files: Files, name: str) -> tuple[dict, bytes | None]:
     with zipfile.ZipFile(io.BytesIO(files.read(name))) as inner:
-        return _tandoor(Files(inner))
+        return _tandoor(Files(inner, files.budget))
 
 
 def _is_tandoor(files: Files, name: str) -> bool:
@@ -397,16 +417,16 @@ def _is_tandoor(files: Files, name: str) -> bool:
 
 def single(data: bytes) -> tuple[str, Found] | None:
     """One recipe shared from Paprika, which isn't a zip."""
-    return ("Paprika", _each([data], _paprika)) if data[:2] == b"\x1f\x8b" else None
+    return ("Paprika", _each([data], lambda one: _paprika(one, Budget(len(data))))) if data[:2] == b"\x1f\x8b" else None
 
 
-def read(archive: zipfile.ZipFile) -> tuple[str, Found] | None:
+def read(archive: zipfile.ZipFile, size: int) -> tuple[str, Found] | None:
     """Which app this file is from, and its recipes; None when it's from none of them."""
-    files = Files(archive)
+    files = Files(archive, Budget(size))
     names = list(files.all)
     paprika = [name for name in names if name.lower().endswith(".paprikarecipe")]
     if paprika:
-        return "Paprika", _each(paprika, lambda name: _paprika(files.read(name)))
+        return "Paprika", _each(paprika, lambda name: _paprika(files.read(name), files.budget))
     database = [name for name in names if name.rsplit("/", 1)[-1] == "database.json"]
     if database:
         try:

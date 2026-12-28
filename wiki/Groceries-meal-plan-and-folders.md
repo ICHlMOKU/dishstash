@@ -69,4 +69,4 @@ Put someone else's shared recipe into one of your folders, and your own copy goe
 
 A folder or a grocery list can be shared: open it → **Who can see this** → **Invite someone**. Only its owner can invite people. Send the link; the other person taps it, signs in or makes an account on your server, and joins. Everyone in a shared folder can see and add recipes; everyone on a shared list ticks things off together.
 
-A single recipe can be shared with anyone (Share at the top of the recipe): they get a page they can open in a browser, and people with Dishstash can **Save a copy to my recipes**. **Turn off the share link** (in the same menu) stops that page from working.
+A single recipe of yours can be shared with anyone (Share at the top of the recipe): they get a page they can open in a browser, and people with Dishstash can **Save a copy to my recipes**. **Turn off the share link** (in the same menu) stops that page from working. For someone else's recipe only they can make a link; save a copy and share that instead.

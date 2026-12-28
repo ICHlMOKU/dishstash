@@ -1,10 +1,10 @@
 // Cooking: one step at a time, in letters you can read from across the kitchen.
 import { html, useEffect, useRef, useState } from '../lib.js';
-import { Button, Dialog, Field, Icon, IconButton, picture, Problem, Spinner, Words } from '../ui.js';
-import { api, attempt, back, remember, say, session, units, useData } from '../store.js';
+import { Button, Dialog, Empty, Field, Icon, IconButton, picture, Problem, Spinner, Words } from '../ui.js';
+import { api, attempt, back, go, remember, say, session, units, useData } from '../store.js';
 import { offline } from '../kept.js';
 import { apple, installed, log, secure } from '../log.js';
-import { Ear, isEcho, questionIn, timerIn } from '../logic/voice.js';
+import { Ear, followUp, isEcho, questionIn, timerIn } from '../logic/voice.js';
 import { showIngredient, showStep, splitAmount } from '../logic/amounts.js';
 import { shortTime, spokenTime, timeInWords, timesIn } from '../logic/times.js';
 import { grouped, ingredientIcon, neat } from '../logic/text.js';
@@ -77,15 +77,14 @@ function useVoice(id, language) {
     let sound = kept.current.get(text);
     if (sound === undefined) {
       sound = null;
-      let late = false; // a slow answer is kept by the server: the next time it's there
       if (session.get()?.ai_enabled && !offline.get()) {
         try {
           const answer = await fetch(`/api/recipes/${id}/speech`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, language }), signal: AbortSignal.timeout(15000) });
           if (answer.ok) sound = URL.createObjectURL(await answer.blob());
           else log.info("No AI voice, using the browser's own", { source: 'voice', details: `${answer.status} ${(await answer.json().catch(() => null))?.detail ?? ''}` });
-        } catch (problem) { late = true; log.warning("The AI voice didn't come, using the browser's own", { source: 'voice', details: problem.message }); }
+        } catch (problem) { log.warning("The AI voice didn't come, using the browser's own", { source: 'voice', details: problem.message }); }
       }
-      if (!late) kept.current.set(text, sound);
+      if (sound) kept.current.set(text, sound); // else it's asked for again: a slow answer is kept by the server, a busy AI comes back
     }
     if (turn.current !== mine) return;
     if (!sound) { own(text, mine); return; }
@@ -186,8 +185,17 @@ const languageOf = (recipe) => {
 export function Cook({ id, language }) {
   const { data, problem, load } = useData(`/api/recipes/${id}`);
   const [told, setTold] = useState(null);
-  useEffect(() => { if (language) attempt(async () => setTold(await api.post(`/api/recipes/${id}/translate`, { language }))); }, [language]);
-  if (!data || (language && !told)) return problem ? html`<${Problem} problem=${problem} again=${load} />` : html`<${Spinner} />`;
+  const [untold, setUntold] = useState(null); // why there is no translation
+  const translate = async () => {
+    setUntold(null);
+    try { setTold(await api.post(`/api/recipes/${id}/translate`, { language })); } catch (failed) { setUntold(failed.message); }
+  };
+  useEffect(() => { setTold(null); if (language) translate(); }, [id, language]);
+  if (!data) return problem ? html`<${Problem} problem=${problem} again=${load} />` : html`<${Spinner} />`;
+  if (language && !told) {
+    return untold ? html`<${Empty} icon="languages" title="It couldn't be translated" action=${html`<${Button} kind="main" onClick=${translate}>Try again</${Button}><${Button} onClick=${() => go(`/recipes/${id}/cook`)}>Cook it as written</${Button}>`}>${untold}</${Empty}>`
+      : html`<${Spinner} />`;
+  }
   return html`<${Steps} recipe=${told ? { ...data, title: told.title, ingredients: told.ingredients, steps: told.steps } : data} original=${data} language=${language || languageOf(data)} />`;
 }
 
@@ -248,7 +256,7 @@ function Steps({ recipe, original, language }) {
       log.info(`Heard "${words}": ${as}`, { source: 'voice', details: `step ${now.current.at + 1} of ${last}` });
     };
     if (heard.finished) {
-      const asked = questionIn(heard.texts[0] ?? '', { reading }) ?? (wondering.current > Date.now() && !isEcho(heard.texts[0] ?? '', reading) && (heard.texts[0] ?? '').trim().split(/\s+/).length > 1 ? heard.texts[0] : null);
+      const asked = questionIn(heard.texts[0] ?? '', { reading }) ?? (wondering.current > Date.now() ? followUp(heard.texts[0] ?? '', { reading }) : null);
       if (asked) { act(asked, 'a question'); question(asked); return; }
       for (const words of heard.texts) {
         const seconds = timerIn(words, { reading }) ?? (asking.current > Date.now() && !isEcho(words, reading) ? spokenTime(words) : null);

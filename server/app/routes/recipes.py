@@ -376,9 +376,12 @@ def copy(recipe_id: int, user=Depends(auth.current_user)):
 
 @router.post("/recipes/{recipe_id}/share")
 def share(recipe_id: int, request: Request, user=Depends(auth.current_user)):
+    """A link anyone can open. Only the owner makes one, as only they can turn it off; the others can pass on theirs."""
     row = store.get_visible_recipe(recipe_id, user["id"])
     token = row["share_token"]
     if not token:
+        if row["owner_id"] != user["id"]:
+            raise HTTPException(403, "Only the person who saved this recipe can make a link to it. Save a copy, and share that.")
         token = secrets.token_urlsafe(10)
         db.execute("UPDATE recipes SET share_token = ? WHERE id = ?", (token, recipe_id))
     return {"token": token, "url": f"{public_base(request)}/s/{token}"}
@@ -447,6 +450,8 @@ def apply_cheaper(recipe_id: int, body: ApplySwaps, user=Depends(auth.current_us
 def start_nutrition(recipe_id: int, user=Depends(auth.current_user)):
     """Start working out calories, protein, carbs and fat per serving; the app then asks for the status."""
     row = store.get_visible_recipe(recipe_id, user["id"])
+    if row["nutrition_estimate"] and row["owner_id"] != user["id"]:  # the first time is for everyone; again is the owner's choice
+        raise HTTPException(403, "Only the person who saved this recipe can work its nutrition out again.")
     with ai_providers.acting_for(user["id"]):
         if not ai.configured():
             log.warning("Nutrition for %s: no AI. %s", user["display_name"], ai_providers.missing_message())
@@ -482,6 +487,8 @@ def find_moments(recipe_id: int, user=Depends(auth.current_user)):
     row = store.get_visible_recipe(recipe_id, user["id"])
     if not row["video"] or not json.loads(row["steps"] or "[]"):
         raise HTTPException(400, "This recipe has no video or no steps.")
+    if row["owner_id"] != user["id"] and moments.shown(row):
+        raise HTTPException(403, "Only the person who saved this recipe can look through its video again.")
     with ai_providers.acting_for(user["id"]):
         if not ai.configured():
             raise HTTPException(503, ai_providers.missing_message())

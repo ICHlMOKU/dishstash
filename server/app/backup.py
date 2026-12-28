@@ -289,8 +289,19 @@ def _add_other(user_id: int, app: str, found, added: _Added) -> dict:
     return result
 
 
+TOO_MUCH = "That file looks damaged (it unpacks to far more than its size)."
+NO_ROOM = "The server doesn't have room for the videos in that file. Import it without videos, or free some space first."
+
+
 def import_file(user_id: int, path: Path) -> dict:
     """Load an export into this person's account, Dishstash's own or another app's. Returns what was added and skipped."""
+    try:
+        return _import_file(user_id, path)
+    except other_apps.TooMuch as exc:
+        raise ImportProblem(TOO_MUCH) from exc
+
+
+def _import_file(user_id: int, path: Path) -> dict:
     if path.stat().st_size <= other_apps.MOST_TEXT:
         with path.open("rb") as opened:
             alone = opened.read(2) == b"\x1f\x8b"
@@ -305,10 +316,10 @@ def import_file(user_id: int, path: Path) -> dict:
         for info in entries.values():
             # a few bytes that unpack into gigabytes: refused before anything is unpacked
             if info.file_size > 5 * limits.MB and info.compress_size and info.file_size / info.compress_size > 200:
-                raise ImportProblem("That file looks damaged (it unpacks to far more than its size).")
+                raise ImportProblem(TOO_MUCH)
         listing = entries.get("export.json")
         if listing is None:
-            other = other_apps.read(archive)
+            other = other_apps.read(archive, path.stat().st_size)
             if other is None:
                 raise ImportProblem(NOT_KNOWN)
             return _import_other(user_id, *other)
@@ -316,8 +327,8 @@ def import_file(user_id: int, path: Path) -> dict:
             raise ImportProblem("That zip isn't a Dishstash export: it has no recipe list in it.")
         video_bytes = sum(i.file_size for n, i in entries.items() if n.startswith("videos/") and i.file_size <= MAX_VIDEO_BYTES)
         if video_bytes + limits.SPARE > limits.free_bytes(db.VIDEO_DIR):
-            raise ImportProblem("The server doesn't have room for the videos in that file. Import it without videos, "
-                                "or free some space first.")
+            raise ImportProblem(NO_ROOM)
+        budget = other_apps.Budget(path.stat().st_size, 3)  # photos and videos don't get smaller in a zip
         room = quota.storage_room(user_id)
         try:
             data = json.loads(_read_at_most(archive, "export.json", MAX_LIST_BYTES))
@@ -344,6 +355,7 @@ def import_file(user_id: int, path: Path) -> dict:
                 continue
             photo = None
             if recipe.get("image") in names and entries[recipe["image"]].file_size <= MAX_PHOTO_BYTES:
+                budget.take(entries[recipe["image"]].file_size)
                 try:
                     photo = added.photo(_read_at_most(archive, recipe["image"], MAX_PHOTO_BYTES))
                 except zipfile.BadZipFile:  # one damaged photo doesn't cost the rest
@@ -361,6 +373,9 @@ def import_file(user_id: int, path: Path) -> dict:
                         result["videos_skipped"] += 1
                         log.warning("Import: left out %s, which isn't a video", recipe["video"][:80])
                     else:
+                        budget.take(size)
+                        if size + limits.SPARE > limits.free_bytes(db.VIDEO_DIR):  # one video can be in the list more than once
+                            raise ImportProblem(NO_ROOM)
                         video = f"{secrets.token_hex(12)}{kind}"
                         target_path = db.VIDEO_DIR / video
                         added.files.append(target_path)

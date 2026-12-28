@@ -114,6 +114,13 @@ String? questionIn(String heard, {String reading = ''}) {
   return asked != null && asked.contains(' ') && commandIn(text, guess: false) == null ? asked : null;
 }
 
+/// After "ask" was said on its own: what is heard next is the question, unless it's a command or a timer.
+String? followUp(String heard, {String reading = ''}) {
+  final text = heard.trim();
+  if (!text.contains(' ') || isEcho(text, reading) || commandIn(text) != null || timerIn(text) != null) return null;
+  return text;
+}
+
 /// Turns what the phone hears into commands, each once.
 class VoiceEar {
   int _answered = 0;
