@@ -80,7 +80,7 @@ The listening is your phone's own: which languages it understands depends on the
 
 **It doesn't hear you?** Turn the phone toward you and the volume down a little, so its own voice doesn't cover yours. Settings → Logs → **This phone** shows what it heard.
 
-**The voice** is an AI's when ChatGPT or Google Gemini is switched on in [Smart import](Smart-import) (the first of the two in your order). It reads in the recipe's language. Reading a whole recipe counts as one AI use, and each step is kept on the server, so cooking it again costs nothing. ChatGPT's voice costs a few cents per recipe the first time; Gemini's is free on its free tier. ChatGPT's reading is checked against the step, so a wrong number is never read out. Claude and Ollama have no voice: with only those, or without a connection, your phone reads with the best voice it has. (Better ones can be added in Android's settings under Text-to-speech output.)
+**The voice** is an AI's when ChatGPT or Google Gemini is switched on in [Smart import](Smart-import) (the first of the two in your order). It reads in the recipe's language. Reading a whole recipe counts as one AI use, and each step is kept on the server, so cooking it again costs nothing. ChatGPT's voice costs a few cents per recipe the first time; Gemini's is free on its free tier. ChatGPT's reading is checked against the step, so a wrong number is never read out. Claude and Ollama have no voice: with only those, or without a connection, your phone reads with the best voice it has. When the AI's voice fails, your phone reads at once instead, and the AI's voice is tried again a little later. (Better ones can be added in Android's settings under Text-to-speech output.)
 
 ## Favourites, "I cooked it" and your own note
 

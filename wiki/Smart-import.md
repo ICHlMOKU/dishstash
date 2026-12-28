@@ -38,7 +38,7 @@ Everyone on the server uses the admin's AIs, with the admin's keys, unless the a
 Anyone who isn't the admin sees two choices at the top of Smart import:
 
 - **Server's AI**: recipes are read by the AI the admin set up. There's nothing to set. If the admin turned it off for you, this says so.
-- **My own keys**: the same cards as above (Gemini, ChatGPT, Claude, Ollama, with the Test button and the order), but with your own keys. You pay your AI yourself, and the admin's daily AI limit doesn't apply. Your keys are kept on the server, apart from the admin's, and only you can change them.
+- **My own keys**: the same cards as above (Gemini, ChatGPT, Claude, Ollama, with the Test button and the order), but with your own keys. You pay your AI yourself, and the admin's daily AI limit doesn't apply. Your keys are kept on the server, apart from the admin's, and only you can change them. On someone else's recipe in a shared folder, save a copy first to work out its nutrition or find its steps in the video with your own AI; a translation is shown to you, but not kept with their recipe.
 
 Your own Ollama has to be reachable over the internet (for example through a Cloudflare tunnel): the server never calls addresses on its own home network, such as `192.168…`, for someone else.
 
