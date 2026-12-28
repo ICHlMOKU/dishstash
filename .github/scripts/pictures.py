@@ -100,8 +100,8 @@ def hero(folder):
     width, height = 2400, 1280
     canvas = Image.new("RGBA", (width, height), NIGHT + (255,))
     # a dish on the right, fading into the page
-    dish = Image.open(DISHES / "5.jpg").convert("RGB")
-    dish = dish.resize((1340, 1608), Image.LANCZOS).crop((0, 150, 1340, 150 + height))
+    dish = Image.open(DISHES / "hero.jpg").convert("RGB")
+    dish = dish.resize((2040, 1360), Image.LANCZOS).crop((150, 80, 1490, 80 + height))
     fade = Image.linear_gradient("L").rotate(90, expand=True).resize((700, height))
     mask = Image.new("L", dish.size, 255)
     mask.paste(fade, (0, 0))

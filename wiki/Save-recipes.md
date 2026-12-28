@@ -25,7 +25,7 @@ Any recipe can be edited afterwards (⋮ → Edit recipe).
 ## Categories
 
 <p>
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/06b_category.png" width="40%" alt="Only the kebabs">&nbsp;&nbsp;
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/06b_category.png" width="40%" alt="Only the burgers">&nbsp;&nbsp;
 <img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/04l_pick_category.png" width="40%" alt="Picking another category">
 </p>
 
@@ -40,7 +40,7 @@ A recipe has one category. For your own groups, such as "Nowruz" or "Mum's", mak
 ## Diets
 
 <p>
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/06c_diet.png" width="40%" alt="Only the keto recipes">&nbsp;&nbsp;
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/06c_diet.png" width="40%" alt="Only the vegetarian recipes">&nbsp;&nbsp;
 <img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/04m_pick_diets.png" width="40%" alt="Changing a recipe's diets">
 </p>
 

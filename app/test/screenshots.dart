@@ -44,15 +44,15 @@ final _shotKey = GlobalKey();
 final Map<String, Uint8List> _pictures = {};
 
 const _recipes = [
-  {'id': 9, 'diets': ['keto_carnivore', 'keto', 'low_carb', 'high_protein', 'paleo', 'gluten_free', 'dairy_free', 'egg_free', 'nut_free', 'no_pork_alcohol'], 'category': 'kebab', 'title': 'Smoky Grilled Kebabs', 'image': '/images/9.jpg', 'source_kind': 'instagram', 'total_minutes': 50, 'has_video': true},
-  {'id': 2, 'diets': ['high_protein', 'gluten_free', 'dairy_free', 'egg_free', 'nut_free', 'no_pork_alcohol'], 'category': 'stew', 'title': 'Slow-Cooked Lamb and Herb Stew', 'image': '/images/2.jpg', 'source_kind': 'web', 'total_minutes': 200},
-  {'id': 1, 'diets': ['keto_carnivore', 'keto', 'low_carb', 'high_protein', 'gluten_free', 'egg_free', 'nut_free', 'no_pork_alcohol'], 'category': 'kebab', 'title': 'Lemon Saffron Chicken Skewers', 'image': '/images/1.jpg', 'source_kind': 'instagram', 'total_minutes': 45, 'has_video': true},
-  {'id': 3, 'diets': ['keto_carnivore', 'keto', 'low_carb', 'gluten_free', 'egg_free', 'nut_free', 'no_pork_alcohol'], 'category': 'chicken', 'title': 'Crispy Garlic Butter Chicken Thighs', 'image': '/images/3.jpg', 'source_kind': 'tiktok', 'total_minutes': 35, 'has_video': true},
-  {'id': 4, 'diets': ['pescatarian', 'vegetarian', 'egg_free', 'nut_free', 'no_pork_alcohol'], 'category': 'pasta', 'title': 'Lemon Butter Spaghetti', 'image': '/images/4.jpg', 'source_kind': 'instagram', 'total_minutes': 20},
-  {'id': 5, 'diets': ['pescatarian', 'vegetarian', 'gluten_free', 'egg_free', 'no_pork_alcohol'], 'category': 'rice', 'title': 'Crispy Saffron Rice', 'image': '/images/5.jpg', 'source_kind': 'youtube', 'total_minutes': 90},
-  {'id': 6, 'diets': ['keto', 'low_carb', 'low_calorie', 'paleo', 'pescatarian', 'vegetarian', 'vegan', 'gluten_free', 'dairy_free', 'egg_free', 'nut_free', 'no_pork_alcohol'], 'category': 'salad', 'title': 'Cucumber Tomato Salad', 'image': '/images/6.jpg', 'source_kind': 'manual', 'total_minutes': 10},
-  {'id': 7, 'diets': ['pescatarian', 'vegetarian', 'no_pork_alcohol'], 'category': 'dessert', 'title': 'Banana Bread', 'image': '/images/7.jpg', 'source_kind': 'web', 'total_minutes': 70},
-  {'id': 8, 'diets': ['low_carb', 'low_calorie', 'pescatarian', 'vegetarian', 'no_pork_alcohol'], 'category': 'egg', 'title': 'Fresh Herb Frittata', 'image': '/images/8.jpg', 'source_kind': 'photo', 'total_minutes': 40},
+  {'id': 9, 'diets': ['high_protein', 'nut_free', 'no_pork_alcohol'], 'category': 'burger', 'title': 'Smoky Beef Burger', 'image': '/images/9.jpg', 'source_kind': 'instagram', 'total_minutes': 35, 'has_video': true},
+  {'id': 2, 'diets': ['pescatarian', 'vegetarian', 'vegan', 'gluten_free', 'dairy_free', 'egg_free', 'nut_free', 'no_pork_alcohol'], 'category': 'stew', 'title': 'Chickpea and Potato Curry', 'image': '/images/2.jpg', 'source_kind': 'web', 'total_minutes': 30},
+  {'id': 1, 'diets': ['keto', 'low_carb', 'high_protein', 'pescatarian', 'gluten_free', 'egg_free', 'nut_free', 'no_pork_alcohol'], 'category': 'seafood', 'title': 'Creamy Salmon with Spinach', 'image': '/images/1.jpg', 'source_kind': 'instagram', 'total_minutes': 35, 'has_video': true},
+  {'id': 3, 'diets': ['pescatarian', 'vegetarian', 'nut_free', 'no_pork_alcohol'], 'category': 'burger', 'title': 'Halloumi Burger with Fries', 'image': '/images/3.jpg', 'source_kind': 'tiktok', 'total_minutes': 30, 'has_video': true},
+  {'id': 4, 'diets': ['pescatarian', 'vegetarian', 'vegan', 'low_calorie', 'dairy_free', 'egg_free', 'nut_free', 'no_pork_alcohol'], 'category': 'pasta', 'title': 'Silky Rice Noodles', 'image': '/images/4.jpg', 'source_kind': 'instagram', 'total_minutes': 20},
+  {'id': 5, 'diets': ['pescatarian', 'vegetarian', 'dairy_free', 'nut_free', 'no_pork_alcohol'], 'category': 'rice', 'title': 'Korean Bibimbap', 'image': '/images/5.jpg', 'source_kind': 'youtube', 'total_minutes': 30},
+  {'id': 6, 'diets': ['pescatarian', 'vegetarian', 'low_calorie', 'mediterranean', 'dairy_free', 'nut_free', 'no_pork_alcohol'], 'category': 'egg', 'title': 'Avocado Toast with Soft Eggs', 'image': '/images/6.jpg', 'source_kind': 'manual', 'total_minutes': 10},
+  {'id': 7, 'diets': ['pescatarian', 'vegetarian', 'no_pork_alcohol'], 'category': 'dessert', 'title': 'Chocolate Brownies with Mint', 'image': '/images/7.jpg', 'source_kind': 'web', 'total_minutes': 45},
+  {'id': 8, 'diets': ['pescatarian', 'vegetarian', 'gluten_free', 'nut_free', 'no_pork_alcohol'], 'category': 'egg', 'title': 'Hash Browns with Poached Eggs', 'image': '/images/8.jpg', 'source_kind': 'photo', 'total_minutes': 30},
 ];
 
 /// What the sample server has saved.
@@ -68,48 +68,48 @@ List<Map<String, Object>> _thousand() {
 
 final _detail = {
   'id': 1,
-  'title': 'Lemon Saffron Chicken Skewers',
-  'description': 'Saffron and lemon chicken skewers, charred on the grill and served with buttery rice.',
+  'title': 'Creamy Salmon with Spinach',
+  'description': 'Golden salmon in a garlic cream with spinach, all in one pan.',
   'image': '/images/1.jpg',
   'video': '/videos/1.mp4',
   'step_moments': [{'at': 4.2, 'to': 15}, {'at': 15, 'to': 23.5}, {'at': 31.6, 'to': 44}, null],
   'source_url': 'https://www.instagram.com/p/example/',
   'source_kind': 'instagram',
-  'author': 'saffron.kitchen',
+  'author': 'example.kitchen',
   'servings': 4,
   'yields_text': 'Serves 4',
-  'prep_minutes': 20,
-  'cook_minutes': 25,
-  'total_minutes': 45,
+  'prep_minutes': 15,
+  'cook_minutes': 20,
+  'total_minutes': 35,
   'ingredients': [
-    {'text': '800g chicken breast, cubed', 'group': 'Marinade'},
-    {'text': '1 large onion, grated', 'group': 'Marinade'},
-    {'text': '½ cup Greek yoghurt', 'group': 'Marinade'},
-    {'text': '¼ tsp ground saffron, bloomed in 2 tbsp hot water', 'group': 'Marinade'},
-    {'text': '2 tbsp lemon juice', 'group': 'Marinade'},
+    {'text': '800g salmon fillets, in pieces', 'group': 'In the pan'},
+    {'text': '1 large shallot, sliced', 'group': 'In the pan'},
+    {'text': '½ cup cream', 'group': 'In the pan'},
+    {'text': '200g baby spinach', 'group': 'In the pan'},
+    {'text': '2 tbsp lemon juice', 'group': 'In the pan'},
     {'text': '2 tbsp melted butter', 'group': 'To finish'},
-    {'text': '1 tsp sumac', 'group': 'To finish'},
+    {'text': '1 tsp chilli flakes', 'group': 'To finish'},
   ],
   'steps': [
-    {'text': 'Mix the onion, yoghurt, saffron water and lemon juice in a large bowl.', 'group': null},
-    {'text': 'Add the chicken, cover and marinate in the fridge overnight.', 'group': null},
-    {'text': 'Thread onto skewers and grill for 10 to 12 minutes, turning often, until charred at the edges.', 'group': null},
-    {'text': 'Brush with 2 tbsp melted butter, sprinkle with sumac and serve with rice and grilled tomatoes.', 'group': null},
+    {'text': 'Pat the salmon dry and season it with salt, pepper and a little lemon zest.', 'group': null},
+    {'text': 'Sear the salmon in a hot pan until golden on both sides, then take it out and soften the shallot.', 'group': null},
+    {'text': 'Pour in the cream, add the spinach and the salmon and simmer for 10 to 12 minutes, until the salmon flakes.', 'group': null},
+    {'text': 'Spoon over 2 tbsp melted butter, sprinkle with chilli flakes and serve straight from the pan.', 'group': null},
   ],
   'nutrition': <String, String>{},
   'nutrition_estimate': {
-    'per_serving': {'kcal': 412, 'protein': 46.2, 'fat': 18.4, 'carbs': 9.1, 'fiber': 1.2, 'sugar': 5.6, 'sodium': 420},
+    'per_serving': {'kcal': 459, 'protein': 42.1, 'fat': 29.3, 'carbs': 4.9, 'fiber': 1.4, 'sugar': 2.6, 'sodium': 320},
     'servings': 4,
-    'daily_percent': 21,
+    'daily_percent': 23,
     'matched': 7,
     'total': 7,
     'items': [
-      {'text': '800g chicken breast, cubed', 'food': 'Chicken, broilers or fryers, breast, meat only, raw', 'grams': 800, 'kcal': 960},
-      {'text': '1 large onion, grated', 'food': 'Onions, raw', 'grams': 150, 'kcal': 60},
+      {'text': '800g salmon fillets, in pieces', 'food': 'Fish, salmon, Atlantic, wild, raw', 'grams': 800, 'kcal': 1136},
+      {'text': '½ cup cream', 'food': 'Cream, fluid, heavy whipping', 'grams': 120, 'kcal': 408},
     ],
     'source': 'USDA FoodData Central (SR Legacy)',
   },
-  'notes': 'Soak wooden skewers for 30 minutes so they don\'t burn.',
+  'notes': 'Dry the salmon well first, so it turns golden instead of steaming.',
   'share_token': null,
   'owner_id': 1,
   'owner_name': 'Sam',
@@ -203,19 +203,19 @@ final _list = {
   ],
   'categories': ['Fruit & veg', 'Meat & seafood', 'Dairy & eggs', 'Bakery', 'Pantry', 'Herbs & spices', 'Frozen', 'Drinks', 'Household', 'Other'],
   'items': [
-    {'id': 1, 'name': 'onions', 'amount': '3', 'category': 'Fruit & veg', 'checked': false, 'recipe_title': 'Lemon Saffron Chicken Skewers, Slow-Cooked Lamb and Herb Stew'},
-    {'id': 2, 'name': 'lemons', 'amount': '4', 'category': 'Fruit & veg', 'checked': false, 'recipe_title': 'Lemon Saffron Chicken Skewers'},
-    {'id': 3, 'name': 'fresh herbs (parsley, coriander)', 'amount': '2 bunches', 'category': 'Fruit & veg', 'checked': false, 'recipe_title': 'Fresh Herb Frittata'},
-    {'id': 4, 'name': 'chicken breast', 'amount': '800 g', 'category': 'Meat & seafood', 'checked': false, 'recipe_title': 'Lemon Saffron Chicken Skewers'},
-    {'id': 5, 'name': 'lamb shoulder', 'amount': '500 g', 'category': 'Meat & seafood', 'checked': false, 'recipe_title': 'Slow-Cooked Lamb and Herb Stew'},
-    {'id': 6, 'name': 'Greek yoghurt', 'amount': '½ cup', 'category': 'Dairy & eggs', 'checked': false, 'recipe_title': 'Lemon Saffron Chicken Skewers'},
-    {'id': 7, 'name': 'eggs', 'amount': '6', 'category': 'Dairy & eggs', 'checked': false, 'recipe_title': 'Fresh Herb Frittata'},
-    {'id': 8, 'name': 'basmati rice', 'amount': '2 cups', 'category': 'Pantry', 'checked': false, 'recipe_title': 'Crispy Saffron Rice'},
-    {'id': 9, 'name': 'saffron', 'amount': '¼ tsp', 'category': 'Herbs & spices', 'checked': false, 'recipe_title': 'Lemon Saffron Chicken Skewers'},
-    {'id': 10, 'name': 'dried limes', 'amount': '4', 'category': 'Herbs & spices', 'checked': false, 'recipe_title': 'Slow-Cooked Lamb and Herb Stew'},
+    {'id': 1, 'name': 'onions', 'amount': '3', 'category': 'Fruit & veg', 'checked': false, 'recipe_title': 'Chickpea and Potato Curry, Smoky Beef Burger'},
+    {'id': 2, 'name': 'lemons', 'amount': '2', 'category': 'Fruit & veg', 'checked': false, 'recipe_title': 'Creamy Salmon with Spinach'},
+    {'id': 3, 'name': 'baby spinach', 'amount': '200 g', 'category': 'Fruit & veg', 'checked': false, 'recipe_title': 'Creamy Salmon with Spinach'},
+    {'id': 4, 'name': 'salmon fillets', 'amount': '800 g', 'category': 'Meat & seafood', 'checked': false, 'recipe_title': 'Creamy Salmon with Spinach'},
+    {'id': 5, 'name': 'beef mince', 'amount': '600 g', 'category': 'Meat & seafood', 'checked': false, 'recipe_title': 'Smoky Beef Burger'},
+    {'id': 6, 'name': 'halloumi', 'amount': '250 g', 'category': 'Dairy & eggs', 'checked': false, 'recipe_title': 'Halloumi Burger with Fries'},
+    {'id': 7, 'name': 'eggs', 'amount': '6', 'category': 'Dairy & eggs', 'checked': false, 'recipe_title': 'Hash Browns with Poached Eggs'},
+    {'id': 8, 'name': 'rice noodles', 'amount': '400 g', 'category': 'Pantry', 'checked': false, 'recipe_title': 'Silky Rice Noodles'},
+    {'id': 9, 'name': 'chilli flakes', 'amount': '1 tsp', 'category': 'Herbs & spices', 'checked': false, 'recipe_title': 'Creamy Salmon with Spinach'},
+    {'id': 10, 'name': 'curry powder', 'amount': '2 tbsp', 'category': 'Herbs & spices', 'checked': false, 'recipe_title': 'Chickpea and Potato Curry'},
     {'id': 11, 'name': 'paper towels', 'amount': '', 'category': 'Household', 'checked': false, 'recipe_title': ''},
-    {'id': 12, 'name': 'butter', 'amount': '250 g', 'category': 'Dairy & eggs', 'checked': true, 'recipe_title': 'Banana Bread'},
-    {'id': 13, 'name': 'bananas', 'amount': '3', 'category': 'Fruit & veg', 'checked': true, 'recipe_title': 'Banana Bread'},
+    {'id': 12, 'name': 'butter', 'amount': '250 g', 'category': 'Dairy & eggs', 'checked': true, 'recipe_title': 'Chocolate Brownies with Mint'},
+    {'id': 13, 'name': 'avocados', 'amount': '2', 'category': 'Fruit & veg', 'checked': true, 'recipe_title': 'Avocado Toast with Soft Eggs'},
   ],
 };
 
@@ -224,14 +224,14 @@ List<Map<String, dynamic>> _plan() {
   String day(int offset) => dayKey(monday.add(Duration(days: offset)));
   Map<String, dynamic> recipe(int index) => _recipes[index];
   return [
-    {'id': 1, 'day': day(0), 'slot': 'Dinner', 'note': '', 'recipe': recipe(1)},
-    {'id': 2, 'day': day(1), 'slot': 'Lunch', 'note': '', 'recipe': recipe(5)},
-    {'id': 3, 'day': day(1), 'slot': 'Dinner', 'note': '', 'recipe': recipe(2), 'ahead': ['Add the chicken, cover and marinate in the fridge overnight.']},
+    {'id': 1, 'day': day(0), 'slot': 'Dinner', 'note': '', 'recipe': recipe(2)},
+    {'id': 2, 'day': day(1), 'slot': 'Lunch', 'note': '', 'recipe': recipe(6)},
+    {'id': 3, 'day': day(1), 'slot': 'Dinner', 'note': '', 'recipe': recipe(1), 'ahead': ['Soak the chickpeas in plenty of cold water overnight.']},
     {'id': 4, 'day': day(2), 'slot': 'Dinner', 'note': '', 'recipe': recipe(3)},
-    {'id': 5, 'day': day(3), 'slot': 'Breakfast', 'note': '', 'recipe': recipe(6)},
+    {'id': 5, 'day': day(3), 'slot': 'Breakfast', 'note': '', 'recipe': recipe(8)},
     {'id': 6, 'day': day(3), 'slot': 'Dinner', 'note': '', 'recipe': recipe(0)},
     {'id': 7, 'day': day(4), 'slot': 'Dinner', 'note': 'Eating out', 'recipe': null},
-    {'id': 8, 'day': day(5), 'slot': 'Dinner', 'note': '', 'recipe': recipe(4)},
+    {'id': 8, 'day': day(5), 'slot': 'Dinner', 'note': '', 'recipe': recipe(5)},
   ];
 }
 
@@ -244,12 +244,12 @@ Map<String, dynamic> _weekIdeas() {
     'by_ai': true,
     'notes': ['1 meal is already planned and left as it is.'],
     'ideas': [
-      idea(0, 2, 'Shares lemon and yogurt with Sunday'),
-      idea(1, 4, ''),
-      idea(2, 3, 'Shares butter with Tuesday'),
-      idea(3, 8, 'Shares fresh herbs with Saturday'),
+      idea(0, 5, 'Shares carrots with Wednesday'),
+      idea(1, 3, ''),
+      idea(2, 4, 'Shares carrots with Monday'),
+      idea(3, 8, 'Shares coriander with Saturday'),
       {'day': day(4), 'slot': 'Dinner', 'why': '', 'recipe': null},
-      idea(5, 1, 'Shares fresh herbs with Thursday'),
+      idea(5, 1, 'Shares coriander with Thursday'),
     ],
   };
 }
@@ -258,7 +258,7 @@ Map<String, dynamic> _anotherIdea(Map<String, dynamic> ask) => {
       'by_ai': false,
       'notes': <String>[],
       'ideas': [
-        {'day': (ask['days'] as List).single, 'slot': 'Dinner', 'why': '', 'recipe': _recipes[0]},
+        {'day': (ask['days'] as List).single, 'slot': 'Dinner', 'why': '', 'recipe': _recipes[6]},
       ],
     };
 final _planAsks = <Map<String, dynamic>>[];
@@ -353,7 +353,7 @@ Map<String, dynamic> _memberView() => {
     };
 
 /// The signed-in person's own marks on recipe 1, as the fake server keeps them.
-final _marks = <String, dynamic>{'category': 'kebab', 'category_from': 'ai', 'diets': ['keto', 'low_carb', 'gluten_free'], 'diets_from': 'rules', 'favourite': false, 'my_note': '', 'cooked': 0, 'last_cooked': null};
+final _marks = <String, dynamic>{'category': 'seafood', 'category_from': 'ai', 'diets': ['keto', 'low_carb', 'gluten_free'], 'diets_from': 'rules', 'favourite': false, 'my_note': '', 'cooked': 0, 'last_cooked': null};
 
 const _translated = {
   'language': 'fa',
@@ -424,9 +424,9 @@ http.Client _fakeServer() {
     } else if (path == '/api/recipes/cookable') {
       body = {
         'recipes': [
-          {..._recipes[3], 'have': 4, 'total': 4, 'missing': <String>[], 'missing_indexes': <int>[]},
-          {..._recipes[1], 'have': 3, 'total': 5, 'missing': ['Greek yoghurt', 'sumac'], 'missing_indexes': [2, 6]},
-          {..._recipes[5], 'have': 1, 'total': 4, 'missing': ['saffron', 'butter', 'yoghurt'], 'missing_indexes': [1, 2, 3]},
+          {..._recipes[4], 'have': 4, 'total': 4, 'missing': <String>[], 'missing_indexes': <int>[]},
+          {..._recipes[1], 'have': 3, 'total': 5, 'missing': ['potatoes', 'coconut milk'], 'missing_indexes': [2, 6]},
+          {..._recipes[5], 'have': 1, 'total': 4, 'missing': ['carrots', 'eggs', 'nori'], 'missing_indexes': [1, 2, 3]},
         ],
       };
     } else if (request.method == 'PUT' && path.startsWith('/api/lists/1/items/')) {
@@ -519,7 +519,7 @@ http.Client _fakeServer() {
       body = _library;
     } else if (path.endsWith('/ask')) {
       _questions.add(jsonDecode(request.body) as Map<String, dynamic>);
-      body = {'answer': 'Yes. Use the same amount of thick cream and a little more lemon juice, as the yogurt is what makes it tangy.'};
+      body = {'answer': 'Yes. Use the same amount of thick yogurt, and stir it in with the pan off the heat so it stays smooth. It will taste a little tangier.'};
     } else if (path == '/api/recipes/9/moments') {
       if (request.method == 'POST') _looking = true;
       final done = _looking && request.method == 'GET';
@@ -714,19 +714,28 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('plan-week')));
     await _shoot(tester, '07b_plan_my_week');
     await tester.tap(find.text('30 min'));
-    await tester.tap(find.text('Keto'));
+    await tester.tap(find.text('More'));
+    await _settle(tester);
+    await tester.ensureVisible(find.text('Vegetarian'));
+    await _settle(tester);
+    await tester.tap(find.text('Vegetarian'));
+    await _settle(tester);
+    await tester.ensureVisible(find.text('Show me ideas'));
+    await _settle(tester);
     _planAsks.clear();
     await tester.tap(find.text('Show me ideas'));
+    await _settle(tester);
+    await tester.drag(find.text('Left open'), const Offset(0, 500)); // the list from its top
     await _shoot(tester, '07c_week_ideas');
     expect(_planAsks.single['slots'], ['Dinner']);
     expect(_planAsks.single['max_minutes'], 30);
-    expect(_planAsks.single['diets'], ['keto']);
+    expect(_planAsks.single['diets'], ['vegetarian']);
     expect(find.text('Left open'), findsOneWidget, reason: 'a meal nothing fits is said, not hidden');
 
     await tester.tap(find.byTooltip('Another idea').first);
     await _settle(tester);
-    expect(find.text('Smoky Grilled Kebabs'), findsOneWidget);
-    expect(_planAsks.last['avoid'], [1], reason: 'the one turned down does not come back');
+    expect(find.text('Avocado Toast with Soft Eggs'), findsOneWidget);
+    expect(_planAsks.last['avoid'], [5], reason: 'the one turned down does not come back');
     expect(_planAsks.last['others'], hasLength(4), reason: 'and none that is already on the screen');
     await tester.tap(find.byTooltip('Take this one out').at(1));
     await _settle(tester);
@@ -751,10 +760,10 @@ void main() {
     await _settle(tester);
     await tester.tap(find.text('Garlic'));
     await _settle(tester);
-    await tester.enterText(find.byKey(const ValueKey('pantry-add')), 'Saffron');
+    await tester.enterText(find.byKey(const ValueKey('pantry-add')), 'Paprika');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await _shoot(tester, '08b_always_at_home');
-    expect(_pantry, ['Salt', 'Pepper', 'Oil', 'Water', 'Garlic', 'Saffron']);
+    expect(_pantry, ['Salt', 'Pepper', 'Oil', 'Water', 'Garlic', 'Paprika']);
     await tester.tap(find.byTooltip('Take Oil off'));
     await _settle(tester);
     expect(_pantry, isNot(contains('Oil')));
@@ -768,7 +777,7 @@ void main() {
     await _settle(tester);
     await tester.tap(_tab('Plan'));
     await _settle(tester);
-    expect(find.textContaining('The evening before: Add the chicken', findRichText: true), findsOneWidget);
+    expect(find.textContaining('The evening before: Soak the chickpeas', findRichText: true), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('evening')));
     await _shoot(tester, '07d_evening_before');
     expect(find.text('Remind me'), findsOneWidget);
@@ -784,10 +793,10 @@ void main() {
     _questions.clear();
     await tester.tap(find.byKey(const ValueKey('ask')));
     await _settle(tester);
-    await tester.enterText(find.byKey(const ValueKey('ask-field')), 'Can I use cream instead?');
+    await tester.enterText(find.byKey(const ValueKey('ask-field')), 'Can I use yogurt instead of cream?');
     await tester.testTextInput.receiveAction(TextInputAction.send);
     await _shoot(tester, '05d_ask');
-    expect(find.textContaining('same amount of thick cream'), findsOneWidget);
+    expect(find.textContaining('same amount of thick yogurt'), findsOneWidget);
     expect(_questions.single['step'], 0);
     expect(_questions.single['servings'], '8 servings');
     expect((_questions.single['steps'] as List).last, contains('4 tbsp melted butter'), reason: 'the amounts being cooked');
@@ -894,7 +903,7 @@ void main() {
     await tester.tap(find.descendant(of: find.byKey(const ValueKey('units-switch')), matching: find.text('US')));
     await _shoot(tester, '04f_recipe_us');
     expect(usState.units, Units.us);
-    expect(find.text('1¾ lb'), findsOneWidget, reason: '800g chicken breast in US measures');
+    expect(find.text('1¾ lb'), findsOneWidget, reason: '800g of salmon in US measures');
     await tester.tap(find.descendant(of: find.byKey(const ValueKey('units-switch')), matching: find.text('As written')));
     await _settle(tester);
     expect(find.text('800g'), findsOneWidget);
@@ -916,7 +925,7 @@ void main() {
     expect(find.text('8 servings'), findsOneWidget);
     await tester.tap(find.text('Steps'));
     await _settle(tester);
-    expect(find.textContaining('Brush with 4 tbsp melted butter'), findsOneWidget, reason: 'twice the servings, twice the butter');
+    expect(find.textContaining('Spoon over 4 tbsp melted butter'), findsOneWidget, reason: 'twice the servings, twice the butter');
 
     await tester.tap(find.text('Ingredients'));
     await _settle(tester);
@@ -924,13 +933,13 @@ void main() {
     await _settle(tester);
     await tester.tap(find.text('Steps'));
     await _shoot(tester, '04g_recipe_steps_metric');
-    expect(find.textContaining('Brush with 57 g melted butter'), findsOneWidget, reason: '4 tbsp of butter in grams');
+    expect(find.textContaining('Spoon over 57 g melted butter'), findsOneWidget, reason: '4 tbsp of butter in grams');
 
     await tester.tap(find.text('Notes'));
     await _settle(tester);
-    expect(find.text('412 kcal'), findsWidgets, reason: 'per serving stays the same: the ingredients doubled too');
+    expect(find.text('459 kcal'), findsWidgets, reason: 'per serving stays the same: the ingredients doubled too');
     expect(find.textContaining('serves 8'), findsOneWidget);
-    expect(find.textContaining('3,296 kcal for all 8'), findsOneWidget);
+    expect(find.textContaining('3,672 kcal for all 8'), findsOneWidget);
     await _finish(tester, state);
   });
 
@@ -947,8 +956,8 @@ void main() {
     // Picking ingredients turns the bottom bar into one clear button, and tapping it sends just those.
     await tester.tap(find.text('Ingredients'));
     await _settle(tester);
-    await tester.tap(find.text('chicken breast, cubed'));
-    await tester.tap(find.text('large onion, grated'));
+    await tester.tap(find.text('salmon fillets, in pieces'));
+    await tester.tap(find.text('large shallot, sliced'));
     await _shoot(tester, '04d_recipe_picked');
     expect(find.text('Add 2 to groceries'), findsOneWidget);
     _groceryAdds.clear();
@@ -961,7 +970,7 @@ void main() {
     expect(find.text('Start cooking'), findsOneWidget);
     await tester.tap(find.text('Notes'));
     await _shoot(tester, '04e_recipe_nutrition');
-    expect(find.text('412 kcal'), findsWidgets);
+    expect(find.text('459 kcal'), findsWidgets);
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -420));
     await _shoot(tester, '04n_nutrition');
     await _finish(tester, state);
@@ -996,7 +1005,7 @@ void main() {
     await tester.pumpWidget(_app(state, const HomeShell()));
     await _settle(tester);
     expect(find.byKey(const ValueKey('latest')), findsOneWidget);
-    expect(find.text('Smoky Grilled Kebabs'), findsOneWidget, reason: 'the latest is shown large, not again below');
+    expect(find.text('Smoky Beef Burger'), findsOneWidget, reason: 'the latest is shown large, not again below');
     await tester.tap(find.byKey(const ValueKey('filter')));
     await _settle(tester);
     await tester.tap(find.byKey(const ValueKey('choice-video')));
@@ -1007,8 +1016,8 @@ void main() {
     await tester.tap(find.text('Done'));
     await _settle(tester);
     expect(find.text('With video, TikTok'), findsOneWidget, reason: 'the page says what is picked');
-    expect(find.text('Crispy Garlic Butter Chicken Thighs'), findsOneWidget);
-    expect(find.text('Slow-Cooked Lamb and Herb Stew'), findsNothing);
+    expect(find.text('Halloumi Burger with Fries'), findsOneWidget);
+    expect(find.text('Chickpea and Potato Curry'), findsNothing);
     expect(find.byKey(const ValueKey('latest')), findsNothing);
     await tester.tap(find.byKey(const ValueKey('show-all')));
     await _settle(tester);
@@ -1049,6 +1058,8 @@ void main() {
 
     await tester.drag(find.byKey(const ValueKey('quick-scroll')), const Offset(0, -900));
     await _settle(tester);
+    await tester.ensureVisible(find.byKey(const ValueKey('dish-stew')));
+    await _settle(tester);
     await tester.tap(find.byKey(const ValueKey('dish-stew')));
     await _settle(tester);
     expect(find.text('111 recipes'), findsOneWidget);
@@ -1060,32 +1071,34 @@ void main() {
     final state = _state();
     await tester.pumpWidget(_app(state, const HomeShell()));
     await _settle(tester);
-    expect(find.byKey(const ValueKey('sorted-kebab')), findsNothing, reason: 'not on the Recipes tab');
+    expect(find.byKey(const ValueKey('sorted-burger')), findsNothing, reason: 'not on the Recipes tab');
     await tester.tap(_tab('Folders'));
     await _settle(tester);
     expect(find.text('My folders'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('sorted-kebab')));
+    await tester.tap(find.byKey(const ValueKey('sorted-burger')));
     await _settle(tester);
     await _shoot(tester, '06b_category');
-    expect(find.text('Lemon Saffron Chicken Skewers'), findsOneWidget);
-    expect(find.text('Slow-Cooked Lamb and Herb Stew'), findsNothing);
+    expect(find.text('Halloumi Burger with Fries'), findsOneWidget);
+    expect(find.text('Chickpea and Potato Curry'), findsNothing);
     await tester.pageBack();
     await _settle(tester);
 
     // a diet, and a kind of dish within it
-    await tester.scrollUntilVisible(find.byKey(const ValueKey('sorted-paleo')), 200,
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('sorted-vegan')), 200,
         scrollable: find.descendant(of: find.byType(FoldersTab), matching: find.byType(Scrollable)).first);
     await _settle(tester);
     await _shoot(tester, '06d_folders_diets');
-    await tester.tap(find.byKey(const ValueKey('sorted-keto')));
+    await tester.tap(find.byKey(const ValueKey('sorted-vegetarian')));
     await _settle(tester);
     await _shoot(tester, '06c_diet');
-    expect(find.text('Slow-Cooked Lamb and Herb Stew'), findsNothing);
-    expect(find.byKey(const ValueKey('pill-stew')), findsNothing, reason: 'no keto stews');
-    await tester.tap(find.byKey(const ValueKey('pill-salad')));
+    expect(find.text('Creamy Salmon with Spinach'), findsNothing);
+    expect(find.byKey(const ValueKey('pill-seafood')), findsNothing, reason: 'no vegetarian fish');
+    await tester.ensureVisible(find.byKey(const ValueKey('pill-stew')));
     await _settle(tester);
-    expect(find.text('Cucumber Tomato Salad'), findsOneWidget);
-    expect(find.text('Lemon Saffron Chicken Skewers'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('pill-stew')));
+    await _settle(tester);
+    expect(find.text('Chickpea and Potato Curry'), findsOneWidget);
+    expect(find.text('Halloumi Burger with Fries'), findsNothing);
     await tester.pageBack();
     await _settle(tester);
     await _finish(tester, state);
@@ -1094,14 +1107,14 @@ void main() {
     final recipeState = _state();
     await tester.pumpWidget(_app(recipeState, const RecipeScreen(recipeId: 1)));
     await _settle(tester);
-    await tester.ensureVisible(find.text('Kebabs'));
+    await tester.ensureVisible(find.text('Fish & seafood'));
     await _settle(tester);
-    await tester.tap(find.text('Kebabs'));
+    await tester.tap(find.text('Fish & seafood'));
     await _settle(tester);
     await _shoot(tester, '04l_pick_category');
     await tester.tap(find.text('Chicken'));
     await _settle(tester);
-    expect(find.text('Kebabs'), findsNothing);
+    expect(find.text('Fish & seafood'), findsNothing);
     expect(find.text('Chicken'), findsOneWidget);
     await tester.ensureVisible(find.text('Keto +2'));
     await _settle(tester);
@@ -1116,7 +1129,7 @@ void main() {
     expect(_marks['diets'], ['keto']);
     expect(find.text('Keto'), findsOneWidget);
     _marks.addAll({
-      'category': 'kebab', 'category_from': 'ai', 'diets': ['keto', 'low_carb', 'gluten_free'], 'diets_from': 'rules',
+      'category': 'seafood', 'category_from': 'ai', 'diets': ['keto', 'low_carb', 'gluten_free'], 'diets_from': 'rules',
     });
     await _finish(tester, recipeState);
   });
@@ -1153,10 +1166,10 @@ void main() {
     await _settle(tester);
     await tester.tap(find.byKey(const ValueKey('my-note')));
     await _settle(tester);
-    await tester.enterText(find.byType(TextField).last, 'Double the saffron next time.');
+    await tester.enterText(find.byType(TextField).last, 'Double the garlic next time.');
     await tester.tap(find.text('Save'));
     await _settle(tester);
-    expect(_marks['my_note'], 'Double the saffron next time.');
+    expect(_marks['my_note'], 'Double the garlic next time.');
     // opened again for the picture: as it was written, not translated
     await tester.pumpWidget(const SizedBox());
     await tester.pumpWidget(_app(state, const RecipeScreen(recipeId: 1)));
@@ -1181,12 +1194,12 @@ void main() {
     final state = _state();
     await tester.pumpWidget(_app(state, const FridgeScreen()));
     await _settle(tester);
-    await tester.enterText(find.byKey(const ValueKey('at-home')), 'chicken, garlic and rice');
+    await tester.enterText(find.byKey(const ValueKey('at-home')), 'rice noodles, garlic and chickpeas');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await _settle(tester);
     expect(find.byType(InputChip), findsNWidgets(3));
     expect(find.text('You have everything'), findsOneWidget);
-    expect(find.text('Missing 2: Greek yoghurt, sumac'), findsOneWidget);
+    expect(find.text('Missing 2: potatoes, coconut milk'), findsOneWidget);
     await _shoot(tester, '19_what_can_i_cook');
     _groceryAdds.clear();
     await tester.tap(find.byIcon(Icons.add_shopping_cart_outlined).first);
@@ -1249,7 +1262,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pump(const Duration(milliseconds: 100));
     expect(calls, containsAllInOrder(['mayListen', 'listen', 'play']));
-    expect(_aloud.first, startsWith('Lemon Saffron Chicken Skewers'));
+    expect(_aloud.first, startsWith('Creamy Salmon with Spinach'));
     await hear('next');
     await hear('put the next tray in');
     expect(find.text('Step 1 of 4'), findsOneWidget);
@@ -1267,7 +1280,7 @@ void main() {
     await hear('next');
     await hear('next step please');
     expect(find.text('Step 3 of 4'), findsOneWidget);
-    expect(_aloud.where((t) => t.startsWith('Thread onto skewers')), hasLength(1), reason: 'fetched ahead, once');
+    expect(_aloud.where((t) => t.startsWith('Pour in the cream')), hasLength(1), reason: 'fetched ahead, once');
     expect(calls.where((c) => c.startsWith('speak')), isEmpty, reason: "the AI's voice, not the phone's");
     expect(find.byKey(const ValueKey('set-timer')), findsOneWidget);
     await tester.tap(find.text('Start 10 min'));
@@ -1300,7 +1313,7 @@ void main() {
     await _settle(tester);
     await tester.tap(find.text('Start 10 min'));
     await _shoot(tester, '04k_steps_timer');
-    expect(CookTimers.instance.timers.single.label, 'Step 3 · Lemon Saffron Chicken Skewers');
+    expect(CookTimers.instance.timers.single.label, 'Step 3 · Creamy Salmon with Spinach');
     await CookTimers.instance.cancel(CookTimers.instance.timers.single);
     await _finish(tester, state);
 

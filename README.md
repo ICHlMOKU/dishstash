@@ -202,7 +202,7 @@ AI keys and sign-ins stay on the server; the app shows only the last four charac
 
 **Armin ([ICHlMOKU](https://github.com/ICHlMOKU))**: design, app and server. Found a problem or have an idea? [Open an issue](https://github.com/ICHlMOKU/dishstash/issues/new); a log from Settings → Logs helps.
 
-**Credits:** nutrition data from USDA FoodData Central (public domain); ingredient pictures from Microsoft's Fluent Emoji (MIT licence); fonts Plus Jakarta Sans, Bricolage Grotesque and Vazirmatn (SIL Open Font License); icons on the web page from Lucide (ISC licence).
+**Credits:** nutrition data from USDA FoodData Central (public domain); ingredient pictures from Microsoft's Fluent Emoji (MIT licence); fonts Plus Jakarta Sans, Bricolage Grotesque and Vazirmatn (SIL Open Font License); icons on the web page from Lucide (ISC licence). The dishes in the pictures are real photos, free to use (CC0): [where each comes from](app/test/pictures/CREDITS.md).
 
 ## 📄 Licence
 
