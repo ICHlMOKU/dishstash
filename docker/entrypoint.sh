@@ -5,7 +5,9 @@ set -e
 if [ "$UPDATE_YTDLP" = "true" ]; then
     # ready-made packages only: nothing that is downloaded runs while it's being installed
     # with its extras, so curl-cffi (TikTok's browser look) and deno (YouTube) stay versions the new yt-dlp supports
-    timeout 120 pip install --no-cache-dir --quiet --only-binary :all: --upgrade "yt-dlp[default,curl-cffi,deno]" >/dev/null 2>&1 || echo "Couldn't update yt-dlp; using the built-in version."
+    # never older than what is here: pip would take an old one when a new one has a part that isn't ready-made
+    here="$(python -c 'import yt_dlp; print(yt_dlp.version.__version__)' 2>/dev/null || echo 2026.12.12)"
+    timeout 120 pip install --no-cache-dir --quiet --only-binary :all: --upgrade "yt-dlp[default,curl-cffi,deno]>=$here" >/dev/null 2>&1 || echo "Couldn't update yt-dlp; using the built-in version."
     # it brings mutagen along, which isn't used here and whose licence doesn't go with Dishstash's (see the Dockerfile)
     pip uninstall -y mutagen >/dev/null 2>&1 || true
 fi
