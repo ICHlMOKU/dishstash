@@ -11,6 +11,7 @@ import 'package:dishstash/screens/connect_screen.dart';
 import 'package:dishstash/screens/cook_screen.dart';
 import 'package:dishstash/screens/folders_tab.dart';
 import 'package:dishstash/screens/fridge_screen.dart';
+import 'package:dishstash/screens/guide_screen.dart';
 import 'package:dishstash/screens/home_shell.dart';
 import 'package:dishstash/screens/logs_screen.dart';
 import 'package:dishstash/screens/my_storage_screen.dart';
@@ -25,6 +26,7 @@ import 'package:dishstash/theme.dart';
 import 'package:dishstash/util/app_log.dart';
 import 'package:dishstash/util/cook_timers.dart';
 import 'package:dishstash/util/format.dart';
+import 'package:dishstash/util/guide.dart';
 import 'package:dishstash/util/kept.dart';
 import 'package:dishstash/util/network_check.dart';
 import 'package:dishstash/util/units.dart';
@@ -1650,6 +1652,68 @@ void main() {
     expect(find.byKey(ValueKey('version-$version')), findsOneWidget, reason: 'the newest version comes first');
     expect(find.byType(Card), findsWidgets, reason: 'one card per version');
     await _finish(tester, state);
+  });
+
+  testWidgets('the guide: its topics, the search, a page and the question mark that opens it', (tester) async {
+    await _prepare(tester);
+    final state = _state();
+    await tester.pumpWidget(_app(state, const SettingsScreen()));
+    await _settle(tester);
+    final guide = find.byKey(const ValueKey('guide'));
+    await tester.scrollUntilVisible(guide, 300);
+    await tester.ensureVisible(guide);
+    await _settle(tester);
+    await tester.tap(guide);
+    await _shoot(tester, '21_guide');
+    expect(find.text('Start here'), findsOneWidget);
+
+    await tester.enterText(find.byKey(const ValueKey('guide-search')), 'restore backup');
+    await _shoot(tester, '21b_guide_search');
+    expect(find.text('Server backups (admin)'), findsOneWidget);
+    await tester.tap(find.text('Server backups (admin)'));
+    await _settle(tester);
+    // opened at that heading, not at the top of its page
+    expect(tester.getTopLeft(find.text('Server backups (admin)')).dy, lessThan(200));
+    await tester.pageBack();
+    await _settle(tester);
+    await tester.enterText(find.byKey(const ValueKey('guide-search')), 'xylophone');
+    await _settle(tester);
+    expect(find.textContaining('Nothing in the guide has'), findsOneWidget);
+    await _finish(tester, state);
+
+    await _prepare(tester);
+    final smart = _state();
+    await tester.pumpWidget(_app(smart, const SmartImportScreen()));
+    await _settle(tester);
+    await tester.tap(find.byTooltip('How this works'));
+    await _shoot(tester, '21c_guide_page');
+    expect(find.text('Smart import and the AIs'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('on-this-page')));
+    await _settle(tester);
+    await tester.tap(find.widgetWithText(ListTile, 'Your own keys'));
+    await _settle(tester);
+    await tester.pump(const Duration(milliseconds: 400));
+    final heading = find.byWidgetPredicate((widget) => widget is Semantics && widget.properties.header == true);
+    expect(tester.getTopLeft(find.descendant(of: heading, matching: find.text('Your own keys'))).dy, lessThan(200));
+    await _finish(tester, smart);
+  });
+
+  testWidgets('every page of the guide fits, also in big letters', (tester) async {
+    final pages = guideContents(File('assets/guide/Home.md').readAsStringSync()).map((page) => page.page);
+    for (final page in [guideFirstPage, ...pages]) {
+      await _prepare(tester);
+      final state = _state();
+      await tester.pumpWidget(_app(
+        state,
+        Builder(builder: (context) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.6)),
+          child: GuidePageScreen(key: ValueKey(page), page: page),
+        )),
+      ));
+      await _settle(tester);
+      expect(find.byType(SingleChildScrollView), findsWidgets, reason: page);
+      await _finish(tester, state);
+    }
   });
 
   testWidgets('dark mode', (tester) async {

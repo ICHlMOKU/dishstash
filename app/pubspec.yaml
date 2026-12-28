@@ -1,7 +1,7 @@
 name: dishstash
 description: "Dishstash — save, cook and share recipes from Instagram, TikTok and the web."
 publish_to: 'none'
-version: 1.28.4+59
+version: 1.29.0+60
 
 environment:
   sdk: ^3.14.0
@@ -25,6 +25,7 @@ flutter:
   assets:
     - assets/icon.png
     - assets/CHANGELOG.md
+    - assets/guide/
     - assets/ingredients/
     - assets/categories/
     - assets/diets/

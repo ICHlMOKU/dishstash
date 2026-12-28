@@ -9,6 +9,7 @@ import '../util/foreground.dart';
 import '../util/limits.dart';
 import '../widgets/common.dart';
 import 'cloud_app_sheet.dart';
+import 'guide_screen.dart';
 
 /// Admin: where recipe photos and videos are kept. On this server (as always), or in cloud storage —
 /// Backblaze B2, Cloudflare R2, another S3 service, Google Drive, Dropbox or OneDrive — up to a limit, so the
@@ -436,7 +437,10 @@ class _StorageScreenState extends State<StorageScreen> {
     final moving = state?['moving'] is Map ? Map<String, dynamic>.from(state!['moving'] as Map) : const <String, dynamic>{};
     final working = moving['state'] == 'working';
     return Scaffold(
-      appBar: AppBar(title: Text('Storage', style: theme.textTheme.titleLarge)),
+      appBar: AppBar(
+        title: Text('Storage', style: theme.textTheme.titleLarge),
+        actions: const [GuideButton('Storage')],
+      ),
       body: state == null
           ? const Center(child: CircularProgressIndicator())
           : ListView(

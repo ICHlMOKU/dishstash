@@ -5,6 +5,7 @@ import '../state/app_state.dart';
 import '../theme.dart';
 import '../util/limits.dart';
 import '../widgets/common.dart';
+import 'guide_screen.dart';
 
 /// Admin: everyone with an account on this server.
 class PeopleScreen extends StatefulWidget {
@@ -104,7 +105,10 @@ class _PeopleScreenState extends State<PeopleScreen> {
     final theme = Theme.of(context);
     final people = _people;
     return Scaffold(
-      appBar: AppBar(title: Text('People', style: theme.textTheme.titleLarge)),
+      appBar: AppBar(
+        title: Text('People', style: theme.textTheme.titleLarge),
+        actions: const [GuideButton('People')],
+      ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _add,
         backgroundColor: Palette.saffron,

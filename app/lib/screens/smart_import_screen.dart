@@ -6,6 +6,7 @@ import '../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/ai_provider_card.dart';
 import '../widgets/common.dart';
+import 'guide_screen.dart';
 
 /// The AIs smart import may use (each with its own switch, tried in order).
 /// The admin sets up the server's AIs, sets listening to videos and signs the server in to Instagram, TikTok and
@@ -241,7 +242,10 @@ class _SmartImportScreenState extends State<SmartImportScreen> {
     final admin = _isAdmin;
     final showCards = admin || _source == 'own';
     return Scaffold(
-      appBar: AppBar(title: Text('Smart import', style: theme.textTheme.titleLarge)),
+      appBar: AppBar(
+        title: Text('Smart import', style: theme.textTheme.titleLarge),
+        actions: const [GuideButton('Smart-import')],
+      ),
       body: !_loaded
           ? const Center(child: CircularProgressIndicator())
           : CustomScrollView(

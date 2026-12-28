@@ -8,6 +8,7 @@ import '../state/app_state.dart';
 import '../util/app_log.dart';
 import '../util/foreground.dart';
 import '../widgets/common.dart';
+import 'guide_screen.dart';
 
 /// Settings → Logs: what the server and this phone did, and what went wrong, newest first.
 /// The server's log is for the admin; it refreshes by itself while open, so you can watch a test happen.
@@ -123,6 +124,7 @@ class _LogsScreenState extends State<LogsScreen> {
             onPressed: shown.isEmpty ? null : () => Native.shareText(_asText(), subject: 'Dishstash log'),
             icon: const Icon(Icons.ios_share),
           ),
+          const GuideButton('Logs-and-troubleshooting'),
         ],
       ),
       body: Column(

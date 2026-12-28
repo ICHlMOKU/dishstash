@@ -11,6 +11,7 @@ import '../widgets/evening_sheet.dart';
 import '../widgets/pantry_sheet.dart';
 import 'about_screen.dart';
 import 'backups_screen.dart';
+import 'guide_screen.dart';
 import 'logs_screen.dart';
 import 'my_storage_screen.dart';
 import 'sessions_screen.dart';
@@ -277,7 +278,14 @@ class SettingsScreen extends StatelessWidget {
               onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PeopleScreen())),
             ),
           ],
-          const _Heading('About'),
+          const _Heading('Help'),
+          ListTile(
+            key: const ValueKey('guide'),
+            leading: const Icon(Icons.menu_book_outlined),
+            title: const Text('Guide'),
+            subtitle: const Text('How everything works, step by step'),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const GuideScreen())),
+          ),
           ListTile(
             leading: const Icon(Icons.receipt_long_outlined),
             title: const Text('Logs'),

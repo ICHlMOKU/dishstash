@@ -12,6 +12,7 @@ import { SmartImport } from './ai.js';
 import { MyStorage, ServerStorage } from './storage.js';
 import { Backups, ServerPeople } from './server.js';
 import { Logs } from './logs.js';
+import { HELP } from './guide.js';
 
 const SECTIONS = [
   ['you', 'users', 'You', 'Name, password, units, look, where you are signed in', You],
@@ -24,23 +25,24 @@ const SECTIONS = [
   ['server-storage', 'hard-drive', 'Server storage', "Where everyone's videos and photos are kept", ServerStorage, true],
   ['backups', 'database', 'Backups', 'Every night, and when you want one', Backups, true],
   null,
+  ['guide', 'book-open', 'Guide', 'How everything works, step by step'],
   ['logs', 'scroll-text', 'Logs', 'What happened, and what went wrong', Logs],
-  ['about', 'info', 'About', "Version, what's new, guide and licences", About],
+  ['about', 'info', 'About', "Version, what's new and licences", About],
 ];
 
 export function Settings({ section }) {
   const { user } = session.use();
   const shown = SECTIONS.filter((item) => item === null || !item[4] || !item[5] || user.is_admin);
   const list = shown.filter((item, i) => item !== null || (shown[i - 1] ?? null) !== null).map((item) => item);
-  const now = list.find((item) => item?.[0] === (section ?? 'you'));
+  const now = list.find((item) => item?.[4] && item[0] === (section ?? 'you'));
   const Shown = now?.[4];
   useEffect(() => { document.title = `${section && now ? now[2] : 'Settings'} · Dishstash`; }, [section]);
   return html`<div class=${`page settings ${section ? 'inside' : ''}`}>
-    <nav class="settings-menu" aria-label="Settings"><h1>Settings</h1>${list.map((item) => (item === null ? html`<hr />` : html`<a key=${item[0]} href=${`/settings/${item[0]}`} class=${now === item ? 'on' : ''} aria-current=${now === item ? 'page' : undefined}>
+    <nav class="settings-menu" aria-label="Settings"><h1>Settings</h1>${list.map((item) => (item === null ? html`<hr />` : html`<a key=${item[0]} href=${item[4] ? `/settings/${item[0]}` : '/guide'} class=${now === item ? 'on' : ''} aria-current=${now === item ? 'page' : undefined}>
       <${Icon} name=${item[1]} size=${21} /><span>${item[2]}<small>${item[3]}</small></span><${Icon} name="chevron-right" size=${18} class="end" /></a>`))}
       <hr /><button type="button" onClick=${signOut}><${Icon} name="log-out" size=${21} /><span>Sign out</span></button></nav>
     <div class="settings-body">${section && html`<a class="back" href="/settings"><${Icon} name="arrow-left" size=${18} />Settings</a>`}
-      ${now ? html`<h2 class="settings-title">${now[2]}</h2><${Shown} key=${now[0]} />` : html`<p class="hint">There's no such setting.</p>`}</div></div>`;
+      ${now ? html`<div class="settings-top"><h2 class="settings-title">${now[2]}</h2>${HELP[now[0]] && html`<a class="icon-button" href=${`/guide/${HELP[now[0]][0]}?from=${now[0]}`} aria-label=${`How ${now[2]} works, in the guide`} title="How this works"><${Icon} name="message-circle-question-mark" size=${21} /></a>`}</div><${Shown} key=${now[0]} />` : html`<p class="hint">There's no such setting.</p>`}</div></div>`;
 }
 
 const ago = (text) => {
@@ -221,7 +223,7 @@ function About() {
   const [many, setMany] = useState(3);
   useEffect(() => { fetch(new URL('../CHANGELOG.md', import.meta.url)).then((r) => (r.ok ? r.text() : ''), () => '').then((text) => setNews(versions(text))); }, []);
   return html`<section><div class="who"><img class="about-icon" src=${new URL('../icons/icon-192.png', import.meta.url).pathname} alt="" /><div><strong>Dishstash ${(health.data?.version ?? '').split('-')[0]}</strong><small>Made by Armin (ICHlMOKU)</small></div></div>
-      <p class="links"><a href="https://github.com/ICHlMOKU/dishstash" target="_blank" rel="noopener">Dishstash on GitHub</a><a href="https://github.com/ICHlMOKU/dishstash/wiki" target="_blank" rel="noopener">Guide</a><a href="https://github.com/ICHlMOKU/dishstash/releases/latest" target="_blank" rel="noopener">Android app</a><a href="https://github.com/ICHlMOKU/dishstash/issues/new" target="_blank" rel="noopener">Report a problem</a><a href="/privacy" data-outside>Privacy policy</a><a href=${new URL('../LICENSES.txt', import.meta.url).pathname} target="_blank">Licences</a></p></section>
+      <p class="links"><a href="https://github.com/ICHlMOKU/dishstash" target="_blank" rel="noopener">Dishstash on GitHub</a><a href="/guide">Guide</a><a href="https://github.com/ICHlMOKU/dishstash/releases/latest" target="_blank" rel="noopener">Android app</a><a href="https://github.com/ICHlMOKU/dishstash/issues/new" target="_blank" rel="noopener">Report a problem</a><a href="/privacy" data-outside>Privacy policy</a><a href=${new URL('../LICENSES.txt', import.meta.url).pathname} target="_blank">Licences</a></p></section>
     <section class="news"><h3>What's new</h3>${!news ? html`<${Spinner} />` : news.slice(0, many).map((v) => html`<article key=${v.version}><h4>${v.version}<small>${v.date && new Date(`${v.date}T12:00`).toLocaleDateString('en-AU', { day: 'numeric', month: 'long', year: 'numeric' })}</small></h4>${v.lead && html`<p>${rich(v.lead)}</p>`}
       ${v.parts.map((part) => html`${part.title && html`<h5>${part.title}</h5>`}<ul>${part.points.map((point) => html`<li>${rich(point)}</li>`)}</ul>`)}</article>`)}
       ${news?.length > many && html`<${Button} onClick=${() => setMany(many + 10)}>Older versions</${Button}>`}</section>`;

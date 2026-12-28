@@ -1,0 +1,312 @@
+{
+ "blocks": [
+  {
+   "kind": "paragraph",
+   "text": "What it **does**, with [a link](Cook#hands-free) and `docker logs`."
+  },
+  {
+   "kind": "pictures",
+   "pictures": [
+    {
+     "src": "https://example.com/docs/how-it-works.png",
+     "alt": "How it works",
+     "width": "420"
+    }
+   ]
+  },
+  {
+   "kind": "quote",
+   "text": "**To start:** switch it on ([which one](#which-one-to-pick)).\nA second line."
+  },
+  {
+   "kind": "list",
+   "items": [
+    {
+     "number": "1",
+     "depth": 0,
+     "text": "[Install the server](Install-the-server): Docker or **Unraid**, and more."
+    },
+    {
+     "number": "2",
+     "depth": 0,
+     "text": "[Cook](Cook): timers."
+    }
+   ]
+  },
+  {
+   "kind": "heading",
+   "level": 2,
+   "text": "Google Drive, Dropbox & \"OneDrive\"",
+   "id": "google-drive-dropbox--onedrive"
+  },
+  {
+   "kind": "pictures",
+   "pictures": [
+    {
+     "src": "https://example.com/framed/a.png",
+     "alt": "One",
+     "width": "40%"
+    },
+    {
+     "src": "https://example.com/framed/b.png",
+     "alt": "Two",
+     "width": "40%"
+    }
+   ]
+  },
+  {
+   "kind": "paragraph",
+   "text": "**Google Drive**"
+  },
+  {
+   "kind": "list",
+   "items": [
+    {
+     "number": "1",
+     "depth": 0,
+     "text": "Make a project."
+    },
+    {
+     "number": "2",
+     "depth": 0,
+     "text": "**Branding**: your email.\n**Audience**: External."
+    },
+    {
+     "number": "",
+     "depth": 1,
+     "text": "*Can't find …*: it's misspelled."
+    },
+    {
+     "number": "3",
+     "depth": 0,
+     "text": "Start it:"
+    }
+   ]
+  },
+  {
+   "kind": "code",
+   "text": "docker compose up -d\n  --wait"
+  },
+  {
+   "kind": "list",
+   "items": [
+    {
+     "number": "",
+     "depth": 0,
+     "text": "First point"
+    },
+    {
+     "number": "",
+     "depth": 0,
+     "text": "**Read *this* first:** a `**not bold**` point, [**bold link**](https://example.com/a_b)."
+    }
+   ]
+  },
+  {
+   "kind": "heading",
+   "level": 3,
+   "text": "The table",
+   "id": "the-table"
+  },
+  {
+   "kind": "table",
+   "head": [
+    "From",
+    "How",
+    "Good to know"
+   ],
+   "rows": [
+    [
+     "**One**",
+     "Tap `a | b`",
+     ""
+    ],
+    [
+     "Two | three",
+     "See [Cook](Cook)",
+     "2 * 3 * 4"
+    ]
+   ]
+  },
+  {
+   "kind": "paragraph",
+   "text": "A line\nthat goes on."
+  }
+ ],
+ "contents": [
+  {
+   "page": "Install-the-server",
+   "title": "Install the server",
+   "about": "Docker or Unraid, and more."
+  },
+  {
+   "page": "Cook",
+   "title": "Cook",
+   "about": "Timers."
+  }
+ ],
+ "runs": {
+  "**Read *this* first:** a `**not bold**` point, [**bold link**](https://example.com/a_b).": [
+   {
+    "text": "Read ",
+    "bold": true
+   },
+   {
+    "text": "this",
+    "bold": true,
+    "italic": true
+   },
+   {
+    "text": " first:",
+    "bold": true
+   },
+   {
+    "text": " a "
+   },
+   {
+    "text": "**not bold**",
+    "code": true
+   },
+   {
+    "text": " point, "
+   },
+   {
+    "text": "bold link",
+    "link": "https://example.com/a_b",
+    "bold": true
+   },
+   {
+    "text": "."
+   }
+  ],
+  "2 * 3 * 4": [
+   {
+    "text": "2 * 3 * 4"
+   }
+  ],
+  "Plain": [
+   {
+    "text": "Plain"
+   }
+  ],
+  "**a** and **b**": [
+   {
+    "text": "a",
+    "bold": true
+   },
+   {
+    "text": " and "
+   },
+   {
+    "text": "b",
+    "bold": true
+   }
+  ],
+  "Unclosed **bold": [
+   {
+    "text": "Unclosed **bold"
+   }
+  ],
+  "*Something answered …, but it isn't Dishstash*: the port": [
+   {
+    "text": "Something answered …, but it isn't Dishstash",
+    "italic": true
+   },
+   {
+    "text": ": the port"
+   }
+  ]
+ },
+ "leads": {
+  "Cook#hands-free": {
+   "page": "Cook",
+   "at": "hands-free"
+  },
+  "#here": {
+   "page": "Home",
+   "at": "here"
+  },
+  "Cook": {
+   "page": "Cook",
+   "at": ""
+  },
+  "https://a.b/c#d": {
+   "url": "https://a.b/c#d"
+  },
+  "mailto:a@b.c": {
+   "url": "mailto:a@b.c"
+  }
+ },
+ "sections": [
+  {
+   "page": "Home",
+   "title": "Start here",
+   "heading": "",
+   "at": "",
+   "text": "What it does, with a link and docker logs. To start: switch it on (which one). A second line. Install the server: Docker or Unraid, and more. Cook: timers."
+  },
+  {
+   "page": "Home",
+   "title": "Start here",
+   "heading": "Google Drive, Dropbox & \"OneDrive\"",
+   "at": "google-drive-dropbox--onedrive",
+   "text": "Google Drive Make a project. Branding: your email. Audience: External. Can't find …: it's misspelled. Start it: docker compose up -d --wait First point Read this first: a **not bold** point, bold link."
+  },
+  {
+   "page": "Home",
+   "title": "Start here",
+   "heading": "The table",
+   "at": "the-table",
+   "text": "One Tap a | b Two | three See Cook 2 * 3 * 4 A line that goes on."
+  }
+ ],
+ "search": {
+  "audience": [
+   {
+    "page": "Home",
+    "title": "Start here",
+    "heading": "Google Drive, Dropbox & \"OneDrive\"",
+    "at": "google-drive-dropbox--onedrive",
+    "text": "…Make a project. Branding: your email. Audience: External. Can't find …: it's misspelled. Start it: docker compose up -d --wait…"
+   }
+  ],
+  "drives google": [
+   {
+    "page": "Home",
+    "title": "Start here",
+    "heading": "Google Drive, Dropbox & \"OneDrive\"",
+    "at": "google-drive-dropbox--onedrive",
+    "text": "Google Drive Make a project. Branding: your email. Audience: External. Can't find …: it's misspelled. Start it: docker compose up…"
+   }
+  ],
+  "THE TABLE": [
+   {
+    "page": "Home",
+    "title": "Start here",
+    "heading": "The table",
+    "at": "the-table",
+    "text": "One Tap a | b Two | three See Cook 2 * 3 * 4 A line that goes on."
+   }
+  ],
+  "two three": [
+   {
+    "page": "Home",
+    "title": "Start here",
+    "heading": "The table",
+    "at": "the-table",
+    "text": "One Tap a | b Two | three See Cook 2 * 3 * 4 A line that goes on."
+   }
+  ],
+  "nothing here": [],
+  "": [],
+  "project external misspelled": [
+   {
+    "page": "Home",
+    "title": "Start here",
+    "heading": "Google Drive, Dropbox & \"OneDrive\"",
+    "at": "google-drive-dropbox--onedrive",
+    "text": "Google Drive Make a project. Branding: your email. Audience: External. Can't find …: it's misspelled. Start it: docker compose up…"
+   }
+  ]
+ }
+}

@@ -4,6 +4,7 @@ import '../native.dart';
 import '../state/app_state.dart';
 import '../util/limits.dart';
 import '../widgets/common.dart';
+import 'guide_screen.dart';
 
 /// Admin: the server's database backups. One every night (the last 7 kept), one before every restore, and any
 /// made with Back up now; copied to cloud storage too when it is connected, so a dead disk loses nothing.
@@ -142,7 +143,10 @@ class _BackupsScreenState extends State<BackupsScreen> {
     final state = _state;
     final backups = (state?['backups'] as List? ?? const []).whereType<Map>().toList();
     return Scaffold(
-      appBar: AppBar(title: Text('Backups', style: theme.textTheme.titleLarge)),
+      appBar: AppBar(
+        title: Text('Backups', style: theme.textTheme.titleLarge),
+        actions: const [GuideButton('Backups')],
+      ),
       body: state == null
           ? const Center(child: CircularProgressIndicator())
           : ListView(

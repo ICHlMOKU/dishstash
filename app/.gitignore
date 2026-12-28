@@ -23,5 +23,6 @@ android/app/release/
 # macOS
 .DS_Store
 
-# The changelog the app shows in About → What's new: copied from ../CHANGELOG.md by the build
+# The changelog and the guide the app shows: copied from ../CHANGELOG.md and ../wiki by the build
 assets/CHANGELOG.md
+assets/guide/

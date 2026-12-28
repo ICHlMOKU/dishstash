@@ -9,6 +9,7 @@ import '../util/foreground.dart';
 import '../util/limits.dart';
 import '../widgets/common.dart';
 import 'cloud_app_sheet.dart';
+import 'guide_screen.dart';
 
 /// Everyone: keep your own recipes' videos and photos in your own Google Drive, Dropbox or OneDrive, instead of
 /// on the server. Only Dishstash's own folder in it is used, and the recipes themselves stay on the server.
@@ -326,7 +327,10 @@ class _MyStorageScreenState extends State<MyStorageScreen> {
     final theme = Theme.of(context);
     final state = _state;
     return Scaffold(
-      appBar: AppBar(title: Text('My storage', style: theme.textTheme.titleLarge)),
+      appBar: AppBar(
+        title: Text('My storage', style: theme.textTheme.titleLarge),
+        actions: const [GuideButton('Storage')],
+      ),
       body: state == null
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(

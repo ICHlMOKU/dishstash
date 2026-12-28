@@ -16,6 +16,8 @@ How to set up Dishstash and use every part of it. Dishstash is two pieces: a sma
 10. [Backups](Backups): exporting and importing your recipes, bringing them from Paprika, Mealie or Tandoor, the server's nightly backups, restoring, a dead disk.
 11. [Logs and troubleshooting](Logs-and-troubleshooting): what the server and the phone did, where to look when something goes wrong, and what the messages mean.
 
+**This guide is in Dishstash too:** Settings → **Guide**, in the app and on the web page. It has a search, it always fits the version you have installed, and it opens without internet (its pictures need a connection). The question mark at the top of screens such as Smart import, Storage and Backups opens it at the right page.
+
 Dishstash is free for anything that isn't commercial; selling it isn't allowed ([licence](https://github.com/ICHlMOKU/dishstash/blob/main/LICENSE.md)).
 
 What changed in each version: [CHANGELOG](https://github.com/ICHlMOKU/dishstash/blob/main/CHANGELOG.md).

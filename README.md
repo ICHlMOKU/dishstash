@@ -115,7 +115,7 @@
 
 <br>
 
-More screens, one by one, are in the [guide](https://github.com/ICHlMOKU/dishstash/wiki).
+More screens, one by one, are in the [guide](https://github.com/ICHlMOKU/dishstash/wiki). The same guide is inside Dishstash, in the app and on the web page: Settings → **Guide**.
 
 <sub>The phone pictures are drawn by every build, with sample recipes, so they always show the app as it is now.</sub>
 

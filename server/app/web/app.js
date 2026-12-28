@@ -13,6 +13,7 @@ import { followJobs, openSave, SaveWindow } from './pages/save.js';
 import { TimerBar } from './pages/timers.js';
 import { Invite, NewPassword, SaveShared, Setup, SignIn } from './pages/account.js';
 import { Install, Settings } from './pages/settings.js';
+import { Guide } from './pages/guide.js';
 import { offline, sync, waiting } from './kept.js';
 import { apple, installed, log, secure } from './log.js';
 import { Avatar } from './pages/people.js';
@@ -32,6 +33,7 @@ const PAGES = [
   [/^\/plan$/, () => html`<${Plan} />`, 'plan'],
   [/^\/groceries$/, () => html`<${Groceries} />`, 'groceries'],
   [/^\/settings(?:\/([\w-]+))?$/, (section) => html`<${Settings} section=${section} />`, 'settings'],
+  [/^\/guide(?:\/([\w-]+))?$/, (page, query) => html`<${Guide} page=${page} at=${query.get('at') ?? ''} from=${query.get('from')} />`, 'settings'],
   [/^\/shared\/([\w-]+)$/, (token) => html`<${SaveShared} token=${token} />`, 'recipes'],
 ];
 

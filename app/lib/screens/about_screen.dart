@@ -5,6 +5,7 @@ import '../state/app_state.dart';
 import '../theme.dart';
 import '../util/app_log.dart';
 import '../widgets/common.dart';
+import 'guide_screen.dart';
 import 'whats_new_screen.dart';
 
 /// Who makes Dishstash.
@@ -103,8 +104,7 @@ class _AboutScreenState extends State<AboutScreen> {
             leading: const Icon(Icons.menu_book_outlined),
             title: const Text('Guide'),
             subtitle: const Text('How everything works, step by step'),
-            trailing: Icon(Icons.open_in_new_rounded, size: 20, color: muted),
-            onTap: () => _open(guideUrl),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const GuideScreen())),
           ),
           ListTile(
             leading: const Icon(Icons.bug_report_outlined),

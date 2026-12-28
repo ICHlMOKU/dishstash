@@ -19,6 +19,8 @@ PICTURES = next((folder for folder in (HERE / "pictures", HERE.parents[2] / "app
 TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".woff2": "font/woff2", ".png": "image/png",
          ".webp": "image/webp", ".txt": "text/plain; charset=utf-8", ".md": "text/plain; charset=utf-8"}
 CHANGES = next((file for file in (HERE / "CHANGELOG.md", HERE.parents[2] / "CHANGELOG.md") if file.is_file()), HERE / "CHANGELOG.md")
+# The guide is the wiki's own text: the image has a copy, a checkout has the folder.
+GUIDE = next((folder for folder in (HERE / "guide", HERE.parents[2] / "wiki") if folder.is_dir()), HERE / "guide")
 _NAME = re.compile(r"[\w-]+(?:/[\w-]+)*\.(?:js|css|woff2|png|webp|txt|md)")
 
 # Only this server's own scripts run. Photos and videos can come from the cloud storage they're kept in.
@@ -34,12 +36,12 @@ HEADERS = {"Content-Security-Policy": POLICY, "X-Content-Type-Options": "nosniff
 
 # Every address the page has (app/web/app.js). Anything else is "not found", as before.
 PLACES = ("/", "/recipes", "/recipes/{id:int}", "/recipes/{id:int}/edit", "/recipes/{id:int}/cook", "/new", "/at-home", "/folders",
-          "/folders/{id:int}", "/dish/{name}", "/diet/{name}", "/plan", "/groceries", "/settings", "/settings/{section}", "/save", "/shared/{token}", "/invite/{code}")
+          "/folders/{id:int}", "/dish/{name}", "/diet/{name}", "/plan", "/groceries", "/settings", "/settings/{section}", "/guide", "/guide/{page}", "/save", "/shared/{token}", "/invite/{code}")
 
 
 V = re.sub(r"[^\w.-]", "", os.environ.get("DISHSTASH_VERSION", "")) or "dev"
 if V == "dev":  # a build of one's own: its files have another address when they change, or browsers would keep the old ones
-    V += hashlib.sha256("".join(f"{f}{f.stat().st_mtime_ns}" for f in sorted(HERE.rglob("*")) if f.is_file()).encode()).hexdigest()[:8]
+    V += hashlib.sha256("".join(f"{f}{f.stat().st_mtime_ns}" for f in sorted([*HERE.rglob("*"), *GUIDE.glob("*.md")]) if f.is_file()).encode()).hexdigest()[:8]
 
 
 def filled(name: str) -> str:
@@ -47,9 +49,10 @@ def filled(name: str) -> str:
 
 
 def own_files() -> list[str]:
-    """What the page needs to open without a connection: its scripts, look, letters and icons."""
-    return sorted(f"/web/{V}/{file.relative_to(HERE).as_posix()}" for file in HERE.rglob("*")
-                  if file.suffix in (".js", ".css", ".woff2") and file.name not in ("sw.js", "sending.js") or file.parent.name == "icons")
+    """What the page needs to open without a connection: its scripts, look, letters, icons and the guide."""
+    own = [file.relative_to(HERE).as_posix() for file in HERE.rglob("*")
+           if file.suffix in (".js", ".css", ".woff2") and file.name not in ("sw.js", "sending.js") or file.parent.name == "icons"]
+    return sorted(f"/web/{V}/{name}" for name in own + [f"guide/{file.name}" for file in GUIDE.glob("[!_]*.md")])
 
 
 def page_response(status: int = 200) -> HTMLResponse:
@@ -76,7 +79,12 @@ def routes() -> APIRouter:
     def file(asked: str, name: str):
         if not _NAME.fullmatch(name):
             raise HTTPException(404)
-        found = CHANGES if name == "CHANGELOG.md" else PICTURES / name.removeprefix("pictures/") if name.startswith("pictures/") else HERE / name
+        if name == "CHANGELOG.md":
+            found = CHANGES
+        elif name.startswith("pictures/"):
+            found = PICTURES / name.removeprefix("pictures/")
+        else:
+            found = GUIDE / name.removeprefix("guide/") if name.startswith("guide/") else HERE / name
         if not found.is_file():
             raise HTTPException(404)
         # the version is in the address, so a browser may keep a file until the next update

@@ -3,6 +3,19 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.29.0] - 2026-12-29
+
+The whole guide is now inside Dishstash, in the app and on the web page. Update the server and the app together.
+
+### Added
+- **Settings → Guide:** every page of the wiki, with a search through all of it. It comes with the version you have installed and
+  opens without internet; only its pictures need a connection.
+- **A question mark** on Smart import, Storage, My storage, People, Backups and Logs opens the guide where it explains that screen.
+- Commands in the guide have a **Copy** button.
+
+### Fixed
+- A link in the guide's list of common problems led nowhere.
+
 ## [1.28.4] - 2026-12-29
 
 A fourth check-up. Files from Dishstash, Paprika, Mealie and Tandoor are now tested too, each with every single part of it

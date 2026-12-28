@@ -55,4 +55,4 @@ The phone keeps its last 1,000 lines. The server writes its log to `/data/logs/d
 | "Choose your own password first" | The admin made or reset your password: the app asks for your own, and nothing else works until then. |
 | "Use https:// for an address on the internet" | Plain http is only for home-network addresses. Use your https domain away from home. |
 | "App not installed" when updating to 1.10.0 or later | The app has a new signing key: uninstall the old one first ([Install the app](Install-the-app#update-the-app)). |
-| "… refused the key" under Storage | The key ID or secret key is wrong, or the key can't read and write that bucket ([Storage](Storage#connect)). |
+| "… refused the key" under Storage | The key ID or secret key is wrong, or the key can't read and write that bucket ([Storage](Storage#backblaze-cloudflare-r2-or-other-s3-storage-admin)). |
