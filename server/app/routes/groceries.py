@@ -6,6 +6,7 @@ import logging
 
 import json
 import re
+from functools import lru_cache
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
@@ -50,6 +51,7 @@ class ClearBody(BaseModel):
 _SAME_LETTERS = str.maketrans({"ي": "ی", "ى": "ی", "ك": "ک", "ة": "ه", "\u200c": " "})
 
 
+@lru_cache(maxsize=20_000)  # every line that is added is compared with all that are there
 def _key(name: str) -> str:
     """What two grocery names must share to be one row: their letters and digits in any language, so "Onions"
     matches "onion" and "پیاز" matches "پیاز" but not "کرفس". Empty when a name has no letters at all."""

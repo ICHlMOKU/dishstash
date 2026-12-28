@@ -143,19 +143,23 @@ class ParsedIngredient:
     original: str
 
 
+def _unit_pattern(spelling: str, canonical: str) -> re.Pattern:
+    if len(spelling) <= 1 and canonical in ("tsp", "tbsp", "cup", "l"):
+        # single-letter units only count when followed by a space or dot
+        return re.compile(rf"^{re.escape(spelling)}(?:\.|\s)", 0 if spelling in ("T", "t") else re.IGNORECASE)
+    # German EL and TL are capitals; "el" is also Spanish for "the"
+    return re.compile(rf"^{re.escape(spelling)}\.?(?=\s|$|\)|,)", 0 if spelling in ("EL", "TL") else re.IGNORECASE)
+
+
+# Made once: there are more of them than Python remembers by itself, and every line of every recipe is held against them.
+_UNIT_PATTERNS = [(_unit_pattern(spelling, canonical), canonical) for spelling, canonical in _UNIT_LOOKUP]
+
+
 def _match_unit(rest: str) -> tuple[str | None, str, str]:
     """Return (canonical unit, unit text as written, remaining text)."""
     stripped = rest.lstrip()
-    for spelling, canonical in _UNIT_LOOKUP:
-        if len(spelling) <= 1 and canonical in ("tsp", "tbsp", "cup", "l"):
-            # single-letter units only count when followed by a space or dot
-            pattern = rf"^{re.escape(spelling)}(?:\.|\s)"
-            flags = 0 if spelling in ("T", "t") else re.IGNORECASE
-        else:
-            pattern = rf"^{re.escape(spelling)}\.?(?=\s|$|\)|,)"
-            # German EL and TL are capitals; "el" is also Spanish for "the"
-            flags = 0 if spelling in ("EL", "TL") else re.IGNORECASE
-        m = re.match(pattern, stripped, flags)
+    for pattern, canonical in _UNIT_PATTERNS:
+        m = pattern.match(stripped)
         if m:
             unit_text = m.group(0).strip()
             return canonical, unit_text, stripped[m.end():].strip()
@@ -369,6 +373,10 @@ _CATEGORY_WORDS: list[tuple[str, list[str]]] = [
 
 # words that other words begin with: iceberg, ginger, rump, teaspoon, hamburger
 _WHOLE = {"ice", "gin", "rum", "tea", "ham", "rib", "cod"}
+_CATEGORY_PATTERNS = [
+    (category, re.compile(r"\b(?:" + "|".join(re.escape(word) + (r"(?:e?s)?\b" if word in _WHOLE else "") for word in words) + ")"))
+    for category, words in _CATEGORY_WORDS
+]
 
 
 def categorize(name: str) -> str:
@@ -431,8 +439,7 @@ def categorize(name: str) -> str:
     for phrase, category in specific:
         if phrase in lowered:
             return category
-    for category, words in _CATEGORY_WORDS:
-        for word in words:
-            if re.search(rf"\b{re.escape(word)}" + (r"(?:e?s)?\b" if word in _WHOLE else ""), lowered):
-                return category
+    for category, pattern in _CATEGORY_PATTERNS:
+        if pattern.search(lowered):
+            return category
     return "Other"

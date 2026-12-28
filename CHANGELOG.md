@@ -13,6 +13,7 @@ A second check-up, and what it found put right. Update the server and the app to
 - An import file made to keep the server busy or fill its disk is stopped sooner.
 
 ### Changed
+- **Much faster with ingredients.** Adding a recipe or a whole week to a long grocery list is about 30 times quicker.
 - Nutrition of a recipe in a shared folder can be worked out by anyone the first time. Working it out again is up to its owner.
 
 ### Fixed

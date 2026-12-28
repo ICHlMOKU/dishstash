@@ -264,6 +264,13 @@ def test_only_the_owner_invites(two, kind, place):
     assert mina.get(f"/api/invites/{code}").status_code == 200, "the owner's own still works"
 
 
+def test_many_ingredient_lines_are_read_quickly():
+    began = time.monotonic()
+    for i in range(400):
+        ingredients.categorize(ingredients.to_grocery(f"{i} tbsp unknownthing{i}").name)
+    assert time.monotonic() - began < 2, "the patterns are made once, not for every line"  # it was 8 s; it is 0.1
+
+
 # imports that unpack to far too much ---------------------------------------------------------------------------------
 
 def test_many_parts_that_unpack_to_a_lot_stop_the_import(two, monkeypatch, tmp_path):
