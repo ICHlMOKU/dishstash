@@ -42,7 +42,7 @@ def _ai_on() -> bool:
 
 def _structure(text: str, hint: str = "", title_hint: str | None = None) -> dict | None:
     """Use the AI when it's set up; otherwise (or if it fails) read the text with simple rules."""
-    answered = False
+    answered = failed = False
     if _ai_on():
         try:
             recipe = ai.structure_recipe(text, hint=hint)
@@ -52,8 +52,14 @@ def _structure(text: str, hint: str = "", title_hint: str | None = None) -> dict
                 return recipe
         except ai.AIUnavailable as exc:
             log.warning("Smart import unavailable, using basic reading: %s", exc)
+            failed = True
     parsed = parse_text(text, title_hint=title_hint)
     parsed["ingredients"] = adverts.without(parsed.get("ingredients") or [])
+    if failed and not parsed["ingredients"]:
+        # what was said in a video became eleven steps and no ingredients, saved as if that were the recipe
+        raise ImportFailed("The AI didn't answer, so nothing was saved. Try again in a moment; the server's log says why.")
+    if failed:
+        quota.note("The AI didn't answer, so this was read without it. Check it, please.")
     if answered and not parsed["ingredients"]:
         return None  # the AI found no recipe, and "1. Comment COOKBOOK" isn't one either
     return None if _empty(parsed) else parsed

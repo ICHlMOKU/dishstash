@@ -9,7 +9,7 @@ import pytest
 from PIL import Image, ImageDraw, ImageFont
 
 from app import ai, ai_providers, parts, screen, settings
-from app.importers import pipeline, social
+from app.importers import ImportFailed, pipeline, social
 from tests.test_ai_providers import Answer, FakeWeb, clean_ai, turn_on  # noqa: F401
 
 FONT = Path(__file__).resolve().parents[2] / "app/assets/fonts/PlusJakartaSans-Medium.ttf"
@@ -143,6 +143,31 @@ def test_no_ai_that_can_see_doesnt_stop_the_import(watching, monkeypatch):
     monkeypatch.setattr(screen, "read", blind)
     pipeline._read_social(post("Garlic Parmesan chicken skewers"), "instagram", "x.mp4")
     assert parts.WRITTEN_HEADING not in watching["prompts"][0]
+
+
+def test_a_talk_no_ai_answered_about_isnt_saved_as_a_recipe_without_ingredients(watching, monkeypatch):
+    """Issue #2: "today we make a dip" became 11 steps and no ingredients."""
+    def down(*args, **kwargs):
+        raise ai.AIUnavailable("Claude: couldn't reach Claude (ReadTimeout)")
+
+    noted = []
+    monkeypatch.setattr(ai, "_chat", down)
+    monkeypatch.setattr(screen, "read", down)
+    monkeypatch.setattr(pipeline.quota, "note", noted.append)
+    monkeypatch.setattr(social, "transcribe", lambda path: "1. today we make a dip and one cup of spinach goes in\n2. then you bake it for twenty minutes")
+    with pytest.raises(ImportFailed, match="nothing was saved"):
+        pipeline._read_social(post("Spinach dip 😍"), "facebook", "x.mp4")
+    with pytest.raises(ImportFailed, match="nothing was saved"):
+        pipeline.import_text("Spinach dip\n1. Mix everything.\n2. Bake for 20 minutes.")
+    # with the ingredients in the caption it is still read without an AI, and says so
+    noted.clear()
+    recipe = pipeline.import_text("Dip\n\nIngredients:\n1 cup spinach\n2 cups sour cream\n\nMethod:\n1. Mix everything.\n2. Bake for 20 minutes.")
+    assert len(recipe["ingredients"]) == 2 and len(recipe["steps"]) == 2
+    assert noted == ["The AI didn't answer, so this was read without it. Check it, please."]
+    # and with no AI set up at all, nothing changes
+    noted.clear()
+    monkeypatch.setattr(pipeline, "_ai_on", lambda: False)
+    assert len(pipeline.import_text("Spinach dip\n1. Mix everything.\n2. Bake for 20 minutes.")["steps"]) == 2 and noted == []
 
 
 # The description of the skewers reel (27 Dec): no recipe, but a cookbook advert that looks like a list of parts.

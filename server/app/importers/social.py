@@ -399,6 +399,31 @@ def _facebook_page(url: str) -> Post | None:
     )
 
 
+def _facebook_player_video(url: str) -> str:
+    """The video's own link from the player Facebook gives other websites, or "".
+
+    Now and then (2 times in 45, issue #1) Facebook's page has everything but og:video, and yt-dlp finds nothing without a
+    sign-in. The player still has the link: sd_src is the size og:video gives, hd_src is four times as big."""
+    player = f"https://www.facebook.com/plugins/video.php?href={quote(url, safe='')}&show_text=false"
+    try:
+        with _client() as client:
+            response = _get(client, player, BROWSER_HEADERS)
+    except (httpx.HTTPError, httpx.InvalidURL) as exc:
+        log.info("Facebook's player for %s couldn't be read: %s", url, exc)
+        return ""
+    video = ""
+    for name in ("sd_src", "hd_src") if response.status_code == 200 else ():
+        found = re.search(rf'\b{name}"?\s*:\s*("https:(?:[^"\\]|\\.)*")', response.text)
+        try:
+            video = json.loads(found.group(1)) if found else ""
+        except ValueError:
+            video = ""
+        if video:
+            break
+    log.info("Facebook's player for %s answered %s, video link %s", url, response.status_code, "found" if video else "missing")
+    return video
+
+
 def _open_graph(url: str, platform: str) -> Post | None:
     headers = {"User-Agent": "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)"}
     try:
@@ -549,6 +574,8 @@ def fetch_post(url: str, platform: str) -> Post:
     elif platform == "facebook":
         page = _facebook_page(url)
         if page:
+            if page.is_video and not page.video_url:
+                page.video_url = _facebook_player_video(page.url)
             consider(page)
             url = page.url
         if logins.current("facebook") is not None:

@@ -168,3 +168,46 @@ def test_gemini_models_are_read_from_either_field_and_a_wrong_key_says_so(clean_
     monkeypatch.setattr(ai_providers.httpx, "Client", wrong)
     with pytest.raises(ai_providers.AIUnavailable, match="refused the key"):
         ai_providers.list_models("gemini", key="AIza-wrong")
+
+
+def test_the_only_ai_is_asked_once_more_when_it_doesnt_answer(clean_ai, monkeypatch):
+    """Issue #2: one question of an import never got its answer, and the same one was answered 20 times out of 20 later."""
+    turn_on("claude", "claude-haiku-5-5")
+    good = Answer(200, {"content": [{"type": "text", "text": '{"title": "Kuku"}'}]})
+    silent = ai_providers.httpx.ReadTimeout("no answer")
+    waits, answers = [], []
+
+    def request(provider, method, url, timeout, **kwargs):
+        waits.append((provider.kind, round(timeout)))
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(ai_providers, "_request", request)
+    monkeypatch.setattr(ai_providers, "RETRY_PAUSE", 0)
+
+    def ask(timeout, *given):
+        waits.clear()
+        answers[:] = given
+        return ai._chat("read this", RECIPE_SHAPE, timeout)
+
+    for first in (silent, ai_providers.httpx.ConnectError("no route"), Answer(529, {"error": "overloaded"}), Answer(503, {})):
+        assert ask(240.0, first, good) == {"title": "Kuku"}
+        assert waits == [("claude", 160), ("claude", 80)], "together as long as one question could take"
+    assert ask(240.0, good) == {"title": "Kuku"} and len(waits) == 1
+    with pytest.raises(ai.AIUnavailable, match="ReadTimeout"):
+        ask(240.0, silent, silent)
+    assert len(waits) == 2, "twice, not more"
+    # what asking again can't change, and a short question, are asked once and have all of the time
+    for answer, timeout in ((Answer(401, {}), 240.0), (Answer(429, {}), 240.0), (Answer(400, {}), 240.0), (silent, 90.0)):
+        with pytest.raises(ai.AIUnavailable):
+            ask(timeout, answer)
+        assert len(waits) == 1
+    assert waits == [("claude", 90)]
+    # with another AI on, that one is the second try
+    turn_on("openai", "gpt-5.5")
+    second = Answer(200, {"choices": [{"finish_reason": "stop", "message": {"content": '{"title": "Soup"}'}}]})
+    both = [p.kind for p in ai_providers.active()]
+    assert ask(240.0, silent, second if both[1] == "openai" else good)["title"] in ("Soup", "Kuku")
+    assert [kind for kind, _ in waits] == both and {seconds for _, seconds in waits} == {240}

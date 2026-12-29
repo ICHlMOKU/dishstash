@@ -35,6 +35,10 @@ class AIUnavailable(Exception):
     pass
 
 
+class NoAnswer(AIUnavailable):
+    """The AI was silent or down for a moment: the same question can be answered when it's asked again."""
+
+
 KINDS = ("ollama", "gemini", "claude", "openai")
 NAMES = {"ollama": "Ollama", "gemini": "Google Gemini", "claude": "Claude", "openai": "ChatGPT"}
 CLOUD = ("gemini", "claude", "openai")
@@ -302,6 +306,26 @@ def _tokens(sent, received) -> None:
         _used.text = f"{sent:,} tokens in, {received:,} out"
 
 
+# A cloud AI now and then never answers a question, or says it's down for a moment, and answers the same one a moment later.
+DOWN_FOR_A_MOMENT = (500, 502, 503, 504, 529)  # 529 is Claude's "overloaded"
+RETRY_PAUSE = 3.0
+SHORT_QUESTION = 90.0  # seconds: too few to share between two tries
+
+
+def _ask_again(provider: Provider, prompt: str, schema: dict, timeout: float, pictures: list[bytes] | None) -> dict:
+    """The only AI there is, a cloud one, gets a second try when the first had no answer. The two share the time: most of
+    it is the first one's, for the bigger models that think for a while."""
+    given = {"pictures": pictures} if pictures else {}
+    if provider.kind not in CLOUD or timeout <= SHORT_QUESTION:
+        return ask(provider, prompt, schema, timeout, **given)
+    try:
+        return ask(provider, prompt, schema, timeout * 2 / 3, **given)
+    except NoAnswer as exc:
+        log.warning("%s didn't answer (%s), asking once more", provider.name, exc)
+        time.sleep(RETRY_PAUSE)
+        return ask(provider, prompt, schema, timeout / 3, **given)
+
+
 def chat(prompt: str, schema: dict, timeout: float = 240.0, pictures: list[bytes] | None = None) -> dict:
     """Ask the first AI that answers, in the order set in the app. [pictures] are JPEGs to look at with the question."""
     providers = active()
@@ -314,7 +338,10 @@ def chat(prompt: str, schema: dict, timeout: float = 240.0, pictures: list[bytes
         _used.text = ""
         what = _purposes.get(id(schema), "")
         try:
-            answer = ask(provider, prompt, schema, timeout, pictures) if pictures else ask(provider, prompt, schema, timeout)
+            if len(providers) == 1:
+                answer = _ask_again(provider, prompt, schema, timeout, pictures)
+            else:  # the next AI is the second try
+                answer = ask(provider, prompt, schema, timeout, pictures) if pictures else ask(provider, prompt, schema, timeout)
         except AIUnavailable as exc:
             following = providers[providers.index(provider) + 1:]
             log.warning("%s (%s%s) didn't answer: %s\n%s", provider.name, provider.model, whose, exc, " · ".join(part for part in (
@@ -383,7 +410,10 @@ def _send(provider: Provider, method: str, url: str, timeout: float, **kwargs) -
     try:
         response = _request(provider, method, url, timeout, **kwargs)
     except (httpx.HTTPError, httpx.InvalidURL) as exc:
-        raise AIUnavailable(f"couldn't reach {provider.name} ({exc.__class__.__name__})") from exc
+        kind = NoAnswer if isinstance(exc, httpx.TransportError) else AIUnavailable
+        raise kind(f"couldn't reach {provider.name} ({exc.__class__.__name__})") from exc
+    if response.status_code in DOWN_FOR_A_MOMENT:
+        raise NoAnswer(f"{provider.name} answered with an error ({response.status_code}): {response.text[:300]}")
     if response.status_code in (401, 403) or (
         # Gemini answers a wrong key with 400 and the reason API_KEY_INVALID.
         response.status_code == 400 and ("API_KEY_INVALID" in response.text or "API key not valid" in response.text)

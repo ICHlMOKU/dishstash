@@ -184,6 +184,40 @@ def test_facebook_share_link_is_read_like_a_browser_without_signing_in(monkeypat
     assert not social._is_short_link("https://www.facebook.com/share/r/1CjRi8rC7c/")
 
 
+def test_a_facebook_page_without_its_video_is_asked_for_the_player(monkeypatch, fixture_text):
+    """Issue #1: now and then the page has everything but og:video, and a spoken recipe couldn't be read."""
+    from app import logins
+
+    whole = fixture_text("facebook_share.html")
+    page = whole.replace('"og:video', '"og:not-there')
+    assert page != whole
+    monkeypatch.setattr(logins, "current", lambda platform: None)
+    share = "https://www.facebook.com/share/r/1CjRi8rC7c/"
+    asked = []
+
+    class Web(FakeClient):
+        def stream(self, method, url, headers=None):
+            asked.append(url)
+            return super().stream(method, url, headers)
+
+    def read(player, page=page):
+        asked.clear()
+        pages = {"facebook.com/share/r/": page} | ({"plugins/video.php?href=https%3A%2F%2Fwww.facebook.com%2Freel%2F2372125616952366%2F": player} if player else {})
+        monkeypatch.setattr(social, "_client", lambda: Web(pages))
+        post = social.fetch_post(share, "facebook")
+        assert post.is_video and post.caption.startswith("One little teaspoon of butter")  # the rest is still the page's
+        return post.video_url
+
+    hd, sd = (rf'"{name}":"https:\/\/video.xx.fbcdn.net\/{name}.mp4?a=1\u0026oh=2"' for name in ("hd_src", "sd_src"))
+    assert read("{" + hd + "," + sd + "}") == "https://video.xx.fbcdn.net/sd_src.mp4?a=1&oh=2"
+    assert read("{" + hd + ',"sd_src":null}') == "https://video.xx.fbcdn.net/hd_src.mp4?a=1&oh=2"
+    # anything that is no web address, a broken one, or no player at all leaves the post as it was
+    for player in (r'{"sd_src":"file:\/\/\/etc\/passwd"}', r'{"sd_src":"https:\q"}', "<html>Video unavailable</html>", ""):
+        assert read(player) == ""
+    read("", whole)
+    assert len(asked) == 1, "a page with its video isn't asked about twice"
+
+
 def test_facebook_with_a_sign_in_also_asks_ytdlp_and_keeps_the_video_link(monkeypatch, tmp_path, fixture_text):
     from app import logins
 

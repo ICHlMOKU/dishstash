@@ -3,6 +3,17 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.30.1] - 2026-12-29
+
+Two problems with importing videos, both reported on GitHub. Update the server; the app is unchanged.
+
+### Fixed
+- **A recipe without ingredients.** When the AI didn't answer, a spoken recipe could be saved with its steps only, and saving the
+  link again just said it was already there. Now a cloud AI that doesn't answer is asked once more. If it still doesn't, nothing is
+  saved and the import says so, or, when the caption has the ingredients, the recipe is saved with a note to check it. (#2)
+- **Facebook Reels without their video.** Facebook sometimes leaves the video out of its page. Dishstash now gets it from
+  Facebook's own player instead, so a recipe that is only spoken can be read. (#1)
+
 ## [1.30.0] - 2026-12-29
 
 The grocery list says what to buy, and what it is for. Update the server and the app together.
