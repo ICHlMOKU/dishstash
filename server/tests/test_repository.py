@@ -20,3 +20,11 @@ def test_nothing_was_left_behind():
         pytest.skip("not a copy of the repository")
     assert {name.split("/")[0] for name in files} <= TOP
     assert not [name for name in files if Path(name).suffix.lower() in STRAY]
+
+
+def test_the_guide_and_the_front_page_were_gone_through_for_this_version():
+    script = ROOT / ".github" / "scripts" / "release-check.sh"
+    if not script.exists():
+        pytest.skip("not a copy of the repository")
+    done = subprocess.run(["bash", str(script)], capture_output=True, text=True)
+    assert done.returncode == 0, done.stdout + done.stderr

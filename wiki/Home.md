@@ -21,3 +21,5 @@ How to set up Dishstash and use every part of it. Dishstash is two pieces: a sma
 Dishstash is free for anything that isn't commercial; selling it isn't allowed ([licence](https://github.com/ICHlMOKU/dishstash/blob/main/LICENSE.md)).
 
 What changed in each version: [CHANGELOG](https://github.com/ICHlMOKU/dishstash/blob/main/CHANGELOG.md).
+
+This guide is for Dishstash 1.31.1.

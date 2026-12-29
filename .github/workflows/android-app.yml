@@ -28,6 +28,8 @@ jobs:
         working-directory: app
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: The changelog, the guide and the front page are up to date
+        run: bash ../.github/scripts/release-check.sh
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
