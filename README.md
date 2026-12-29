@@ -78,7 +78,7 @@
 | ☁️ **Cloud storage** | Keep videos and photos in Backblaze B2, Cloudflare R2, Google Drive, Dropbox or OneDrive instead of the server's disk, with a limit and a warning at 80%. Each person can also keep theirs in their own Google Drive, Dropbox or OneDrive. |
 | 🚚 **Bring your recipes** | Coming from Paprika, Mealie or Tandoor? Import their export file: recipes, photos, times and notes, with categories as folders. |
 | 💾 **Backups** | The server backs itself up every night (to cloud storage too) and restores in one tap. Everyone can export their own recipes and import them anywhere. |
-| 📋 **Logs** | What the server and the phone did, how long it took and why something failed, readable in the app, with keys and passwords always hidden. |
+| 📋 **Logs you can read** | Every recipe you save is one entry: saved, worth a check, or not saved and why, with each step a tap away. Search it, or copy just that entry to ask for help. Keys and passwords are always hidden. |
 | 🔒 **Private by design** | Your server, your data. AI keys stay on the server, photos and videos open only with the server's grant, backups hold no secrets, and imports only reach the public internet. |
 
 ## 📸 Screens
@@ -200,7 +200,7 @@ AI keys and sign-ins stay on the server; the app shows only the last four charac
 
 <a href="https://github.com/ICHlMOKU"><img src="https://github.com/ICHlMOKU.png?size=120" width="72" alt="Armin (ICHlMOKU)"></a>
 
-**Armin ([ICHlMOKU](https://github.com/ICHlMOKU))**: design, app and server. Found a problem or have an idea? [Open an issue](https://github.com/ICHlMOKU/dishstash/issues/new); a log from Settings → Logs helps.
+**Armin ([ICHlMOKU](https://github.com/ICHlMOKU))**: design, app and server. Found a problem or have an idea? [Open an issue](https://github.com/ICHlMOKU/dishstash/issues/new); Settings → Logs → tap the recipe → **Copy this one** gives what's needed to look into it.
 
 **Credits:** nutrition data from USDA FoodData Central (public domain); ingredient pictures from Microsoft's Fluent Emoji (MIT licence); fonts Plus Jakarta Sans, Bricolage Grotesque and Vazirmatn (SIL Open Font License); icons on the web page from Lucide (ISC licence). The dishes in the pictures are real photos, free to use (CC0): [where each comes from](app/test/pictures/CREDITS.md).
 

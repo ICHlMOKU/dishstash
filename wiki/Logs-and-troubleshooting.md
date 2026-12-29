@@ -14,7 +14,8 @@ Settings → **Logs**, newest first. The first line of each entry says what happ
 Tap it for every step on the way, with the seconds since it began. **Copy this one** copies that entry with its steps, which is the best thing to send when you ask for help.
 
 <p>
-<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/12_logs.png" width="40%" alt="The server log">
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/12_logs.png" width="40%" alt="The server log">&nbsp;&nbsp;
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/12_logs_steps.png" width="40%" alt="One recipe opened, with every step">
 </p>
 
 **Above the log** is what it's from; tap it for all of it. Server: its version and how long it has been running, how many recipes, videos and people it has, the AIs that are on, where videos are kept, the versions of the helper programs, and free disk space. This phone: the app's version, the phone and its Android version, the server's address and version, your account, and the network. These lines go along when you copy or share the log.
@@ -22,7 +23,7 @@ Tap it for every step on the way, with the seconds since it began. **Copy this o
 **Server** (admin only):
 
 - **Everything anyone changes**, with who, which recipe, folder or list by name, from which phone, and how long it took.
-- **Every import, step by step**: the link, how the post was read, the caption's length, the video's size and what was said in it, which AI read it, and what came out (ingredients, steps, servings, seconds in all), or why it failed.
+- **Every recipe saved, step by step**: the link, how the post was read, the caption's length, the video's size and what was said in it, which AI read it, and what came out (ingredients, steps, servings, seconds in all), or why it failed.
 - **Every AI answer**: which AI and model, whose key, what it was asked for (reading a recipe, translating, weighing ingredients…), how long it took and how many tokens it used. When one fails, why, and which is asked next.
 - **Nutrition**: the numbers, and which ingredients weren't found in the food table.
 - **Steps read aloud**: the step's first words, for whom, and whether it was new or the kept copy.
@@ -49,7 +50,10 @@ The phone keeps its last 1,000 lines. The server writes its log to `/data/logs/d
 | --- | --- |
 | The app can't reach the server | Settings → Use a different server → type the address → **Test**. The red message says what's wrong ([Install the app](Install-the-app#connect-to-your-server)). |
 | An Instagram post saves without its video | Sign in to Instagram in Settings → Smart import. |
-| A recipe came out with missing ingredients | Switch on an AI ([Smart import](Smart-import)), or edit the recipe. If the caption was plain and still read wrong, send the server log and the post's link. |
+| A recipe came out with missing ingredients | Switch on an AI ([Smart import](Smart-import)), or edit the recipe. If the caption was plain and still read wrong, open that recipe in Settings → Logs, tap **Copy this one** and [send it](https://github.com/ICHlMOKU/dishstash/issues/new). |
+| "The AI didn't answer, so nothing was saved" | The AI was asked twice, or every AI you have on was asked, and none answered. Save the link again in a moment. If it keeps happening, **Test** your AI in Settings → Smart import. |
+| "The AI didn't answer, so this was read without it" | The recipe was saved from the description by simple rules. Check the ingredients and steps, or delete it and save the link again. |
+| "The server was restarted before this was finished" | An update or restart cut it off. Save the link again. |
 | Smart import says no AI answered | Settings → Smart import → **Test** on each card. A red card says why (wrong key, out of quota, Ollama not reachable). |
 | Instagram, TikTok, YouTube or Facebook stop working | Keep `UPDATE_YTDLP` on and restart the container: the downloader updates on every start. |
 | Hands-free doesn't react | Settings → Logs → This phone shows what it heard. Turn the volume down a little so its voice doesn't cover yours ([Hands-free](Cook#hands-free)). |

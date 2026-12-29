@@ -3,6 +3,15 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.31.1] - 2026-12-30
+
+The guide caught up with the last few versions, in the app, on the web page and in the wiki.
+
+### Changed
+- **Logs** shows an opened recipe with its steps, and the list of common problems explains what to do when the AI didn't answer or a
+  restart cut something off.
+- **Save recipes** says how foods said as a joke are written, and where to see how a recipe was read.
+
 ## [1.31.0] - 2026-12-30
 
 A new log, one you can read. Update the server and the app together.

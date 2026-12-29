@@ -35,7 +35,7 @@ Every recipe is sorted by itself into the kind of dish it is: Rice, Kebabs, Stew
 - **How it decides:** the [AI](Smart-import) that reads a new recipe says what kind of dish it is. Without an AI the title does ("Pizza sauce" is a sauce, "Chicken pasta" is pasta), and if the title doesn't tell, the main ingredient.
 - **Recipes saved before categories** are sorted when the server starts with this version. The ones that stay unclear are shown to your AI, up to 20 at a time, which is one AI use each time.
 
-A recipe has one category. For your own groups, such as "Nowruz" or "Mum's", make a folder in the same tab, under **My folders**; see [folders](Groceries-meal-plan-and-folders#folders). A recipe can be in several.
+A recipe has one category. For your own groups, such as "Christmas" or "Mum's", make a folder in the same tab, under **My folders**; see [folders](Groceries-meal-plan-and-folders#folders). A recipe can be in several.
 
 ## Diets
 
@@ -76,6 +76,10 @@ Tap one to open it, then a kind of dish at its top to narrow it down: **Keto**, 
 ## Videos
 
 The post's video is saved on your server and plays at the top of the recipe. With **Read videos** on (see [Smart import](Smart-import#read-videos)), what's said in it and the words on its screen are read with the description, for the many posts that only have the recipe in the video. Videos up to 30 minutes and 150 MB are kept (YouTube in the best quality up to 1080p that fits). A post with pictures and a video saves the video. When a video can't be saved, the recipe still is, and the import card says why.
+
+What's said is written the way you'd write it: a food said as a joke or heard wrong gets its real name, so "wash your sister sauce" becomes Worcestershire sauce. Amounts that were said or shown quickly can still be wrong, so check them once.
+
+**Did it work?** The admin sees how each recipe was read, step by step, in Settings → [Logs](Logs-and-troubleshooting).
 
 ## Instagram, TikTok and Facebook sign-in
 
