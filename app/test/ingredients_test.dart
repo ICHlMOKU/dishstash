@@ -28,6 +28,19 @@ void main() {
     expect(splitAmount('2 tazas de harina'), ('2 tazas', 'harina'));
     expect(splitAmount("3 spicchi d'aglio"), ('3 spicchi', 'aglio'));
     expect(splitAmount('2 fl oz milk'), ('2 fl oz', 'milk'));
+    expect(splitAmount('1 block softened cream cheese'), ('1 block', 'softened cream cheese'));
+    expect(splitAmount('1 dash Worcestershire sauce'), ('1 dash', 'Worcestershire sauce'));
+    expect(splitAmount('340 g bag frozen chopped spinach'), ('340 g bag', 'frozen chopped spinach'));
+    expect(splitAmount('1 (8 oz) block feta, crumbled'), ('1 (8 oz) block', 'feta, crumbled'));
+    expect(splitAmount('2 14-oz cans tomatoes'), ('2 14-oz cans', 'tomatoes'));
+    expect(splitAmount('2 boxes of pasta'), ('2 boxes', 'pasta'));
+    expect(splitAmount('1 loaf sourdough'), ('1 loaf', 'sourdough'));
+    expect(splitAmount('1 block'), ('', '1 block'));
+    expect(splitAmount('200 g canned tuna'), ('200 g', 'canned tuna'));
+    expect(splitAmount('2 blocky potatoes'), ('2', 'blocky potatoes'));
+    expect(scaleIngredient('1 block cream cheese', 2), '2 blocks cream cheese');
+    expect(scaleIngredient('1 loaf bread', 3), '3 loaves bread');
+    expect(scaleIngredient('2 dashes hot sauce', 0.5), '1 dash hot sauce');
   });
 
   test('reads fractions the way cooks write them', () {

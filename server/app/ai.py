@@ -144,6 +144,9 @@ Rules:
 - Use only what the text says. Do not invent ingredients or amounts that are not in the text.
 - The caption, the talk and the screen of a video are about the same recipe: list each ingredient once, with its \
 amount if any of them gives one. When they give different amounts, the caption is right, then the screen.
+- A video's talk was written down by a machine, and cooks joke with names. When a food's name is clearly another food \
+misheard or said as a joke, write the real name in the ingredients and the steps: "wash your sister sauce" is \
+Worcestershire sauce. When you aren't sure what is meant, keep the words.
 - An ingredient without an amount in the text is listed without one. Never guess an amount.
 - Include every ingredient the text mentions. Spices listed together in one sentence become separate lines.
 - A line that is only an amount and a food (for example "350g minced beef" or "1 onion, grated") is always an \

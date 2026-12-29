@@ -145,6 +145,25 @@ def test_no_ai_that_can_see_doesnt_stop_the_import(watching, monkeypatch):
     assert parts.WRITTEN_HEADING not in watching["prompts"][0]
 
 
+@pytest.mark.parametrize("said,meant", [
+    ("a dash of wash your sister sauce", "a dash of Worcestershire sauce"),
+    ("What's this here sauce, one tablespoon", "Worcestershire sauce, one tablespoon"),
+    ("whats-dis-here sauce", "Worcestershire sauce"), ("wooster sauce", "Worcestershire sauce"), ("worchestershire sauce", "Worcestershire sauce"),
+    ("wash your hands, then the sauce", "wash your hands, then the sauce"), ("wash the spinach", "wash the spinach"), ("what is this sauce", "what is this sauce"),
+    ("woolworths sauce", "woolworths sauce"), ("Worcester sauce", "Worcester sauce"), ("Worcestershire sauce", "Worcestershire sauce")])
+def test_a_joke_name_becomes_the_real_one(said, meant):
+    from app import misheard
+
+    assert misheard.put_right(said) == meant
+
+
+def test_the_talk_is_put_right_before_the_ai_reads_it(watching, monkeypatch):
+    monkeypatch.setattr(social, "transcribe", lambda path: "add a dash of wash your sister sauce and mix it in")
+    pipeline._read_social(post("Spinach dip 😍"), "facebook", "x.mp4")
+    assert "a dash of Worcestershire sauce" in watching["prompts"][-1]
+    assert "add a dash of wash your sister" not in watching["prompts"][-1]
+
+
 def test_a_talk_no_ai_answered_about_isnt_saved_as_a_recipe_without_ingredients(watching, monkeypatch):
     """Issue #2: "today we make a dip" became 11 steps and no ingredients."""
     def down(*args, **kwargs):

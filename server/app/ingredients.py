@@ -59,6 +59,15 @@ UNIT_SPELLINGS = {
     "fillet": ["fillets", "fillet"],
     "bag": ["bags", "bag"],
     "bottle": ["bottles", "bottle"],
+    "block": ["blocks", "block"],
+    "box": ["boxes", "box"],
+    "tub": ["tubs", "tub"],
+    "carton": ["cartons", "carton"],
+    "pouch": ["pouches", "pouch"],
+    "container": ["containers", "container"],
+    "loaf": ["loaves", "loaf"],
+    "ear": ["ears", "ear"],
+    "splash": ["splashes", "splash"],
     "scoop": ["scoops", "scoop"],
     "knob": ["knobs", "knob"],
     "cm": ["cm"],
@@ -85,6 +94,15 @@ PLURAL_UNITS = {
     "fillet": "fillets",
     "bag": "bags",
     "bottle": "bottles",
+    "block": "blocks",
+    "box": "boxes",
+    "tub": "tubs",
+    "carton": "cartons",
+    "pouch": "pouches",
+    "container": "containers",
+    "loaf": "loaves",
+    "ear": "ears",
+    "splash": "splashes",
     "scoop": "scoops",
     "knob": "knobs",
 }
@@ -275,10 +293,22 @@ class GroceryLine:
     quantity: Fraction | None
 
 
+# "340 g bag frozen spinach" is 340 g of frozen spinach, "2 (400 g) cans tomatoes" two cans, "a dash of hot sauce" hot sauce.
+_PACKS = r"bags?|blocks?|bottles?|boxes|box|cans?|cartons?|containers?|jars?|packages?|packets?|packs?|pouches|pouch|tins?|tubs?"
+_PACK = re.compile(rf"^(?:{_PACKS})\s+(?:of\s+)?(?=[^\s,(])", re.IGNORECASE)
+_SIZE = re.compile(rf"^(\s*{_NUMBER}\s+)\(?\s*\d+(?:[.,]\d+)?\s*-?\s*(?:g|kg|ml|l|oz|ounces?|lb|pounds?)\.?\s*\)?\s+(?=(?:{_PACKS})\s)", re.IGNORECASE)
+_A_BIT = re.compile(r"^(?:an?|some|(?:a )?few|a couple of)\s+(?:(?:good|big|generous|little|small|large)\s+)?"
+                    r"(?:pinch|dash|splash|handful|knob|drizzle|sprinkle|sprinkling|bunch|bit|touch|glug|drop|squeeze|sprig|leaf|leave|slice|clove)(?:e?s)?\s+of\s+", re.IGNORECASE)
+
+
 def to_grocery(text: str, factor: float | Fraction = 1) -> GroceryLine:
-    parsed = parse_ingredient(text)
+    parsed = parse_ingredient(_SIZE.sub(r"\1", _A_BIT.sub("", text.strip())))
     factor = Fraction(factor).limit_denominator(100)
-    name = grocery_name(parsed.name) if parsed.name else grocery_name(text)
+    what = parsed.name
+    pack = _PACK.match(what) if parsed.unit in ("g", "kg", "ml", "l", "oz", "fl oz", "lb") else None
+    if pack:  # 400 g of tomatoes from a can aren't 400 g of tomatoes
+        what = ("canned " if re.match(r"(?:can|tin)s?\s", what, re.IGNORECASE) else "") + what[pack.end():]
+    name = grocery_name(what) if what else grocery_name(text)
     if parsed.low is None:
         return GroceryLine(name=name, amount="", unit=None, quantity=None)
     qty = (parsed.high or parsed.low) * factor
@@ -383,6 +413,7 @@ def categorize(name: str) -> str:
     lowered = name.lower()
     # specific items first, in order, so "garlic powder" wins over "garlic"
     specific = [
+        ("canned", "Pantry"),
         ("tomato paste", "Pantry"),
         ("tomato sauce", "Pantry"),
         ("baking soda", "Pantry"),

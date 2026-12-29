@@ -3,6 +3,18 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.30.2] - 2026-12-29
+
+Ingredients read from a video are written the way you'd write them. Update the server and the app together.
+
+### Fixed
+- **Joke names.** "Wash your sister sauce", said in a video, is now saved as Worcestershire sauce, and the AI is told to do the same
+  with other foods that are clearly misheard or said as a joke. Recipes you saved before keep their words; edit them, or delete
+  them and save the link again.
+- **Blocks, dashes, bags and boxes** belong to the amount: "1 block" of softened cream cheese, instead of 1 of "block softened cream
+  cheese". So do bottles, tubs, cartons, loaves and a few more, also after a weight, as in "340 g bag".
+- The grocery list leaves them out of the name too: cream cheese, 1 block.
+
 ## [1.30.1] - 2026-12-29
 
 Two problems with importing videos, both reported on GitHub. Update the server; the app is unchanged.

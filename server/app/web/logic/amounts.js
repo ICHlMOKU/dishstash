@@ -119,6 +119,12 @@ export function scaleIngredient(text, factor) {
   return `${leadingSpace(text)}${amount}${rest}`;
 }
 
+// What food is bought in. After a weight it still belongs to the amount: "340 g bag frozen spinach", "1 (8 oz) block feta".
+const PACKS = 'bags?|blocks?|bottles?|boxes|box|cans?|cartons?|containers?|jars?|packages?|packets?|packs?|pouches|pouch|tins?|tubs?';
+const PACK = new RegExp(`^\\s*(?:${PACKS})(?=\\s+[^\\s,(])`, 'i');
+const SIZED_PACK = new RegExp(`^\\s*\\(?\\s*\\d+(?:[.,]\\d+)?\\s*-?\\s*(?:g|kg|ml|l|oz|ounces?|lb|pounds?)\\.?\\s*\\)?\\s+(?:${PACKS})(?=\\s+[^\\s,(])`, 'i');
+const WEIGHTS = new Set(['g', 'kg', 'ml', 'l', 'oz', 'floz', 'lb']);
+
 /** "800g chicken breast, cubed" → ["800g", "chicken breast, cubed"]; without an amount: ["", the line]. */
 export function splitAmount(text) {
   const match = QTY.exec(text);
@@ -126,6 +132,8 @@ export function splitAmount(text) {
   let end = match[0].length;
   const unit = unitAt(text.slice(end));
   if (unit) end += unit.end;
+  const pack = !unit ? SIZED_PACK.exec(text.slice(end)) : WEIGHTS.has(unit.unit) ? PACK.exec(text.slice(end)) : null;
+  if (pack) end += pack[0].length;
   const name = text.slice(end).trim().replace(CONNECTOR, '').trim();
   return name ? [text.slice(0, end).trim(), name] : ['', text.trim()];
 }

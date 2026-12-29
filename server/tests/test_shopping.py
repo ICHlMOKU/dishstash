@@ -52,6 +52,16 @@ def bought(line: str) -> tuple[str, str, str]:
     ("3 tbsp bloomed saffron", "saffron", "", "Herbs & spices"),
     ("4 hard-boiled eggs", "eggs", "4", "Dairy & eggs"),
     ("Oil for frying", "Oil", "", "Pantry"),
+    # what it is sold in is the amount, not the food (29 Dec: "block softened cream cheese", 1)
+    ("1 block softened cream cheese", "cream cheese", "1 block", "Dairy & eggs"),
+    ("1 (8 oz) block cream cheese, softened", "cream cheese", "1 block", "Dairy & eggs"),
+    ("340 g bag frozen chopped spinach", "frozen spinach", "340 g", "Frozen"),
+    ("1 12-oz bag frozen chopped spinach", "frozen spinach", "1 bag", "Frozen"),
+    ("400 g can chopped tomatoes", "canned tomatoes", "400 g", "Pantry"),
+    ("2 loaves bread", "bread", "2 loaves", "Bakery"),
+    ("a dash of hot sauce", "hot sauce", "", "Pantry"),
+    ("a few sprigs of thyme", "thyme", "", "Herbs & spices"),
+    ("200 g canned tuna", "canned tuna", "200 g", "Pantry"),
     # these are what they're called
     ("2 hot dogs", "hot dogs", "2", "Other"), ("1 tbsp hot sauce", "hot sauce", "1 tbsp", "Pantry"), ("100 g dark chocolate", "dark chocolate", "100 g", "Pantry"),
     ("200 g cold smoked salmon", "cold smoked salmon", "200 g", "Meat & seafood"), ("1 tsp baking soda", "baking soda", "1 tsp", "Pantry"),

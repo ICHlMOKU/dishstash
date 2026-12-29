@@ -344,7 +344,10 @@ class _IngredientRow extends StatelessWidget {
               if (amount.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(left: 12),
-                  child: Text(amount, style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w700, color: scheme.tertiary)),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 140),
+                    child: Text(amount, textAlign: TextAlign.end, style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w700, color: scheme.tertiary)),
+                  ),
                 ),
               AnimatedContainer(
                 duration: const Duration(milliseconds: 150),

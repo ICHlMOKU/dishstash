@@ -47,6 +47,23 @@ const _unitWords = <String, String>{
   'packets': 'packet', 'packet': 'packet', 'packs': 'packet', 'pack': 'packet',
   'jars': 'jar', 'jar': 'jar',
   'heads': 'head', 'head': 'head',
+  'dashes': 'dash', 'dash': 'dash',
+  'blocks': 'block', 'block': 'block',
+  'bags': 'bag', 'bag': 'bag',
+  'bottles': 'bottle', 'bottle': 'bottle',
+  'boxes': 'box', 'box': 'box',
+  'tubs': 'tub', 'tub': 'tub',
+  'cartons': 'carton', 'carton': 'carton',
+  'pouches': 'pouch', 'pouch': 'pouch',
+  'containers': 'container', 'container': 'container',
+  'loaves': 'loaf', 'loaf': 'loaf',
+  'ears': 'ear', 'ear': 'ear',
+  'splashes': 'splash', 'splash': 'splash',
+  'drops': 'drop', 'drop': 'drop',
+  'sheets': 'sheet', 'sheet': 'sheet',
+  'stalks': 'stalk', 'stalk': 'stalk',
+  'scoops': 'scoop', 'scoop': 'scoop',
+  'knobs': 'knob', 'knob': 'knob',
   // single-word units in Spanish, Portuguese, French, Italian and German
   'cucharadas': 'tbsp', 'cucharada': 'tbsp', 'cdas': 'tbsp', 'cda': 'tbsp', 'cucchiai': 'tbsp', 'cucchiaio': 'tbsp',
   'cucharaditas': 'tsp', 'cucharadita': 'tsp', 'cdtas': 'tsp', 'cdta': 'tsp', 'cucchiaini': 'tsp', 'cucchiaino': 'tsp',
@@ -79,6 +96,23 @@ const _plural = {
   'packet': 'packets',
   'jar': 'jars',
   'head': 'heads',
+  'dash': 'dashes',
+  'block': 'blocks',
+  'bag': 'bags',
+  'bottle': 'bottles',
+  'box': 'boxes',
+  'tub': 'tubs',
+  'carton': 'cartons',
+  'pouch': 'pouches',
+  'container': 'containers',
+  'loaf': 'loaves',
+  'ear': 'ears',
+  'splash': 'splashes',
+  'drop': 'drops',
+  'sheet': 'sheets',
+  'stalk': 'stalks',
+  'scoop': 'scoops',
+  'knob': 'knobs',
   'pint': 'pints',
   'quart': 'quarts',
   'gallon': 'gallons',
@@ -256,6 +290,12 @@ String scaleIngredient(String text, double factor) {
 String _sameCase(String word, String like) =>
     like[0] != like[0].toLowerCase() ? word[0].toUpperCase() + word.substring(1) : word;
 
+/// What food is bought in. After a weight it still belongs to the amount: "340 g bag frozen spinach", "1 (8 oz) block feta".
+const _packs = 'bags?|blocks?|bottles?|boxes|box|cans?|cartons?|containers?|jars?|packages?|packets?|packs?|pouches|pouch|tins?|tubs?';
+final _pack = RegExp('^\\s*(?:$_packs)(?=\\s+[^\\s,(])', caseSensitive: false);
+final _sizedPack = RegExp('^\\s*\\(?\\s*\\d+(?:[.,]\\d+)?\\s*-?\\s*(?:g|kg|ml|l|oz|ounces?|lb|pounds?)\\.?\\s*\\)?\\s+(?:$_packs)(?=\\s+[^\\s,(])', caseSensitive: false);
+const _weights = {'g', 'kg', 'ml', 'l', 'oz', 'floz', 'lb'};
+
 /// Splits an ingredient line into its amount and what it is, for the amount column:
 /// "800g chicken breast, cubed" → ("800g", "chicken breast, cubed"), "2 cups of flour" → ("2 cups", "flour").
 /// A line that doesn't start with an amount comes back whole, with an empty amount.
@@ -265,6 +305,12 @@ String _sameCase(String word, String like) =>
   var end = match.end;
   final unit = _unitAt(text.substring(end));
   if (unit != null) end += unit.$3;
+  final pack = unit == null
+      ? _sizedPack.firstMatch(text.substring(end))
+      : _weights.contains(unit.$1)
+      ? _pack.firstMatch(text.substring(end))
+      : null;
+  if (pack != null) end += pack.end;
   // "2 cups of flour", "2 tazas de harina", "250 g de farine", "3 spicchi d'aglio", "200 g di spaghetti"
   var name = text.substring(end).trim().replaceFirst(_connector, '').trim();
   if (name.isEmpty) return ('', text.trim());
