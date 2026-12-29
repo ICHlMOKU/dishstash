@@ -20,7 +20,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.concurrency import run_in_threadpool
 
 from . import about, activity, auth, categories, cloud, db, drives, first_setup, limits, logbook, logins, media
-from . import backup, push, webpage
+from . import backup, push, shopping, webpage
 from .routes import admin, auth_routes, backups, folders, groceries, imports, invites, plan, recipes, share, storage
 from .routes import push as push_routes
 
@@ -46,6 +46,7 @@ logins.migrate()
 backup.start_nightly()
 push.start()
 categories.start()
+shopping.tidy_lists()
 _app_log.info("Dishstash server %s started; data in %s, videos in %s\n%s", VERSION, db.DATA_DIR, db.VIDEO_DIR,
               "\n".join(f"{name}: {value}" for name, value in about.facts(VERSION).items() if name != "Server"))
 

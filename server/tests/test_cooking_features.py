@@ -136,7 +136,7 @@ def test_a_translation_is_kept_beside_the_recipe_and_made_again_when_it_changes(
 
     grocery = owner.get("/api/lists").json()[0]["id"]
     owner.post(f"/api/lists/{grocery}/recipes", json={"recipe_id": recipe["id"], "language": "fa", "indexes": [1]})
-    assert any("سیر" in i["name"] for i in owner.get(f"/api/lists/{grocery}").json()["items"])
+    assert any("garlic" in i["name"] for i in owner.get(f"/api/lists/{grocery}").json()["items"])
 
     owner.put(f"/api/recipes/{recipe['id']}", json={"steps": ["Wash the rice.", "Cook for 25 minutes."]})
     assert owner.get(f"/api/recipes/{recipe['id']}").json()["translations"] == []

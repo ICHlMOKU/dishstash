@@ -8,6 +8,7 @@ import '../api/models.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../util/foreground.dart';
+import '../util/format.dart';
 import '../widgets/common.dart';
 import '../widgets/pantry_sheet.dart';
 import '../widgets/people_sheet.dart';
@@ -33,6 +34,9 @@ class _GroceriesTabState extends State<GroceriesTab> with WidgetsBindingObserver
   String? _error;
   Timer? _sync;
   bool _showBasket = true;
+
+  /// The dish the list is narrowed down to; null for everything.
+  String? _dish;
 
   @override
   void initState() {
@@ -88,6 +92,7 @@ class _GroceriesTabState extends State<GroceriesTab> with WidgetsBindingObserver
   }
 
   Future<void> _select(int id) async {
+    if (id != _listId) _dish = null;
     _listId = id;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt('grocery_list', id);
@@ -374,8 +379,11 @@ class _GroceriesTabState extends State<GroceriesTab> with WidgetsBindingObserver
       }
       return const Center(child: CircularProgressIndicator());
     }
-    final open = list.items.where((i) => !i.checked).toList();
-    final done = list.items.where((i) => i.checked).toList();
+    // only what one dish needs, when it was tapped; a dish that is off the list by now shows everything again
+    final dish = list.dishes.indexWhere((d) => d.key == _dish);
+    final shown = dish < 0 ? list.items : list.items.where((i) => i.dishes.contains(dish)).toList();
+    final open = shown.where((i) => !i.checked).toList();
+    final done = shown.where((i) => i.checked).toList();
     if (list.items.isEmpty) {
       return ListView(
         children: const [
@@ -403,9 +411,10 @@ class _GroceriesTabState extends State<GroceriesTab> with WidgetsBindingObserver
       child: ListView(
         padding: const EdgeInsets.fromLTRB(8, 0, 8, 40),
         children: [
+          if (list.dishes.isNotEmpty) _Dishes(list: list, picked: dish, onPick: (key) => setState(() => _dish = key)),
           for (final category in categories) ...[
             _SectionLabel(category, count: groups[category]!.length),
-            for (final item in groups[category]!) _row(theme, item),
+            for (final item in groups[category]!) _row(theme, item, narrowed: dish >= 0),
           ],
           if (done.isNotEmpty) ...[
             InkWell(
@@ -420,14 +429,16 @@ class _GroceriesTabState extends State<GroceriesTab> with WidgetsBindingObserver
                 ],
               ),
             ),
-            if (_showBasket) for (final item in done) _row(theme, item),
+            if (_showBasket) for (final item in done) _row(theme, item, narrowed: dish >= 0),
           ],
         ],
       ),
     );
   }
 
-  Widget _row(ThemeData theme, GroceryItem item) {
+  Widget _row(ThemeData theme, GroceryItem item, {bool narrowed = false}) {
+    final others = [for (final place in item.dishes) if (place < _list!.dishes.length && !(narrowed && _list!.dishes[place].key == _dish)) apart(_list!.dishes[place].title)];
+    final what = item.dishes.isEmpty ? (item.recipeTitle.isEmpty ? '' : 'For ${apart(item.recipeTitle)}') : others.isEmpty ? '' : '${narrowed ? 'Also for' : 'For'} ${others.join(', ')}';
     return Dismissible(
       key: ValueKey('item-${item.id}'),
       direction: DismissDirection.endToStart,
@@ -457,7 +468,7 @@ class _GroceriesTabState extends State<GroceriesTab> with WidgetsBindingObserver
                   children: [
                     Text.rich(
                       TextSpan(children: [
-                        TextSpan(text: item.name, style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
+                        TextSpan(text: apart(item.name), style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
                         if (item.amount.isNotEmpty)
                           TextSpan(text: '   ${item.amount}', style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
                       ]),
@@ -466,8 +477,8 @@ class _GroceriesTabState extends State<GroceriesTab> with WidgetsBindingObserver
                         color: item.checked ? theme.colorScheme.onSurfaceVariant : null,
                       ),
                     ),
-                    if (item.recipeTitle.isNotEmpty)
-                      Text('For ${item.recipeTitle}', maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall),
+                    if (what.isNotEmpty)
+                      Text(what, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall),
                   ],
                 ),
               ),
@@ -478,6 +489,99 @@ class _GroceriesTabState extends State<GroceriesTab> with WidgetsBindingObserver
                 onPressed: () => _edit(item),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The dishes the list is for, each with how much of it is still to buy. Tap one to see only what it needs.
+class _Dishes extends StatelessWidget {
+  const _Dishes({required this.list, required this.picked, required this.onPick});
+
+  final GroceryListDetail list;
+
+  /// The place of the dish that is picked, or -1.
+  final int picked;
+  final void Function(String? key) onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+          child: Text('Shopping for', style: theme.textTheme.titleMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+        ),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          child: Row(
+            children: [
+              for (final (i, dish) in list.dishes.indexed)
+                Padding(
+                  padding: const EdgeInsets.only(right: 10),
+                  child: _DishCard(
+                    dish: dish,
+                    left: list.items.where((item) => !item.checked && item.dishes.contains(i)).length,
+                    picked: i == picked,
+                    onTap: () => onPick(i == picked ? null : dish.key),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _DishCard extends StatelessWidget {
+  const _DishCard({required this.dish, required this.left, required this.picked, required this.onTap});
+
+  final GroceryDish dish;
+  final int left;
+  final bool picked;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final ink = picked ? scheme.surface : scheme.onSurface;
+    return Semantics(
+      button: true,
+      selected: picked,
+      child: Material(
+        key: ValueKey('dish-${dish.key}'),
+        color: picked ? scheme.onSurface : scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(18),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(8, 8, 16, 8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ClipRRect(borderRadius: BorderRadius.circular(12), child: SizedBox(width: 48, height: 48, child: NetImage(dish.image))),
+                const SizedBox(width: 12),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 170),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(dish.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall?.copyWith(fontSize: 15, color: ink)),
+                      const SizedBox(height: 2),
+                      Text(left == 0 ? 'All in the basket' : '$left to buy', style: theme.textTheme.bodySmall?.copyWith(color: picked ? ink : null)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

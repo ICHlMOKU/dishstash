@@ -96,3 +96,7 @@ TextDirection? directionOf(String text) {
 
 /// "Cooked once", "Cooked 3 times".
 String cookedTimes(int times) => times == 1 ? 'Cooked once' : 'Cooked $times times';
+
+/// Words in a script read from the right, kept apart from the English around them, which would otherwise swap places
+/// with their amounts.
+String apart(String text) => RegExp(r'[\u0590-\u08FF]').hasMatch(text) ? '\u2068$text\u2069' : text;

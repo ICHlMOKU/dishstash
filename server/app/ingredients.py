@@ -384,6 +384,9 @@ def categorize(name: str) -> str:
     # specific items first, in order, so "garlic powder" wins over "garlic"
     specific = [
         ("tomato paste", "Pantry"),
+        ("tomato sauce", "Pantry"),
+        ("baking soda", "Pantry"),
+        ("bicarb", "Pantry"),
         ("coconut milk", "Pantry"),
         ("coconut cream", "Pantry"),
         ("soy sauce", "Pantry"),

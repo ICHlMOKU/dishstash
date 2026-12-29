@@ -202,20 +202,30 @@ final _list = {
     {'id': 2, 'display_name': 'Alex', 'username': 'alex', 'is_owner': false},
   ],
   'categories': ['Fruit & veg', 'Meat & seafood', 'Dairy & eggs', 'Bakery', 'Pantry', 'Herbs & spices', 'Frozen', 'Drinks', 'Household', 'Other'],
+  'dishes': [
+    {'id': 1, 'title': 'Creamy Salmon with Spinach', 'image': '/images/1.jpg'},
+    {'id': 2, 'title': 'Chickpea and Potato Curry', 'image': '/images/2.jpg'},
+    {'id': 9, 'title': 'Smoky Beef Burger', 'image': '/images/9.jpg'},
+    {'id': 3, 'title': 'Halloumi Burger with Fries', 'image': '/images/3.jpg'},
+    {'id': 8, 'title': 'Hash Browns with Poached Eggs', 'image': '/images/8.jpg'},
+    {'id': 4, 'title': 'Silky Rice Noodles', 'image': '/images/4.jpg'},
+    {'id': 7, 'title': 'Chocolate Brownies with Mint', 'image': '/images/7.jpg'},
+    {'id': 6, 'title': 'Avocado Toast with Soft Eggs', 'image': '/images/6.jpg'},
+  ],
   'items': [
-    {'id': 1, 'name': 'onions', 'amount': '3', 'category': 'Fruit & veg', 'checked': false, 'recipe_title': 'Chickpea and Potato Curry, Smoky Beef Burger'},
-    {'id': 2, 'name': 'lemons', 'amount': '2', 'category': 'Fruit & veg', 'checked': false, 'recipe_title': 'Creamy Salmon with Spinach'},
-    {'id': 3, 'name': 'baby spinach', 'amount': '200 g', 'category': 'Fruit & veg', 'checked': false, 'recipe_title': 'Creamy Salmon with Spinach'},
-    {'id': 4, 'name': 'salmon fillets', 'amount': '800 g', 'category': 'Meat & seafood', 'checked': false, 'recipe_title': 'Creamy Salmon with Spinach'},
-    {'id': 5, 'name': 'beef mince', 'amount': '600 g', 'category': 'Meat & seafood', 'checked': false, 'recipe_title': 'Smoky Beef Burger'},
-    {'id': 6, 'name': 'halloumi', 'amount': '250 g', 'category': 'Dairy & eggs', 'checked': false, 'recipe_title': 'Halloumi Burger with Fries'},
-    {'id': 7, 'name': 'eggs', 'amount': '6', 'category': 'Dairy & eggs', 'checked': false, 'recipe_title': 'Hash Browns with Poached Eggs'},
-    {'id': 8, 'name': 'rice noodles', 'amount': '400 g', 'category': 'Pantry', 'checked': false, 'recipe_title': 'Silky Rice Noodles'},
-    {'id': 9, 'name': 'chilli flakes', 'amount': '1 tsp', 'category': 'Herbs & spices', 'checked': false, 'recipe_title': 'Creamy Salmon with Spinach'},
-    {'id': 10, 'name': 'curry powder', 'amount': '2 tbsp', 'category': 'Herbs & spices', 'checked': false, 'recipe_title': 'Chickpea and Potato Curry'},
-    {'id': 11, 'name': 'paper towels', 'amount': '', 'category': 'Household', 'checked': false, 'recipe_title': ''},
-    {'id': 12, 'name': 'butter', 'amount': '250 g', 'category': 'Dairy & eggs', 'checked': true, 'recipe_title': 'Chocolate Brownies with Mint'},
-    {'id': 13, 'name': 'avocados', 'amount': '2', 'category': 'Fruit & veg', 'checked': true, 'recipe_title': 'Avocado Toast with Soft Eggs'},
+    {'id': 1, 'name': 'onions', 'amount': '3', 'category': 'Fruit & veg', 'checked': false, 'recipe_title': 'Chickpea and Potato Curry, Smoky Beef Burger', 'dishes': [1, 2]},
+    {'id': 2, 'name': 'lemons', 'amount': '2', 'category': 'Fruit & veg', 'checked': false, 'recipe_title': 'Creamy Salmon with Spinach', 'dishes': [0]},
+    {'id': 3, 'name': 'baby spinach', 'amount': '200 g', 'category': 'Fruit & veg', 'checked': false, 'recipe_title': 'Creamy Salmon with Spinach', 'dishes': [0]},
+    {'id': 4, 'name': 'salmon fillets', 'amount': '800 g', 'category': 'Meat & seafood', 'checked': false, 'recipe_title': 'Creamy Salmon with Spinach', 'dishes': [0]},
+    {'id': 5, 'name': 'beef mince', 'amount': '600 g', 'category': 'Meat & seafood', 'checked': false, 'recipe_title': 'Smoky Beef Burger', 'dishes': [2]},
+    {'id': 6, 'name': 'halloumi', 'amount': '250 g', 'category': 'Dairy & eggs', 'checked': false, 'recipe_title': 'Halloumi Burger with Fries', 'dishes': [3]},
+    {'id': 7, 'name': 'eggs', 'amount': '6', 'category': 'Dairy & eggs', 'checked': false, 'recipe_title': 'Hash Browns with Poached Eggs', 'dishes': [4]},
+    {'id': 8, 'name': 'rice noodles', 'amount': '400 g', 'category': 'Pantry', 'checked': false, 'recipe_title': 'Silky Rice Noodles', 'dishes': [5]},
+    {'id': 9, 'name': 'chilli flakes', 'amount': '1 tsp', 'category': 'Herbs & spices', 'checked': false, 'recipe_title': 'Creamy Salmon with Spinach', 'dishes': [0]},
+    {'id': 10, 'name': 'curry powder', 'amount': '2 tbsp', 'category': 'Herbs & spices', 'checked': false, 'recipe_title': 'Chickpea and Potato Curry', 'dishes': [1]},
+    {'id': 11, 'name': 'paper towels', 'amount': '', 'category': 'Household', 'checked': false, 'recipe_title': '', 'dishes': <int>[]},
+    {'id': 12, 'name': 'butter', 'amount': '250 g', 'category': 'Dairy & eggs', 'checked': true, 'recipe_title': 'Chocolate Brownies with Mint', 'dishes': [6]},
+    {'id': 13, 'name': 'avocados', 'amount': '2', 'category': 'Fruit & veg', 'checked': true, 'recipe_title': 'Avocado Toast with Soft Eggs', 'dishes': [7]},
   ],
 };
 
@@ -701,6 +711,7 @@ void main() {
     await _shoot(tester, '07_meal_plan');
     await tester.tap(_tab('Groceries'));
     await _shoot(tester, '08_groceries');
+    expect(tester.takeException(), isNull);
     await _finish(tester, state);
   });
 
@@ -767,6 +778,30 @@ void main() {
     await tester.tap(find.byTooltip('Take Oil off'));
     await _settle(tester);
     expect(_pantry, isNot(contains('Oil')));
+    await _finish(tester, state);
+  });
+
+  testWidgets('groceries: the dishes on top, and only what one of them needs', (tester) async {
+    await _prepare(tester);
+    final state = _state();
+    await tester.pumpWidget(_app(state, const HomeShell()));
+    await _settle(tester);
+    await tester.tap(_tab('Groceries'));
+    await _settle(tester);
+    expect(find.text('Shopping for'), findsOneWidget);
+    expect(find.text('5 to buy'), findsNothing);
+    expect(find.text('4 to buy'), findsOneWidget, reason: 'the salmon: lemons, spinach, fillets and chilli flakes');
+    expect(find.textContaining('baby spinach', findRichText: true), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const ValueKey('dish-2')));
+    await _settle(tester);
+    await tester.tap(find.byKey(const ValueKey('dish-2')));
+    await _shoot(tester, '08c_one_dish');
+    expect(find.textContaining('onions', findRichText: true), findsOneWidget);
+    expect(find.text('Also for Smoky Beef Burger'), findsOneWidget);
+    expect(find.textContaining('baby spinach', findRichText: true), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('dish-2')));
+    await _settle(tester);
+    expect(find.textContaining('baby spinach', findRichText: true), findsOneWidget);
     await _finish(tester, state);
   });
 

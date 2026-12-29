@@ -367,6 +367,10 @@ input[type=checkbox]:checked { opacity: 1; border-color: var(--saffron); backgro
 .add-row.big:focus-within { border-color: var(--saffron); }
 .add-row.big input { border: 0; background: none; outline: 0; min-height: 48px; }
 .add-row.big > .icon { color: var(--muted); }
+.dishes { margin: 0 0 28px; } .dishes h2 { font-size: 1.1875rem; margin-bottom: 12px; } .dishes > div { display: flex; flex-wrap: wrap; gap: 12px; }
+.dishes button { display: flex; align-items: center; gap: 12px; padding: 8px 18px 8px 8px; border-radius: 20px; background: var(--sage); text-align: start; min-width: 0; max-width: 320px; transition: background .15s, color .15s; } .dishes button:hover { background: var(--line); }
+.dishes .photo { width: 52px; height: 52px; border-radius: 14px; flex: none; background: var(--line); } .dishes .photo .icon { width: 22px; height: 22px; } .dishes button > span:last-child { min-width: 0; display: grid; line-height: 1.35; } .dishes strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+.dishes button.on { background: var(--ink); color: var(--page); } .dishes button.on small { color: inherit; opacity: .8; }
 .aisles { columns: 340px auto; column-gap: 28px; }
 .aisles section, .bought { break-inside: avoid; background: var(--card); border-radius: 26px; box-shadow: var(--shadow); padding: 20px 14px 10px 24px; margin-bottom: 28px; }
 .aisles h2 { margin-bottom: 6px; font-size: 1.1875rem; display: flex; align-items: baseline; gap: 10px; }
@@ -605,7 +609,7 @@ code { font: 600 .875em/1.5 ui-monospace, Menlo, Consolas, monospace; background
   .tabs-bar a.on { color: var(--ink); } .tabs-bar a.on .icon { color: var(--saffron); }
   .plus { display: grid; place-items: center; width: 54px; height: 54px; margin: auto; border-radius: 50%; background: var(--saffron); color: var(--on-saffron); }
   .me-phone { display: block; position: absolute; z-index: 4; top: calc(14px + env(safe-area-inset-top)); right: 16px; border-radius: 50%; }
-  .page-head { margin-bottom: 22px; }
+  .page-head { margin-bottom: 22px; } .dishes { margin-bottom: 22px; } .dishes > div { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 calc(var(--edge) * -1); padding: 0 var(--edge); } .dishes button { flex: none; max-width: 250px; }
   .page-actions .button { min-height: 44px; padding-inline: 17px; font-size: .875rem; }
   .pills.scroll { flex-wrap: nowrap; overflow-x: auto; margin-inline: calc(var(--edge) * -1); padding-inline: var(--edge); scrollbar-width: none; }
   .section-head { margin: 28px 0 14px; } .section-head h2, .part { font-size: 1.3125rem; }

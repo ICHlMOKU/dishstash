@@ -1,6 +1,6 @@
 // Grocery lists, sorted by aisle and shared with family. They stay up to date while others change them.
 import { html, useEffect, useRef, useState } from '../lib.js';
-import { Button, Confirm, copyText, Dialog, Empty, Field, Icon, IconButton, Menu, PageHead, Problem, Spinner } from '../ui.js';
+import { Button, Confirm, copyText, Dialog, Empty, Field, Icon, IconButton, Menu, PageHead, Photo, Problem, Spinner } from '../ui.js';
 import { api, attempt, remember, say, session, useData } from '../store.js';
 import { offline, tick as tickItem } from '../kept.js';
 import { count } from '../logic/text.js';
@@ -24,6 +24,7 @@ function List({ id, lists, pick }) {
   const [text, setText] = useState('');
   const [open, setOpen] = useState(null);
   const [editing, setEditing] = useState(null);
+  const [dish, setDish] = useState(null); // the dish the list is narrowed down to
   const box = useRef();
   const sending = useRef(0); // ticks on their way: what the server says meanwhile is older
   useEffect(() => {
@@ -35,8 +36,18 @@ function List({ id, lists, pick }) {
   if (!list) return problem ? html`<${Problem} problem=${problem} again=${load} />` : html`<${Spinner} />`;
   const me = session.get().user.id;
   const owner = list.role === 'owner';
-  const openItems = list.items.filter((item) => !item.checked);
-  const done = list.items.filter((item) => item.checked);
+  const dishes = list.dishes ?? [];
+  const keyOf = (one) => one.id ?? one.title;
+  const place = dishes.findIndex((one) => keyOf(one) === dish); // one that is off the list by now shows everything again
+  const shown = place < 0 ? list.items : list.items.filter((item) => item.dishes.includes(place));
+  const openItems = shown.filter((item) => !item.checked);
+  const done = shown.filter((item) => item.checked);
+  const left = list.items.filter((item) => !item.checked).length;
+  const what = (item) => { // which dishes it is for, besides the one that's picked
+    if (!item.dishes?.length) return item.recipe_title && html`For <bdi>${item.recipe_title}</bdi>`;
+    const others = item.dishes.filter((n) => n !== place && dishes[n]);
+    return others.length > 0 && html`${place < 0 ? 'For' : 'Also for'} ${others.map((n, i) => html`${i > 0 && ', '}<bdi>${dishes[n].title}</bdi>`)}`;
+  };
   const aisles = list.categories.map((name) => [name, openItems.filter((item) => item.category === name)]).filter(([, items]) => items.length);
   const send = async (run) => {
     sending.current += 1;
@@ -57,16 +68,18 @@ function List({ id, lists, pick }) {
   };
   const clear = (which) => send(() => api.post(`${path}/clear`, { which }));
   const row = (item) => html`<li key=${item.id} class=${item.checked ? 'done' : ''}><label><input type="checkbox" checked=${item.checked} onChange=${() => tick(item)} />
-      <span dir="auto"><strong>${item.name}</strong>${item.amount && html`<b>${item.amount}</b>`}${item.recipe_title && html`<small>For ${item.recipe_title}</small>`}</span></label><${IconButton} icon="pencil" size=${16} label=${`Change ${item.name}`} onClick=${() => setEditing(item)} /></li>`;
+      <span><strong><bdi>${item.name}</bdi></strong>${item.amount && html`<b>${item.amount}</b>`}${what(item) && html`<small>${what(item)}</small>`}</span></label><${IconButton} icon="pencil" size=${16} label=${`Change ${item.name}`} onClick=${() => setEditing(item)} /></li>`;
   const others = list.members.filter((m) => m.id !== me).map((m) => m.display_name);
   const copy = async () => say(await copyText(aisles.map(([name, items]) => `${name}\n${items.map((i) => `- ${[i.amount, i.name].filter(Boolean).join(' ')}`).join('\n')}`).join('\n\n')) ? 'List copied.' : "This browser doesn't let the page copy.");
-  return html`<div class="page groceries"><${PageHead} title=${list.name} note=${[openItems.length ? `${count(openItems.length, 'thing')} to buy` : 'Nothing to buy', others.length && `shared with ${others.join(', ')}`].filter(Boolean).join(', ')}>
+  return html`<div class="page groceries"><${PageHead} title=${list.name} note=${[left ? `${count(left, 'thing')} to buy` : 'Nothing to buy', others.length && `shared with ${others.join(', ')}`].filter(Boolean).join(', ')}>
       ${lists.data.length > 1 && html`<${Menu} trigger=${(props) => html`<${Button} icon="arrow-up-down" ...${props}>Other list</${Button}>`} items=${lists.data.map((other) => ({ icon: 'shopping-basket', label: other.name, on: other.id === id, run: () => pick(other.id) }))} />`}
       <${Button} icon="user-plus" onClick=${() => setOpen('people')}>Share</${Button}>
       <${Menu} items=${[{ icon: 'plus', label: 'New list', run: () => setOpen('new') }, { icon: 'copy', label: 'Copy as text', run: copy }, { icon: 'house', label: 'Always at home', run: () => setOpen('pantry') }, owner && { icon: 'pencil', label: 'Rename', run: () => setOpen('rename') }, null,
         { icon: 'trash-2', label: 'Empty the list', danger: true, run: () => setOpen('empty') }, owner ? lists.data.length > 1 && { icon: 'x', label: 'Delete this list', danger: true, run: () => setOpen('delete') } : { icon: 'log-out', label: 'Leave this list', danger: true, run: () => setOpen('leave') }]} /></${PageHead}>
     <form class="add-row big" onSubmit=${add}><${Icon} name="plus" size=${21} /><input ref=${box} value=${text} onInput=${(event) => setText(event.target.value)} placeholder="Add an item, like 2 lemons" aria-label="Add an item" enterkeyhint="done" /><${Button} kind="main" type="submit" disabled=${!text.trim()}>Add</${Button}></form>
     ${!list.items.length && html`<${Empty} icon="shopping-basket" title="Your list is empty">Add things here, or open a recipe and add its ingredients. They're sorted by aisle.</${Empty}>`}
+    ${dishes.length > 0 && html`<section class="dishes"><h2>Shopping for</h2><div>${dishes.map((one, n) => { const todo = list.items.filter((item) => !item.checked && item.dishes.includes(n)).length;
+      return html`<button type="button" key=${keyOf(one)} class=${n === place ? 'on' : ''} aria-pressed=${n === place ? 'true' : 'false'} onClick=${() => setDish(n === place ? null : keyOf(one))}><${Photo} src=${one.image} /><span><strong><bdi>${one.title}</bdi></strong><small>${todo ? `${todo} to buy` : 'All in the basket'}</small></span></button>`; })}</div></section>`}
     <div class="aisles">${aisles.map(([name, items]) => html`<section key=${name}><h2>${name}<small>${items.length}</small></h2><ul>${items.map(row)}</ul></section>`)}</div>
     ${done.length > 0 && html`<section class="bought"><div class="section-head"><h2>In the basket</h2><${Button} small onClick=${() => clear('checked')}>Clear ${count(done.length, 'item')}</${Button}></div><ul>${done.map(row)}</ul></section>`}
     ${editing && html`<${EditItem} item=${editing} categories=${list.categories} onClose=${() => setEditing(null)} onSave=${(body) => send(() => api.put(`${path}/items/${editing.id}`, body))} onDelete=${() => send(() => api.delete(`${path}/items/${editing.id}`))} />`}

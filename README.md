@@ -68,7 +68,7 @@
 | 🏷️ **Categories by themselves** | Each recipe lands in its own kind: rice, kebabs, pizza, breads, sauces, cakes and more, all in the Folders tab. Move a recipe with a tap if it's in the wrong one. |
 | 🥑 **Diets by themselves** | Sixteen of them, worked out from the ingredients: carnivore, keto, low carb, low calorie, high protein, paleo, Mediterranean, pescatarian, vegetarian, vegan, and free of gluten, dairy, egg, nuts, or pork and alcohol. Combine them with a category: keto sauces, vegan breads. |
 | 🗂️ **Folders** | Sort recipes into folders and share a folder with family: everyone can see and add to it. |
-| 🛒 **Grocery lists** | A recipe's ingredients are sorted into shop aisles and merged with what's already there. Shared lists tick off together. What's **always at home**, like salt and oil, stays off. |
+| 🛒 **Grocery lists** | A recipe's ingredients are sorted into shop aisles and merged with what's already there. See what each dish still needs. Shared lists tick off together. What's **always at home**, like salt and oil, stays off. |
 | 📅 **Plan my week** | Say what you feel like ("light on Monday, eating out Friday"), pick a diet or a time limit, and the week is filled from your own recipes, with dishes that share ingredients so you buy less. Swap what you don't like, then send the whole week to a grocery list. |
 | 🌙 **The evening before** | "Tonight, for tomorrow: soak the beans." The plan shows what has to be soaked, marinated or thawed, and a reminder comes in the evening, at your time. |
 | 🎬 **See a step in the video** | A **See it** button on the steps plays just that bit of the saved video, over and over, also while you cook. |

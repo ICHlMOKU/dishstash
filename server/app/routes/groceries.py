@@ -11,8 +11,8 @@ from functools import lru_cache
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
-from .. import auth, db, pantry, store, translate
-from ..ingredients import CATEGORIES, categorize, merge_amounts, to_grocery
+from .. import auth, db, pantry, shopping, store, translate
+from ..ingredients import CATEGORIES, merge_amounts, to_grocery
 from .invites import create_invite
 from .share import public_base
 
@@ -96,26 +96,27 @@ def add_item(list_id: int, user_id: int, text: str, recipe_id: int | None = None
     line = to_grocery(text, factor)
     if not line.name:
         return
+    # what is typed by hand keeps its words, and still counts as the same food
+    line = shopping.to_buy(line) if recipe_title else shopping.counted(line)
     if category not in CATEGORIES:
-        category = categorize(line.name)
-    key = _key(line.name)
+        category = shopping.aisle(line.name)
+    key = _key(shopping.shop_name(line.name))
     for item in db.all_rows("SELECT * FROM grocery_items WHERE list_id = ? AND checked = 0", (list_id,)) if key else []:
-        if _key(item["name"]) != key:
+        if _key(shopping.shop_name(item["name"])) != key:
             continue
         merged = merge_amounts(item["amount"], line)
         if merged is not None or (not item["amount"] and not line.amount):
-            titles = [t for t in item["recipe_title"].split(", ") if t]
-            if recipe_title and recipe_title not in titles:
-                titles.append(recipe_title)
+            dishes = shopping.with_dish(shopping.dishes_of(item), recipe_id, recipe_title)
             db.execute(
-                "UPDATE grocery_items SET amount = ?, recipe_title = ? WHERE id = ?",
-                (merged if merged is not None else item["amount"], ", ".join(titles)[:300], item["id"]),
+                "UPDATE grocery_items SET amount = ?, recipe_title = ?, recipes = ? WHERE id = ?",
+                (merged if merged is not None else item["amount"], shopping.titles(dishes), json.dumps(dishes, ensure_ascii=False), item["id"]),
             )
             return
     db.execute(
-        "INSERT INTO grocery_items (list_id, name, amount, category, checked, recipe_id, recipe_title, added_by, created_at) "
-        "VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?)",
-        (list_id, line.name[:200], line.amount[:60], category, recipe_id, recipe_title[:300], user_id, db.now()),
+        "INSERT INTO grocery_items (list_id, name, amount, category, checked, recipe_id, recipe_title, recipes, added_by, created_at) "
+        "VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?)",
+        (list_id, line.name[:200], line.amount[:60], category, recipe_id, recipe_title[:300],
+         json.dumps(shopping.with_dish([], recipe_id, recipe_title), ensure_ascii=False), user_id, db.now()),
     )
 
 
@@ -129,7 +130,7 @@ def add_recipe_to_list(list_id: int, user_id: int, recipe_row, factor: float, in
             if indexes is not None and i not in indexes:
                 continue
             if indexes is None and always.has(item["text"]):
-                name = to_grocery(item["text"]).name
+                name = shopping.shop_name(to_grocery(item["text"]).name)
                 if name and name not in at_home:
                     at_home.append(name)
                 continue
@@ -176,6 +177,34 @@ def create_list(body: ListBody, user=Depends(auth.current_user)):
     return {"id": cursor.lastrowid}
 
 
+def _dishes(items, user_id: int) -> tuple[list[dict], dict[int, list[int]]]:
+    """The dishes a list is for, in the order they were added, and for each thing on it which of them need it. A dish has its
+    photo when this person can see the recipe."""
+    dishes: list[dict] = []
+    of_item: dict[int, list[int]] = {}
+    since: dict[int, str] = {}
+    for item in items:
+        places = of_item[item["id"]] = []
+        for dish in shopping.dishes_of(item):
+            place = next((n for n, d in enumerate(dishes) if (d["id"] == dish["id"] if d["id"] and dish["id"] else d["title"] == dish["title"])), None)
+            if place is None:
+                place = len(dishes)
+                dishes.append({"id": dish["id"], "title": dish["title"], "image": None})
+            if dish["id"]:
+                dishes[place]["id"] = dish["id"]
+                since[dish["id"]] = min(since.get(dish["id"], item["created_at"]), item["created_at"])
+            if place not in places:
+                places.append(place)
+    if since:
+        rows = db.all_rows(f"SELECT r.id, r.image, r.created_at FROM recipes r WHERE r.id IN ({','.join(str(int(i)) for i in since)}) "
+                           f"AND {store.visible_recipe_sql()}", {"uid": user_id})
+        for row in rows:
+            # a deleted recipe's number can have gone to a newer one
+            if row["created_at"] <= since[row["id"]]:
+                next(d for d in dishes if d["id"] == row["id"])["image"] = store.image_url(row["image"])
+    return dishes, of_item
+
+
 @router.get("/lists/{list_id}")
 def get_list(list_id: int, user=Depends(auth.current_user)):
     role = store.require_list(list_id, user["id"])
@@ -190,6 +219,7 @@ def get_list(list_id: int, user=Depends(auth.current_user)):
         (list_id,),
     )
     items = db.all_rows("SELECT * FROM grocery_items WHERE list_id = ? ORDER BY created_at, id", (list_id,))
+    dishes, of_item = _dishes(items, user["id"])
     people = [{"id": row["owner_id"], "display_name": row["owner_name"], "username": row["owner_username"], "is_owner": True}]
     people += [{"id": m["id"], "display_name": m["display_name"], "username": m["username"], "is_owner": False} for m in members]
     return {
@@ -199,6 +229,7 @@ def get_list(list_id: int, user=Depends(auth.current_user)):
         "updated_at": row["updated_at"],
         "members": people,
         "categories": CATEGORIES,
+        "dishes": dishes,
         "items": [
             {
                 "id": i["id"],
@@ -208,6 +239,7 @@ def get_list(list_id: int, user=Depends(auth.current_user)):
                 "checked": bool(i["checked"]),
                 "recipe_id": i["recipe_id"],
                 "recipe_title": i["recipe_title"],
+                "dishes": of_item[i["id"]],
             }
             for i in items
         ],

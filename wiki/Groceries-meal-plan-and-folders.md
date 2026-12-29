@@ -8,6 +8,16 @@
 
 The **Groceries** tab. Ingredients added from recipes are sorted into shop aisles and merged with what's already on the list (2 cups of rice plus 1 cup of rice is one row of 3 cups). Tap an item to tick it into the basket; **Remove ticked items** clears them; **Empty the list** removes everything. Make more lists with **New list** (a weekend shop, a party). Without a signal the list still opens and you can tick things off; the ticks are sent when you're back online ([more](Cook#without-internet)).
 
+A recipe's words become what you'd look for in a shop: "2 cups cooked rice" goes on as **rice**, "freshly squeezed lemon juice" as **lemon juice**. Common foods in some other languages get their English name, so the same food from two recipes is one row; a food Dishstash doesn't know keeps its own words. What you type yourself stays as you typed it, and the pencil changes any name, amount or aisle.
+
+### Shopping for several dishes
+
+<p>
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/08c_one_dish.png" width="40%" alt="Only what one dish needs">
+</p>
+
+**Shopping for**, on top of the list, has every dish you added, with how much is still to buy for it. Tap one to see only its ingredients, and tap it again for everything. What two dishes share is one row with the amounts added up, and says which other dish it is for.
+
 ### Always at home
 
 <p>

@@ -3,6 +3,24 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.30.0] - 2026-12-29
+
+The grocery list says what to buy, and what it is for. Update the server and the app together.
+
+### Added
+- **Shopping for:** the dishes on your grocery list are on top of it, with their photo and how much is still to buy. Tap one to
+  see only what that dish needs; something two dishes share says so. In the app and on the web page.
+
+### Changed
+- **Plain names on the list.** A recipe's "2 cups cooked rice" goes on as rice, "freshly squeezed lemon juice" as lemon juice, and
+  saffron steeped in water simply as saffron. Recipes written in a right-to-left script get the English name too, so the same food
+  from two recipes is one line. What you type yourself stays as you typed it.
+- Those foods now land in their aisle instead of under Other. What recipes had put on your lists already is tidied up once, when
+  the server starts.
+
+### Fixed
+- The amount no longer jumps to the other side of a name that is read from the right.
+
 ## [1.29.0] - 2026-12-29
 
 The whole guide is now inside Dishstash, in the app and on the web page. Update the server and the app together.

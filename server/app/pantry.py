@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 
-from . import db, fridge
+from . import db, fridge, shopping
 from .ingredients import to_grocery
 
 KEY = "app:pantry"
@@ -65,13 +65,15 @@ class Pantry:
             if kind in _KINDS:
                 self.kinds.add(kind)
             else:
-                names = fridge.names(food)
+                names = fridge.names(food) | fridge.names(shopping.shop_name(food))
                 if names:
                     self.foods.append(names)
 
     def has(self, ingredient: str) -> bool:
         """[ingredient] is a food's name, or a whole line of a recipe."""
         name = to_grocery(ingredient).name or ingredient
+        if not name.isascii():  # by its name on the list, which tells brown rice from rice
+            name = shopping.shop_name(name)
         plain = fridge.plain(name)
         bare = " ".join(word for word in plain.split() if word not in _SAME)  # "freshly ground black pepper"
         parts = [kind for kind, names in _KINDS.items() if plain in names or bare in names]

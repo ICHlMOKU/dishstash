@@ -27,7 +27,7 @@ import zlib
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import categories, cloud, db, diets, images, limits, media, nutrition, other_apps, pantry, quota, settings, store, videos
+from . import categories, cloud, db, diets, images, limits, media, nutrition, other_apps, pantry, quota, settings, shopping, store, videos
 
 log = logging.getLogger("dishstash.backup")
 
@@ -173,9 +173,12 @@ def _write_export(path: Path, user_id: int, person, rows, with_videos: bool) -> 
             folders.append({"name": folder["name"], "recipes": [index_of[r] for r in members if r in index_of]})
         lists = []
         for grocery in db.all_rows("SELECT id, name FROM grocery_lists WHERE owner_id = ? ORDER BY id", (user_id,)):
-            items = db.all_rows("SELECT name, amount, category, checked, recipe_title FROM grocery_items WHERE list_id = ? ORDER BY id",
+            items = db.all_rows("SELECT name, amount, category, checked, recipe_title, recipes FROM grocery_items WHERE list_id = ? ORDER BY id",
                                 (grocery["id"],))
-            lists.append({"name": grocery["name"], "items": [dict(item) for item in items]})
+            # which dishes each is for, by name: a recipe has another number on another server
+            lists.append({"name": grocery["name"], "items": [
+                {**{k: item[k] for k in ("name", "amount", "category", "checked", "recipe_title")},
+                 "dishes": [dish["title"] for dish in shopping.dishes_of({**dict(item), "recipe_id": None})]} for item in items]})
         settings_rows = db.all_rows("SELECT key, value FROM user_settings WHERE user_id = ? AND key LIKE 'app:%'", (user_id,))
         data = {
             "format": FORMAT, "version": 1, "exported_at": db.now(),
@@ -456,10 +459,12 @@ def _import_file(user_id: int, path: Path) -> dict:
                         continue
                     there.add(key)
                     db.execute(
-                        "INSERT INTO grocery_items (list_id, name, amount, category, checked, recipe_title, added_by, created_at) "
-                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                        "INSERT INTO grocery_items (list_id, name, amount, category, checked, recipe_title, recipes, added_by, created_at) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         (list_id, key[0], key[1], str(item.get("category") or "Other")[:40], 1 if item.get("checked") else 0,
-                         str(item.get("recipe_title") or "")[:300], user_id, stamp),
+                         str(item.get("recipe_title") or "")[:300],
+                         json.dumps([{"id": None, "title": dish[:300]} for dish in _list(item.get("dishes")) if isinstance(dish, str) and dish][:40], ensure_ascii=False),
+                         user_id, stamp),
                     )
             units = (data.get("settings") or {}).get("units") if isinstance(data.get("settings"), dict) else None
             if units in ("asWritten", "metric", "us"):

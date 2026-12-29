@@ -942,14 +942,14 @@ def test_persian_ingredients_each_get_their_own_grocery_row(clients):
     assert r.json() == {"added": 8, "at_home": []}
     items = owner.get(f"/api/lists/{list_id}").json()["items"]
     names = sorted(item["name"] for item in items)
-    assert names == sorted(["پیاز", "کرفس", "هویج", "رب گوجه", "کره", "آرد گندم", "نمک"]), names
+    assert names == sorted(["onions", "celery", "carrots", "tomato paste", "butter", "flour", "salt"]), names
     by_name = {item["name"]: item["amount"] for item in items}
-    assert by_name["آرد گندم"] == "4 tbsp" and by_name["نمک"] == "1 tsp"  # ق‌غ and ق‌چ are spoons
-    assert by_name["کره"] == "30 g" and by_name["رب گوجه"] == "3 tbsp"  # the amount after the name is read
+    assert by_name["flour"] == "4 tbsp" and by_name["salt"] == "1 tsp"  # ق‌غ and ق‌چ are spoons
+    assert by_name["butter"] == "30 g" and by_name["tomato paste"] == "3 tbsp"  # the amount after the name is read
     # the same thing again still adds up on one row
     owner.post(f"/api/lists/{list_id}/recipes", json={"recipe_id": recipe["id"]})
     again = {item["name"]: item["amount"] for item in owner.get(f"/api/lists/{list_id}").json()["items"]}
-    assert len(again) == 7 and again["کره"] == "60 g"
+    assert len(again) == 7 and again["butter"] == "60 g"
 
 
 def test_limits_per_person_for_ai_and_storage(clients, monkeypatch):

@@ -515,6 +515,7 @@ class GroceryItem {
     required this.category,
     required this.checked,
     required this.recipeTitle,
+    this.dishes = const [],
   });
 
   factory GroceryItem.fromJson(Map<String, dynamic> json) => GroceryItem(
@@ -524,6 +525,7 @@ class GroceryItem {
         category: _str(json['category']).isEmpty ? 'Other' : _str(json['category']),
         checked: _bool(json['checked']),
         recipeTitle: _str(json['recipe_title']),
+        dishes: json['dishes'] is List ? [for (final place in json['dishes'] as List) _int(place)] : const [],
       );
 
   final int id;
@@ -532,6 +534,24 @@ class GroceryItem {
   final String category;
   bool checked;
   final String recipeTitle;
+
+  /// Which of the list's dishes need it, by their place in [GroceryListDetail.dishes].
+  final List<int> dishes;
+}
+
+/// A recipe the list is for.
+class GroceryDish {
+  const GroceryDish({required this.title, this.id, this.image});
+
+  factory GroceryDish.fromJson(Map<String, dynamic> json) =>
+      GroceryDish(id: json['id'] == null ? null : _int(json['id']), title: _str(json['title']), image: json['image'] as String?);
+
+  final int? id;
+  final String title;
+  final String? image;
+
+  /// The same dish in a newer copy of the list.
+  String get key => id == null ? title : '$id';
 }
 
 class GroceryListDetail {
@@ -543,6 +563,7 @@ class GroceryListDetail {
     required this.members,
     required this.categories,
     required this.items,
+    this.dishes = const [],
   });
 
   factory GroceryListDetail.fromJson(Map<String, dynamic> json) => GroceryListDetail(
@@ -553,6 +574,7 @@ class GroceryListDetail {
         members: _maps(json['members']).map(Person.fromJson).toList(),
         categories: (json['categories'] is List) ? (json['categories'] as List).map(_str).toList() : const [],
         items: _maps(json['items']).map(GroceryItem.fromJson).toList(),
+        dishes: _maps(json['dishes']).map(GroceryDish.fromJson).toList(),
       );
 
   final int id;
@@ -562,6 +584,9 @@ class GroceryListDetail {
   final List<Person> members;
   final List<String> categories;
   final List<GroceryItem> items;
+
+  /// The dishes the list is for, in the order they were added.
+  final List<GroceryDish> dishes;
 
   bool get isOwner => role == 'owner';
 }
