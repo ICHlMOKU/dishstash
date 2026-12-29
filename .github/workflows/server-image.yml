@@ -21,6 +21,10 @@ on:
     - cron: "17 3 * * 1"
   workflow_dispatch:
 
+# one after the other: an older build that ends later would put the older server back as the newest
+concurrency:
+  group: server-image-${{ github.ref }}
+
 permissions:
   contents: read
 
