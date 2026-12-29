@@ -8,7 +8,7 @@ import secrets
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from . import ai, ai_providers, categories, db, diets, images, logins, moments, quota, settings, store, videos
+from . import ai, ai_providers, categories, db, diets, images, logbook, logins, moments, quota, settings, store, videos
 from .importers import ImportFailed, pipeline
 
 log = logging.getLogger("dishstash.jobs")
@@ -94,10 +94,16 @@ def _what_came_out(recipe, took: float) -> str:
 
 
 def _run(job_id: str, user_id: int, kind: str, payload, folder_id: int | None) -> None:
+    with logbook.task(f"save-{job_id}"):
+        _save(job_id, user_id, kind, payload, folder_id)
+
+
+def _save(job_id: str, user_id: int, kind: str, payload, folder_id: int | None) -> None:
     who = _name(user_id)
     label = payload if kind == "url" else KIND_WORDS.get(kind, kind)
     started = time.monotonic()
-    log.info("Importing %s for %s: %s", KIND_WORDS.get(kind, kind), who, str(label)[:200])
+    link = f"\n{str(label)[:200]}" if kind == "url" else ""
+    log.info("Saving %s for %s%s", KIND_WORDS.get(kind, kind), who, link)
     # the importing person's AI: their own keys, the server's, or none when the admin turned it off for them
     with ai_providers.acting_for(user_id), logins.acting_for(user_id):
         _work(job_id, user_id, kind, payload, folder_id)
@@ -105,19 +111,24 @@ def _run(job_id: str, user_id: int, kind: str, payload, folder_id: int | None) -
     if row is None:
         return
     if row["status"] == "failed":
-        log.warning("Import for %s failed: %s\n%s · after %.1f s", who, row["message"], str(label)[:200], time.monotonic() - started)
+        log.warning("Couldn't save %s for %s\n%s%s\nStopped after %.1f s", KIND_WORDS.get(kind, kind), who, row["message"], link,
+                    time.monotonic() - started, extra={"result": "failed"})
     elif row["recipe_id"]:
         recipe = db.one("SELECT title, video, image, ingredients, steps, servings, category, diets FROM recipes WHERE id = ?", (row["recipe_id"],))
         if recipe and row["message"] == "You already saved this one.":
-            log.info("%s already had \"%s\" (recipe %s)", who, recipe["title"], row["recipe_id"])
+            log.info("%s already had \"%s\" (recipe %s)%s", who, recipe["title"], row["recipe_id"], link, extra={"result": "already"})
         elif recipe:
-            log.info(
-                "Saved \"%s\" (recipe %s) for %s: %s, %s%s\n%s",
+            missing = [what for what in ("ingredients", "steps") if not json.loads(recipe[what] or "[]")]
+            look = quota.worth_a_look() or bool(missing)
+            log.log(
+                logging.WARNING if look else logging.INFO,
+                "Saved \"%s\" (recipe %s) for %s\n%s%s, %s\n%s%s",
                 recipe["title"], row["recipe_id"], who,
-                "read by the AI" if quota.ai_was_used() else "read without AI",
+                "".join(f"{line}\n" for line in (row["message"], f"It has no {' and no '.join(missing)}." if missing else "") if line),
+                "R" + quota.how_read()[1:],
                 "video kept" if recipe["video"] else "no video",
-                f". {row['message']}" if row["message"] else "",
-                _what_came_out(recipe, time.monotonic() - started),
+                _what_came_out(recipe, time.monotonic() - started), link,
+                extra={"result": "check" if look else "saved"},
             )
     db.reset_connection()
 
@@ -166,7 +177,7 @@ def _work(job_id: str, user_id: int, kind: str, payload, folder_id: int | None) 
         _add_to_folder(folder_id, recipe_id, user_id)
         asked = categories.ask_about(recipe_id)
         for whose in logins.used_shared():
-            quota.note(f"Read with {whose}.")
+            quota.note(f"Read with {whose}.", fine=True)
         used = quota.ai_was_used() or asked
         if recipe.get("video") and recipe.get("steps") and settings.transcribe_enabled() and ai.configured() and quota.ai_ok():
             # part of reading the video, so not another AI use; the only one there was when the rest needed no AI

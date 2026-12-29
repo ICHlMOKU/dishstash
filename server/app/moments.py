@@ -20,7 +20,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-from . import ai, ai_providers, cloud, db, screen, videos
+from . import ai, ai_providers, cloud, db, logbook, screen, videos
 
 log = logging.getLogger("dishstash.moments")
 
@@ -217,7 +217,7 @@ def start(recipe_id: int, user_id: int, refund=lambda: None) -> dict:
     if going.get("status") == "working":
         refund()
         return going
-    _line.submit(_run, recipe_id, user_id, refund)
+    _line.submit(_run_for, logbook.current_task(), recipe_id, user_id, refund)
     return status(recipe_id)
 
 
@@ -226,6 +226,11 @@ def _done(recipe_id: int, state: str, message: str = "") -> None:
         for old in [key for key, job in _jobs.items() if job["status"] != "working"][:-200]:
             del _jobs[old]  # only the last ones are asked about
         _jobs[recipe_id] = {"status": state, "message": message}
+
+
+def _run_for(task: str, *what) -> None:
+    with logbook.task(task):  # in the log it's one of the steps of saving that recipe
+        _run(*what)
 
 
 def _run(recipe_id: int, user_id: int, refund=lambda: None) -> None:

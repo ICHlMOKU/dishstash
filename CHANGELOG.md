@@ -3,6 +3,27 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.31.0] - 2026-12-30
+
+A new log, one you can read. Update the server and the app together.
+
+### Added
+- **Saving a recipe is one entry** in Settings → Logs, with how it went: Saved, Check it, Already saved or Not saved, and why. Tap it
+  for every step on the way and how many seconds in it was. **Copy this one** copies just that, to send to whoever helps you.
+- **Search** in the app's log, as on the web page, and a filter for saved recipes only.
+
+### Changed
+- The server's log is still there after an update or a restart. Before, the screen started empty each time.
+- Reasons come first and in plain words: "Claude gave no answer within 160 seconds" instead of "ReadTimeout".
+- **Problems** shows what really went wrong. A recipe that was saved after a second try isn't there any more; one that was saved
+  without its video or without ingredients is.
+
+- What the server is (AIs, disk, versions) is one line above the log until you tap it, and the lines the web server writes at every
+  start are gone.
+
+### Fixed
+- The log said "read by the AI" when the AI had only looked at the video and simple rules had read the recipe. (#2)
+
 ## [1.30.2] - 2026-12-29
 
 Ingredients read from a video are written the way you'd write them. Update the server and the app together.

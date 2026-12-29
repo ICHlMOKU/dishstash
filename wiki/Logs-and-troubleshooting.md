@@ -1,12 +1,23 @@
 ## Logs
 
-Settings → **Logs**, newest first. The first line of each entry says what happened; the small lines under it are the details.
+Settings → **Logs**, newest first. The first line of each entry says what happened; the small lines under it are the details. It's still there after an update or a restart.
+
+**Saving a recipe is one entry**, with how it went:
+
+| It says | It means |
+| --- | --- |
+| **Saved** | All fine. |
+| **Check it** | Saved, but something is missing or no AI read it. The line under it says what. |
+| **Already saved** | You had that recipe. |
+| **Not saved** | Nothing came of it, and why. |
+
+Tap it for every step on the way, with the seconds since it began. **Copy this one** copies that entry with its steps, which is the best thing to send when you ask for help.
 
 <p>
 <img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/12_logs.png" width="40%" alt="The server log">
 </p>
 
-**Above the log** is what it's from. Server: its version and how long it has been running, how many recipes, videos and people it has, the AIs that are on, where videos are kept, the versions of the helper programs, and free disk space. This phone: the app's version, the phone and its Android version, the server's address and version, your account, and the network. These lines go along when you copy or share the log.
+**Above the log** is what it's from; tap it for all of it. Server: its version and how long it has been running, how many recipes, videos and people it has, the AIs that are on, where videos are kept, the versions of the helper programs, and free disk space. This phone: the app's version, the phone and its Android version, the server's address and version, your account, and the network. These lines go along when you copy or share the log.
 
 **Server** (admin only):
 
@@ -28,7 +39,7 @@ Settings → **Logs**, newest first. The first line of each entry says what happ
 
 What you type, such as notes, searches and passwords, isn't logged. The server's log does name recipes, folders and imported links, also other people's: the admin can read those there.
 
-**Problems** shows only warnings and errors. **Copy** or **Share** sends the log, for example to whoever helps you. Keys, passwords and sign-in cookies are always replaced with `[hidden]`; names, links and your server's address are not, so look it over before posting it in public.
+**Search** finds any word in the log. **Problems** shows only what went wrong, **Saved recipes** only the recipes people saved. **Copy** or **Share** sends the log, for example to whoever helps you. Keys, passwords and sign-in cookies are always replaced with `[hidden]`; names, links and your server's address are not, so look it over before posting it in public.
 
 The phone keeps its last 1,000 lines. The server writes its log to `/data/logs/dishstash.log` too, and Docker shows it (`docker logs dishstash`, or the log icon on Unraid).
 

@@ -196,7 +196,7 @@ def test_the_only_ai_is_asked_once_more_when_it_doesnt_answer(clean_ai, monkeypa
         assert ask(240.0, first, good) == {"title": "Kuku"}
         assert waits == [("claude", 160), ("claude", 80)], "together as long as one question could take"
     assert ask(240.0, good) == {"title": "Kuku"} and len(waits) == 1
-    with pytest.raises(ai.AIUnavailable, match="ReadTimeout"):
+    with pytest.raises(ai.AIUnavailable, match="gave no answer within 80 seconds"):
         ask(240.0, silent, silent)
     assert len(waits) == 2, "twice, not more"
     # what asking again can't change, and a short question, are asked once and have all of the time

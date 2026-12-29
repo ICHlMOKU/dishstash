@@ -50,10 +50,13 @@ def _structure(text: str, hint: str = "", title_hint: str | None = None) -> dict
             quota.used_ai()
             answered = True
             if not _empty(recipe):
+                quota.recipe_was("read by the AI")
                 return recipe
+            quota.recipe_was("read by simple rules, because the AI found no recipe in it")
         except ai.AIUnavailable as exc:
             log.warning("Smart import unavailable, using basic reading: %s", exc)
             failed = True
+            quota.recipe_was("read by simple rules, because the AI didn't answer")
     parsed = parse_text(text, title_hint=title_hint)
     parsed["ingredients"] = adverts.without(parsed.get("ingredients") or [])
     if failed and not parsed["ingredients"]:
@@ -159,7 +162,7 @@ def _look(video, caption: str, spoken: str) -> str:
         return ""
     quota.used_ai()
     if written:
-        quota.note("Partly read from the video's screen, so check the amounts.")
+        quota.note("Partly read from the video's screen, so check the amounts.", fine=True)
     return "\n\n".join(f"{heading}\n" + "\n".join(lines) for heading, lines in ((WRITTEN_HEADING, written), (DONE_HEADING, done)) if lines)
 
 

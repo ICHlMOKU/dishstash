@@ -168,8 +168,9 @@ def record(method: str, path: str, status: int, who: str | None, *, known: dict[
         path = re.sub(r"/(invites|shared)/[\w-]+", r"/\1/…", path)  # the code in a link lets anyone in
         if status == 401 and not who:
             reason = reason or "not signed in"
-        log.warning("%s: %s %s failed (%s)\n%s", who or "Someone", method, path, status,
-                    "\n".join(part for part in (reason, under) if part))
+        said = reason.partition("\n")
+        log.warning("%s: %s\n%s", who or "Someone", said[0] or "the server couldn't do what was asked",
+                    "\n".join(part for part in (said[2], f"{method} {path} failed ({status})", under) if part))
         return
     words = describe(method, path)
     if words:

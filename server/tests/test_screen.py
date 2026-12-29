@@ -167,7 +167,7 @@ def test_the_talk_is_put_right_before_the_ai_reads_it(watching, monkeypatch):
 def test_a_talk_no_ai_answered_about_isnt_saved_as_a_recipe_without_ingredients(watching, monkeypatch):
     """Issue #2: "today we make a dip" became 11 steps and no ingredients."""
     def down(*args, **kwargs):
-        raise ai.AIUnavailable("Claude: couldn't reach Claude (ReadTimeout)")
+        raise ai.AIUnavailable("Claude: Claude gave no answer within 160 seconds")
 
     noted = []
     monkeypatch.setattr(ai, "_chat", down)

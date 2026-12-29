@@ -174,15 +174,26 @@ final _settings = {
 };
 
 final _serverLog = [
-  {'id': 1, 'time': '2026-12-18T03:39:24+10:00', 'level': 'info', 'source': 'server',
-    'message': 'Dishstash server 1.4.1-5628e90 started; data in /data, videos in /videos'},
-  {'id': 2, 'time': '2026-12-18T03:44:02+10:00', 'level': 'info', 'source': 'settings', 'message': 'Tested Ollama: working, saved and switched on'},
-  {'id': 3, 'time': '2026-12-18T03:52:54+10:00', 'level': 'warning', 'source': 'settings',
+  {'id': 1, 'time': '2026-12-18T03:39:24.000+10:00', 'level': 'info', 'source': 'Server',
+    'message': 'Dishstash server 1.31.0 started; data in /data, videos in /videos'},
+  {'id': 2, 'time': '2026-12-18T03:44:02.000+10:00', 'level': 'info', 'source': 'Settings', 'message': 'Tested Ollama: working, saved and switched on'},
+  {'id': 3, 'time': '2026-12-18T03:52:54.000+10:00', 'level': 'warning', 'source': 'Settings',
     'message': 'Testing Google Gemini failed: Google Gemini answered with an error (400): model not found'},
-  {'id': 4, 'time': '2026-12-18T03:53:09+10:00', 'level': 'warning', 'source': 'request',
-    'message': 'Sam: POST /api/settings/ai/gemini/test failed (400)\nmodel not found\nGoogle Pixel · 1.2 s'},
-  {'id': 5, 'time': '2026-12-18T03:58:31+10:00', 'level': 'info', 'source': 'jobs',
-    'message': 'Saved "Garlic noodles" (recipe 24) for Sam: read by the AI, video kept\n9 ingredients · 6 steps · serves 2 · 38.2 s in all'},
+  {'id': 4, 'time': '2026-12-18T03:54:00.100+10:00', 'level': 'info', 'source': 'Saving', 'task': 'save-b',
+    'message': 'Saving a link for Alex\nhttps://www.facebook.com/reel/1234567890'},
+  {'id': 5, 'time': '2026-12-18T03:56:51.100+10:00', 'level': 'warning', 'source': 'Saving', 'task': 'save-b', 'result': 'failed',
+    'message': "Couldn't save a link for Alex\nThe AI didn't answer, so nothing was saved. Try again in a moment.\nhttps://www.facebook.com/reel/1234567890\nStopped after 171.0 s"},
+  {'id': 6, 'time': '2026-12-18T03:57:53.000+10:00', 'level': 'info', 'source': 'Saving', 'task': 'save-a',
+    'message': 'Saving a link for Sam\nhttps://www.instagram.com/reel/noodles'},
+  {'id': 7, 'time': '2026-12-18T03:57:56.400+10:00', 'level': 'info', 'source': 'Video', 'task': 'save-a', 'message': 'Saved the video from its link: 7.7 MB'},
+  {'id': 8, 'time': '2026-12-18T03:58:10.900+10:00', 'level': 'info', 'source': 'Post', 'task': 'save-a',
+    'message': 'Video speech: 1,204 characters, language en\n58 s of video listened to in 14.4 s'},
+  {'id': 9, 'time': '2026-12-18T03:58:14.900+10:00', 'level': 'warning', 'source': 'AI', 'task': 'save-a',
+    'message': "ChatGPT (gpt-5-mini) didn't answer: ChatGPT is out of quota or busy right now\nreading a recipe · after 4.0 s · asking Ollama next"},
+  {'id': 10, 'time': '2026-12-18T03:58:30.100+10:00', 'level': 'info', 'source': 'AI', 'task': 'save-a',
+    'message': 'Answered by Ollama (gemma3:4b) in 15.2 s\nreading a recipe'},
+  {'id': 11, 'time': '2026-12-18T03:58:31.200+10:00', 'level': 'info', 'source': 'Saving', 'task': 'save-a', 'result': 'saved',
+    'message': 'Saved "Garlic noodles" (recipe 24) for Sam\nRead by the AI, video kept\n9 ingredients · 6 steps · serves 2 · 38.2 s in all'},
 ];
 
 final _folders = [
@@ -572,8 +583,8 @@ http.Client _fakeServer() {
     } else if (path == '/api/logs') {
       final since = int.tryParse(request.url.queryParameters['since'] ?? '0') ?? 0;
       body = {
-        'lines': since == 0 ? _serverLog : <Object>[], 'last': 5,
-        'about': {'Server': 'Dishstash 1.14.2, up 3 days', 'AIs': 'ChatGPT (gpt-5-mini), Ollama (gemma3:4b)', 'Kept': '42 recipes, 31 videos (1.8 GB)', 'Disk': '212 GB free'},
+        'lines': since == 0 ? _serverLog : <Object>[], 'last': 11,
+        'about': {'Server': 'Dishstash 1.31.0, up 3 days', 'AIs': 'ChatGPT (gpt-5-mini), Ollama (gemma3:4b)', 'Kept': '42 recipes, 31 videos (1.8 GB)', 'Disk': '212 GB free'},
       };
     } else if (path == '/api/auth/status') {
       body = _memberSettings != null
@@ -1619,12 +1630,34 @@ void main() {
     final state = _state();
     await tester.pumpWidget(_app(state, const LogsScreen()));
     await _shoot(tester, '12_logs');
-    expect(find.textContaining('Testing Google Gemini failed'), findsOneWidget);
     expect(find.textContaining('9 ingredients · 6 steps'), findsOneWidget, reason: 'details under the line');
+    expect(find.textContaining('212 GB free'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('log-about')));
+    await _settle(tester);
     expect(find.textContaining('212 GB free'), findsOneWidget, reason: 'what the server is, above its log');
+    await tester.tap(find.byKey(const ValueKey('log-about')));
+    await _settle(tester);
+    // saving a recipe is one entry; its steps are a tap away
+    expect(find.text('Not saved'), findsOneWidget);
+    expect(find.textContaining('Answered by Ollama'), findsNothing);
+    await tester.tap(find.text('5 steps'));
+    await _settle(tester);
+    await _shoot(tester, '12_logs_steps');
+    expect(find.textContaining('Answered by Ollama'), findsOneWidget);
+    expect(find.text('+37.1 s'), findsOneWidget);
+    await tester.tap(find.text('5 steps'));
+    await _settle(tester);
+    await tester.enterText(find.byKey(const ValueKey('log-search')), 'gemini');
+    await _settle(tester);
+    expect(find.textContaining('Testing Google Gemini failed'), findsOneWidget);
+    expect(find.textContaining('Garlic noodles'), findsNothing);
+    await tester.enterText(find.byKey(const ValueKey('log-search')), '');
+    await _settle(tester);
     await tester.tap(find.text('Problems'));
     await _settle(tester);
     expect(find.textContaining('Tested Ollama'), findsNothing);
+    expect(find.textContaining('Garlic noodles'), findsNothing, reason: 'saved, whatever happened on the way');
+    expect(find.text('Not saved'), findsOneWidget);
     await _finish(tester, state);
   });
 

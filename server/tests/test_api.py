@@ -915,6 +915,7 @@ def test_the_server_log_is_kept_for_the_app_and_hides_keys(clients):
     assert any("/videos/gone.mp4" in t and line["level"] == "warning" for t, line in zip(texts, lines))
     assert not any("777777" in t for t in texts)
     refused = next(line for line in lines if "GET /api/recipes/999999 failed (404)" in line["message"])
+    assert not refused["message"].startswith("Sam: GET")  # the reason comes first
     assert refused["level"] == "warning" and refused["message"].startswith("Sam: ")
     assert "Google Pixel · 0." in refused["message"] and len(refused["message"].split("\n")) == 3  # the reason, then the phone
     assert not any("/api/lists/1" in t for t in texts)  # requests that worked are left out
@@ -1301,8 +1302,8 @@ def test_the_server_log_names_who_changed_what(clients):
     assert "Sam wrote a new recipe" in joined
     assert f"Sam edited recipe {recipe['id']} \"Log soup\"" in joined
     assert f"Sam deleted recipe {recipe['id']} \"Log soup 2\"" in joined
-    assert "Importing pasted text for Sam" in joined
-    assert "Import for Sam failed:" in joined
+    assert "Saving pasted text for Sam" in joined
+    assert "Couldn't save pasted text for Sam\n" in joined
     # a password that isn't accepted: what's wrong with it, never the password
     assert owner.post("/api/users", json={"username": "x", "password": ["my-secret-pw"]}).status_code == 422
     assert owner.post("/api/invites/code-from-a-link/accept").status_code == 404

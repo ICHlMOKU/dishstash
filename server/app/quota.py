@@ -19,8 +19,10 @@ log = logging.getLogger("dishstash.quota")
 _ai_ok = contextvars.ContextVar("ai_ok", default=True)
 _videos_ok = contextvars.ContextVar("videos_ok", default=True)
 _ai_used = contextvars.ContextVar("ai_used", default=False)
+_how_read = contextvars.ContextVar("how_read", default="read without AI")  # the recipe itself, not only the video's screen
 _whose: contextvars.ContextVar[int | None] = contextvars.ContextVar("whose", default=None)  # whose import it is
 _taken: contextvars.ContextVar[str] = contextvars.ContextVar("taken", default="")  # the day its one AI use was taken
+_worth_a_look = contextvars.ContextVar("worth_a_look", default=False)  # something went less well than it should
 _notes: contextvars.ContextVar[tuple] = contextvars.ContextVar("notes", default=())
 
 
@@ -124,9 +126,11 @@ def begin_import(user_id: int) -> None:
     _ai_ok.set(refusal is None)
     _videos_ok.set(not full)
     _ai_used.set(False)
+    _how_read.set("read without AI")
     _whose.set(user_id)
     _taken.set("")
     _notes.set(())
+    _worth_a_look.set(False)
     if refusal or full:
         person = _person(user_id)
         log.info(
@@ -174,7 +178,23 @@ def ai_was_used() -> bool:
     return _ai_used.get()
 
 
-def note(text: str) -> None:
+def recipe_was(how: str) -> None:
+    _how_read.set(how)
+
+
+def how_read() -> str:
+    """Who read the recipe, for the log: an AI that looked at the video may still not have answered about the recipe."""
+    return _how_read.get()
+
+
+def worth_a_look() -> bool:
+    return _worth_a_look.get()
+
+
+def note(text: str, *, fine: bool = False) -> None:
+    """Something the import card says. [fine]: it's how it should be, nothing went wrong."""
+    if not fine:
+        _worth_a_look.set(True)
     if text not in _notes.get():
         _notes.set(_notes.get() + (text,))
 

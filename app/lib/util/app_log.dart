@@ -8,7 +8,7 @@ const String appVersion = String.fromEnvironment('APP_VERSION', defaultValue: 'd
 
 /// One line of the phone's log. The same problem logged again soon after is kept as one line with a [count].
 class LogLine {
-  LogLine(this.time, this.level, this.source, this.message, {this.count = 1, DateTime? first}) : first = first ?? time;
+  LogLine(this.time, this.level, this.source, this.message, {this.count = 1, DateTime? first, this.task = '', this.result = ''}) : first = first ?? time;
 
   factory LogLine.fromJson(Map<String, dynamic> json) {
     final time = DateTime.tryParse(json['time']?.toString() ?? '')?.toLocal() ?? DateTime.now();
@@ -19,6 +19,8 @@ class LogLine {
       json['message']?.toString() ?? '',
       count: (json['count'] as num?)?.toInt() ?? 1,
       first: DateTime.tryParse(json['first']?.toString() ?? '')?.toLocal(),
+      task: json['task']?.toString() ?? '',
+      result: json['result']?.toString() ?? '',
     );
   }
 
@@ -38,11 +40,15 @@ class LogLine {
 
   String get details => message.contains('\n') ? message.substring(message.indexOf('\n') + 1) : '';
 
+  /// The server's lines about saving one recipe carry the same task, and the one that ends it how it went.
+  final String task;
+  final String result;
+
   /// How many times it happened, from [first] to [time].
   final int count;
   final DateTime first;
 
-  bool get isProblem => level == 'warning' || level == 'error';
+  bool get isProblem => level == 'warning' || level == 'error' || level == 'critical';
 
   Map<String, dynamic> toJson() => {
         'time': time.toUtc().toIso8601String(),

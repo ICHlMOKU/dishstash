@@ -5,8 +5,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../native.dart';
 import '../state/app_state.dart';
+import '../theme.dart';
 import '../util/app_log.dart';
 import '../util/foreground.dart';
+import '../util/log_entries.dart';
 import '../widgets/common.dart';
 import 'guide_screen.dart';
 
@@ -22,6 +24,9 @@ class LogsScreen extends StatefulWidget {
 class _LogsScreenState extends State<LogsScreen> {
   bool _serverTab = true;
   bool _problemsOnly = false;
+  bool _savingOnly = false;
+  final _search = TextEditingController();
+  final Set<String> _open = {}; // the tasks whose steps are shown
   final List<LogLine> _server = [];
   int _last = 0;
   String? _started;
@@ -50,6 +55,7 @@ class _LogsScreenState extends State<LogsScreen> {
   @override
   void dispose() {
     _refresh?.cancel();
+    _search.dispose();
     super.dispose();
   }
 
@@ -87,27 +93,43 @@ class _LogsScreenState extends State<LogsScreen> {
     }
   }
 
-  List<LogLine> get _shown {
-    final lines = _serverTab ? _server : AppLog.lines;
-    return lines.where((line) => !_problemsOnly || line.isProblem).toList().reversed.toList();
+  List<LogEntry> get _shown {
+    final asked = _search.text.trim();
+    return [
+      for (final entry in logEntries(_serverTab ? _server : AppLog.lines))
+        if ((!_problemsOnly || entry.isProblem) && (!_serverTab || !_savingOnly || entry.isTask) && (asked.isEmpty || entry.has(asked))) entry,
+    ];
   }
 
   /// The log as text, newest line first like on screen: an app that cuts a long message short (seen 18 Dec: a
   /// shared log arrived cut off at 5:18 am, its newest lines lost) then drops the oldest lines, not the newest.
-  String _asText() {
+  String _asText([List<LogEntry>? only]) {
     final title = _serverTab ? 'Dishstash server log' : 'Dishstash $appVersion phone log';
     final about = (_serverTab ? _about : AppLog.facts.value).entries.map((fact) => '${fact.key}: ${fact.value}').join('\n');
-    return '$title, newest first\n$about\n\n${_shown.map((line) => line.asText()).join('\n')}';
+    return '$title, newest first\n$about\n\n${(only ?? _shown).map((entry) => entry.asText()).join('\n')}';
   }
 
-  Future<void> _copy() async {
-    await Clipboard.setData(ClipboardData(text: _asText()));
-    if (mounted) showMessage(context, 'Log copied.');
+  /// The whole log, or [only] one thing in it to send to whoever helps.
+  Future<void> _copy([LogEntry? only]) async {
+    await Clipboard.setData(ClipboardData(text: _asText(only == null ? null : [only])));
+    if (mounted) showMessage(context, only == null ? 'Log copied.' : 'Copied, with its steps.');
   }
 
   Future<void> _clearPhone() async {
     await AppLog.clear();
     if (mounted) setState(() {});
+  }
+
+  Widget _row(LogEntry entry) {
+    if (!entry.isTask) return _LogRow(line: entry.head);
+    final task = entry.head.task;
+    return _TaskRow(
+      key: ValueKey('task-$task'),
+      entry: entry,
+      open: _open.contains(task),
+      onTap: () => setState(() => _open.contains(task) ? _open.remove(task) : _open.add(task)),
+      onCopy: () => _copy(entry),
+    );
   }
 
   @override
@@ -148,12 +170,34 @@ class _LogsScreenState extends State<LogsScreen> {
                   )
                 else
                   Expanded(child: Text('This phone', style: theme.textTheme.titleMedium)),
-                const SizedBox(width: 10),
-                FilterChip(
-                  label: const Text('Problems'),
-                  selected: _problemsOnly,
-                  onSelected: (value) => setState(() => _problemsOnly = value),
-                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: TextField(
+              key: const ValueKey('log-search'),
+              controller: _search,
+              onChanged: (_) => setState(() {}),
+              textInputAction: TextInputAction.search,
+              decoration: fieldDecoration(
+                context,
+                hint: 'Search the log',
+                prefix: const Icon(Icons.search_rounded),
+                suffix: _search.text.isEmpty
+                    ? null
+                    : IconButton(tooltip: 'Clear the search', onPressed: () => setState(_search.clear), icon: const Icon(Icons.close_rounded)),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Wrap(
+              spacing: 8,
+              children: [
+                FilterChip(label: const Text('Problems'), selected: _problemsOnly, onSelected: (value) => setState(() => _problemsOnly = value)),
+                if (_serverTab)
+                  FilterChip(label: const Text('Saved recipes'), selected: _savingOnly, onSelected: (value) => setState(() => _savingOnly = value)),
               ],
             ),
           ),
@@ -192,7 +236,7 @@ class _LogsScreenState extends State<LogsScreen> {
                         const SizedBox(height: 120),
                         EmptyState(
                           icon: Icons.receipt_long_outlined,
-                          title: _problemsOnly ? 'No problems' : 'Nothing logged yet',
+                          title: _search.text.trim().isNotEmpty ? 'Nothing found' : _problemsOnly ? 'No problems' : 'Nothing logged yet',
                           message: _serverTab
                               ? 'What people do, imports step by step, AI answers, sign-ins and failed requests show up here.'
                               : 'What you do in the app, what hands-free hears, timers, the network and anything that went wrong show up here.',
@@ -204,7 +248,7 @@ class _LogsScreenState extends State<LogsScreen> {
                       itemCount: shown.length + 1,
                       separatorBuilder: (context, index) => index == 0 ? const SizedBox(height: 4) : const Divider(height: 1),
                       itemBuilder: (context, index) => index > 0
-                          ? _LogRow(line: shown[index - 1])
+                          ? _row(shown[index - 1])
                           : ValueListenableBuilder<Map<String, String>>(
                               valueListenable: AppLog.facts,
                               builder: (context, facts, _) => _About(facts: _serverTab ? _about : facts),
@@ -227,22 +271,42 @@ class _LogsScreenState extends State<LogsScreen> {
 }
 
 /// What the log is from: versions, phone, network, AIs, disk. It goes along when the log is copied or shared.
-class _About extends StatelessWidget {
+/// One line until it's tapped, so the log itself is what you see first.
+class _About extends StatefulWidget {
   const _About({required this.facts});
 
   final Map<String, String> facts;
 
   @override
+  State<_About> createState() => _AboutState();
+}
+
+class _AboutState extends State<_About> {
+  bool _open = false;
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final facts = widget.facts;
     if (facts.isEmpty) return const SizedBox.shrink();
-    return Container(
+    return Material(
       key: const ValueKey('log-about'),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(color: theme.colorScheme.surfaceContainerLow, borderRadius: BorderRadius.circular(14)),
-      child: Column(
+      color: theme.colorScheme.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(14),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => setState(() => _open = !_open),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          child: Column(
         children: [
-          for (final fact in facts.entries)
+          Row(
+            children: [
+              Expanded(child: Text(facts.values.first, style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w800))),
+              Icon(_open ? Icons.expand_less_rounded : Icons.expand_more_rounded, size: 20, color: theme.colorScheme.onSurfaceVariant),
+            ],
+          ),
+          if (_open) for (final fact in facts.entries.skip(1))
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 2),
               child: Row(
@@ -253,6 +317,125 @@ class _About extends StatelessWidget {
                 ],
               ),
             ),
+        ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+const _amber = Color(0xFFC77A00);
+
+String _clock(DateTime t) {
+  final now = DateTime.now();
+  String two(int n) => n.toString().padLeft(2, '0');
+  final sameDay = t.year == now.year && t.month == now.month && t.day == now.day;
+  return '${sameDay ? '' : '${t.day}/${t.month} '}${two(t.hour)}:${two(t.minute)}:${two(t.second)}';
+}
+
+class _Badge extends StatelessWidget {
+  const _Badge(this.words, this.color);
+
+  final String words;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        decoration: BoxDecoration(color: color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(6)),
+        child: Text(words, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: color)),
+      );
+}
+
+/// Saving one recipe: how it went, and a tap away everything that happened on the way.
+class _TaskRow extends StatelessWidget {
+  const _TaskRow({super.key, required this.entry, required this.open, required this.onTap, required this.onCopy});
+
+  final LogEntry entry;
+  final bool open;
+  final VoidCallback onTap;
+  final VoidCallback onCopy;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final good = theme.brightness == Brightness.dark ? const Color(0xFFA9C76B) : const Color(0xFF3F6B1F);
+    final (words, color) = switch (entry.result) {
+      'saved' => ('Saved', good),
+      'check' => ('Check it', _amber),
+      'already' => ('Already saved', scheme.onSurfaceVariant),
+      'failed' => ('Not saved', scheme.error),
+      _ => ('Saving…', scheme.onSurfaceVariant),
+    };
+    final small = theme.textTheme.bodySmall?.copyWith(fontSize: 12, height: 1.4, color: scheme.onSurfaceVariant);
+    final steps = entry.steps;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    _Badge(words, color),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text(_clock(entry.head.time), style: theme.textTheme.bodySmall)),
+                    Text(steps.length == 1 ? '1 step' : '${steps.length} steps', style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w700)),
+                    Icon(open ? Icons.expand_less_rounded : Icons.expand_more_rounded, size: 20, color: scheme.onSurfaceVariant),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(entry.head.title, style: theme.textTheme.bodyMedium?.copyWith(fontSize: 14.5, height: 1.4, fontWeight: FontWeight.w700)),
+                if (entry.head.details.isNotEmpty) Text(entry.head.details, style: small),
+              ],
+            ),
+          ),
+          if (open) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+              decoration: BoxDecoration(color: scheme.surfaceContainerLow, borderRadius: BorderRadius.circular(14)),
+              child: Column(
+                children: [
+                  for (final step in steps)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SizedBox(width: 62, child: Text(entry.after(step), style: small?.copyWith(fontWeight: FontWeight.w700))),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                SelectableText(
+                                  step.title,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    fontSize: 13,
+                                    height: 1.4,
+                                    fontWeight: step.isProblem ? FontWeight.w700 : null,
+                                    color: step.isProblem ? _amber : scheme.onSurface,
+                                  ),
+                                ),
+                                if (step.details.isNotEmpty) SelectableText(step.details, style: small),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            TextButton.icon(onPressed: onCopy, icon: const Icon(Icons.copy_rounded, size: 18), label: const Text('Copy this one')),
+          ],
         ],
       ),
     );
@@ -268,24 +451,12 @@ class _LogRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final Color color;
-    switch (line.level) {
-      case 'error':
-      case 'critical':
-        color = scheme.error;
-      case 'warning':
-        color = const Color(0xFFC77A00);
-      default:
-        color = scheme.onSurfaceVariant;
-    }
-    final now = DateTime.now();
-    String two(int n) => n.toString().padLeft(2, '0');
-    String clock(DateTime t) {
-      final sameDay = t.year == now.year && t.month == now.month && t.day == now.day;
-      return '${sameDay ? '' : '${t.day}/${t.month} '}${two(t.hour)}:${two(t.minute)}:${two(t.second)}';
-    }
-
-    final time = line.count > 1 ? '${clock(line.first)} – ${clock(line.time)}' : clock(line.time);
+    final color = switch (line.level) {
+      'error' || 'critical' => scheme.error,
+      'warning' => _amber,
+      _ => scheme.onSurfaceVariant,
+    };
+    final time = line.count > 1 ? '${_clock(line.first)} – ${_clock(line.time)}' : _clock(line.time);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 10),
       child: Column(
@@ -293,12 +464,10 @@ class _LogRow extends StatelessWidget {
         children: [
           Row(
             children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                decoration: BoxDecoration(color: color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(6)),
-                child: Text(line.level.toUpperCase(), style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: color, letterSpacing: 0.4)),
-              ),
-              const SizedBox(width: 8),
+              if (line.isProblem) ...[
+                _Badge(line.level == 'warning' ? 'Problem' : 'Error', color),
+                const SizedBox(width: 8),
+              ],
               Text(time, style: theme.textTheme.bodySmall),
               if (line.count > 1) ...[
                 const SizedBox(width: 6),

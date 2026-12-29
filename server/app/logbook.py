@@ -1,7 +1,11 @@
 """The server's log: what it did and what went wrong.
 
-Every line goes to three places: the container log (as before), the file /data/logs/dishstash.log (kept across
-restarts, five files of 1 MB), and the last 2,000 lines in memory, which the app shows in Settings → Logs.
+Every line goes to three places: the container log (as before), the file /data/logs/dishstash.log (five files of 1 MB),
+and the last 2,000 lines the app shows in Settings → Logs. Those are kept in /data/logs/recent.jsonl too, so they are
+still there after the server was updated or restarted.
+
+Everything written while one recipe is being saved belongs together: the lines carry the same task, and the line that ends
+it says how it went (RESULTS). The app shows such a task as one entry, with its lines as the steps under it.
 
 Kept: everything Dishstash writes itself (imports, which AI answered and how long it took, nutrition, sign-ins,
 grocery adds), every request that failed, with who asked and the reason (the busy polling and health checks that
@@ -12,6 +16,9 @@ the lines under it are the details. API keys and sign-in cookies are hidden if o
 from __future__ import annotations
 
 import collections
+import contextlib
+import contextvars
+import json
 import logging
 import re
 import secrets
@@ -22,6 +29,9 @@ from logging.handlers import RotatingFileHandler
 from . import db
 
 KEEP = 2000
+# how a task ended: all fine, saved but worth a look, it was there already, or nothing came of it
+RESULTS = ("saved", "check", "already", "failed")
+STOPPED = "The server was restarted before this was finished. Save the link again."
 FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 
 _SECRETS = re.compile(
@@ -48,12 +58,74 @@ class _HidingFormatter(logging.Formatter):
         return hide_secrets(super().format(record))
 
 
+_SOURCES = {"jobs": "Saving", "import": "Saving", "social": "Post", "videos": "Video", "screen": "Video", "web": "Web page", "ocr": "Photo",
+            "ai": "AI", "moments": "Video steps", "speech": "Reading aloud", "logins": "Sign-in", "accounts": "People", "setup": "Server",
+            "activity": "Activity", "push": "Reminders", "ask": "Questions", "quota": "Limits", "shopping": "Groceries"}
+
+
 def _source(name: str) -> str:
-    if name == "uvicorn.access":
-        return "request"
+    """The part of Dishstash a line is about, in a word anyone knows."""
     if name.startswith("uvicorn"):
-        return "server"
-    return name.removeprefix("dishstash.").removeprefix("dishstash") or "server"
+        return "Request" if name == "uvicorn.access" else "Server"
+    part = name.removeprefix("dishstash").removeprefix(".")
+    return _SOURCES.get(part) or part.capitalize() or "Server"
+
+
+_task: contextvars.ContextVar[str] = contextvars.ContextVar("task", default="")
+
+
+@contextlib.contextmanager
+def task(name: str):
+    """Everything logged inside belongs to this task."""
+    before = _task.set(name)
+    try:
+        yield
+    finally:
+        _task.reset(before)
+
+
+def current_task() -> str:
+    return _task.get()
+
+
+def _stamp(at: float | None = None) -> str:
+    moment = datetime.now() if at is None else datetime.fromtimestamp(at)
+    return moment.astimezone().isoformat(timespec="milliseconds")
+
+
+def _read_back(path) -> list[dict]:
+    lines = []
+    try:
+        for text in path.read_text(encoding="utf-8", errors="replace").split("\n"):
+            try:
+                line = json.loads(text)
+            except ValueError:  # half a line, from a server that was switched off while writing it
+                continue
+            if isinstance(line, dict) and all(isinstance(line.get(key), str) for key in ("time", "level", "source", "message")):
+                lines.append(line)
+    except OSError:
+        pass
+    return lines
+
+
+_TEXT_LINE = re.compile(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d),(\d{3}) ([A-Z]+) ([\w.]+): (.*)")
+
+
+def _from_text(path) -> list[dict]:
+    """The lines of the text file, for the first start with a server that keeps recent.jsonl."""
+    lines: list[dict] = []
+    try:
+        texts = path.read_text(encoding="utf-8", errors="replace").split("\n")
+    except OSError:
+        return []
+    for text in texts:
+        found = _TEXT_LINE.fullmatch(text)
+        if found:
+            when = datetime.strptime(f"{found[1]}.{found[2]}", "%Y-%m-%d %H:%M:%S.%f")
+            lines.append({"time": _stamp(when.timestamp()), "level": found[3].lower(), "source": _source(found[4]), "message": found[5]})
+        elif lines and text:
+            lines[-1]["message"] += f"\n{text}"
+    return lines
 
 
 class Ring(logging.Handler):
@@ -66,32 +138,67 @@ class Ring(logging.Handler):
         self._next = 1
         self.started = secrets.token_hex(4)
         self.setFormatter(_HidingFormatter("%(message)s"))
+        self._kept: RotatingFileHandler | None = None
+
+    def keep_in(self, folder) -> None:
+        """Reads back what was logged before the server restarted, and writes every line from now on."""
+        path = folder / "recent.jsonl"
+        older = [file for file in (folder / "recent.jsonl.1", path) if file.exists()]
+        lines = [line for file in older for line in _read_back(file)] if older else _from_text(folder / "dishstash.log")
+        kept = RotatingFileHandler(path, maxBytes=1_500_000, backupCount=1, encoding="utf-8")
+        kept.setFormatter(logging.Formatter("%(message)s"))
+        with self._guard:
+            now = list(self.lines)
+            self.lines.clear()
+            self._next = 1
+            self._kept = kept
+            for line in lines[-self.lines.maxlen:]:
+                self._add(line, write=not older)
+            ended = {line["task"] for line in self.lines if line.get("task") and line.get("result")}
+            for name in dict.fromkeys(line["task"] for line in list(self.lines) if line.get("task")):
+                if name not in ended:
+                    began = next(line for line in self.lines if line.get("task") == name)
+                    self._add({"time": _stamp(), "level": "warning", "source": began["source"], "task": name, "result": "failed",
+                               "message": f"{began['message'].partition(chr(10))[0]}\n{STOPPED}"})
+            for line in now:
+                self._add(line)
+
+    def _add(self, line: dict, write: bool = True) -> None:
+        line["id"] = self._next
+        self._next += 1
+        self.lines.append(line)
+        if write and self._kept is not None:
+            self._kept.handle(logging.makeLogRecord({"msg": json.dumps({k: v for k, v in line.items() if k != "id"}, ensure_ascii=False)}))
 
     @property
     def last(self) -> int:
         return self._next - 1
 
     def emit(self, record: logging.LogRecord) -> None:
+        if record.name == "uvicorn.error" and record.levelno < logging.WARNING:
+            return  # "Waiting for application startup." and the like, at every start; Dishstash says itself that it started
         try:
             message = self.format(record)
         except Exception:  # a line that can't be formatted must never break the request that logged it
             return
         line = {
-            "time": datetime.fromtimestamp(record.created).astimezone().isoformat(timespec="seconds"),
+            "time": _stamp(record.created),
             "level": record.levelname.lower(),
             "source": _source(record.name),
             "message": message,
         }
+        if _task.get():
+            line["task"] = _task.get()
+            if getattr(record, "result", "") in RESULTS:
+                line["result"] = record.result
         with self._guard:
-            line["id"] = self._next
-            self._next += 1
-            self.lines.append(line)
+            self._add(line)
 
     def read(self, since: int = 0, problems_only: bool = False, limit: int = 500) -> list[dict]:
         with self._guard:
             lines = [line for line in self.lines if line["id"] > since]
         if problems_only:
-            lines = [line for line in lines if line["level"] in ("warning", "error", "critical")]
+            lines = [line for line in lines if line["level"] in ("warning", "error", "critical") or line.get("result") in ("check", "failed")]
         return lines[-limit:]
 
 
@@ -130,6 +237,7 @@ def setup() -> None:
         to_file = RotatingFileHandler(folder / "dishstash.log", maxBytes=1_000_000, backupCount=4, encoding="utf-8")
         to_file.setFormatter(_HidingFormatter(FORMAT))
         handlers.append(to_file)
+        ring.keep_in(folder)
     except OSError as exc:
         logging.getLogger("dishstash").warning("Can't write the log file in %s: %s", db.DATA_DIR / "logs", exc)
 

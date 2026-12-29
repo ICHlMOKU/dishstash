@@ -411,6 +411,8 @@ def _send(provider: Provider, method: str, url: str, timeout: float, **kwargs) -
         response = _request(provider, method, url, timeout, **kwargs)
     except (httpx.HTTPError, httpx.InvalidURL) as exc:
         kind = NoAnswer if isinstance(exc, httpx.TransportError) else AIUnavailable
+        if isinstance(exc, httpx.ReadTimeout):
+            raise kind(f"{provider.name} gave no answer within {timeout:.0f} seconds") from exc
         raise kind(f"couldn't reach {provider.name} ({exc.__class__.__name__})") from exc
     if response.status_code in DOWN_FOR_A_MOMENT:
         raise NoAnswer(f"{provider.name} answered with an error ({response.status_code}): {response.text[:300]}")
