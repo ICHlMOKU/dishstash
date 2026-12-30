@@ -24,7 +24,8 @@ jobs:
         run: |
           sign_in="http.extraheader=Authorization: Basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
           git -c "$sign_in" clone -q "https://github.com/${{ github.repository }}.wiki.git" /tmp/wiki
-          rsync -a --delete --exclude .git wiki/ /tmp/wiki/
+          # by content: a new version number makes a page no longer, and both copies are from this very second
+          rsync -a --checksum --delete --exclude .git wiki/ /tmp/wiki/
           message="Guide from ${GITHUB_SHA::7}: $(git log -1 --format=%s)"
           cd /tmp/wiki
           git config user.name "ICHlMOKU"
