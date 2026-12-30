@@ -33,7 +33,7 @@ void main() {
               {'id': 2, 'title': 'Banana bread', 'total_minutes': 70},
             ],
           '/api/recipes/1' => {'id': 1, 'title': 'Lemon pasta', 'ingredients': [{'text': '200g spaghetti'}]},
-          '/api/lists/1' => {'id': 1, 'items': [{'id': 5, 'name': 'Milk', 'checked': false}]},
+          '/api/lists/1' => {'id': 1, 'items': [{'id': 5, 'uid': 'aaa', 'name': 'Milk', 'checked': false}]},
           _ => {'ok': true},
         };
         return http.Response(jsonEncode(body), 200);
