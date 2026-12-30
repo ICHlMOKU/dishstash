@@ -329,26 +329,34 @@ def update_item(list_id: int, item_id: int, body: ItemUpdate, user=Depends(auth.
         if (body.checked is not None or body.was is not None) and not body.uid:
             # nothing says it's the same item: its number can have gone to another one, which can even be called the same
             raise HTTPException(409, "This version of the app is too old to tick things off. Update it, then tick this again.")
-        late = body.checked is not None and not _newest(user["id"], item["uid"], body)
-        if late:
+        told = _place(user["id"], item, body) if body.checked is not None else {}
+        if told:
             del changes["checked"]
         elif body.was is not None and body.was != item["name"]:  # from before, and it is called something else by now
             raise HTTPException(409, "That item was changed meanwhile.")
         if changes:
             db.execute(f"UPDATE grocery_items SET {', '.join(f'{name} = ?' for name in changes)} WHERE id = ?", (*changes.values(), item["id"]))
             store.touch_list(list_id)
-    return {"ok": True, **({"newer": True} if late else {})}
+    return {"ok": True, **told}
 
 
-def _newest(user_id: int, uid: str, body: ItemUpdate) -> bool:
-    """Whether this phone or browser hasn't sent this tick, or a newer one for this item, already. Only its own ticks have an
-    order; between two shoppers the one that arrives last counts. A version before 1.35 doesn't say."""
+def _place(user_id: int, item, body: ItemUpdate) -> dict:
+    """What there is to tell when this tick isn't to be used: this phone or browser has sent it already, or a newer one for this
+    item. Only its own ticks have an order; between two shoppers the one that arrives last counts. A version before 1.35
+    doesn't say. Empty when it's the newest."""
     if not body.device or body.seq is None:
-        return True
-    if body.old and db.one("SELECT 1 FROM ticks WHERE user_id = ? AND item = ? AND seq >= ? AND device <> ?", (user_id, uid, body.seq, body.device)):
-        return False  # a browser that can't save has another name every time, so for these every tick of this person since counts
-    return db.execute("INSERT INTO ticks (user_id, device, item, seq) VALUES (?, ?, ?, ?) ON CONFLICT(user_id, device, item) "
-                      "DO UPDATE SET seq = excluded.seq WHERE excluded.seq > seq", (user_id, body.device, uid, body.seq)).rowcount > 0
+        return {}
+    seqs = {row["device"]: row["seq"] for row in db.all_rows("SELECT device, seq FROM ticks WHERE user_id = ? AND item = ?", (user_id, item["uid"]))}
+    last = seqs.pop(body.device, 0)
+    if body.seq <= last:  # with the number it has to be above: a browser that couldn't save how far it had counted finds out by this
+        return {"newer": True, "seq": last, "checked": bool(item["checked"])}
+    if body.old and body.seq in seqs.values():
+        return {"newer": True}  # a browser that can't save has another name every time the page is opened: it's the very same tick
+    if body.old and seqs and bool(item["checked"]) != body.checked:
+        return {"unsure": True}  # ticked on something else too, and only the two clocks could tell what came first: the person looks
+    db.execute("INSERT INTO ticks (user_id, device, item, seq) VALUES (?, ?, ?, ?) ON CONFLICT(user_id, device, item) DO UPDATE SET seq = excluded.seq",
+               (user_id, body.device, item["uid"], body.seq))
+    return {}
 
 
 def _the_item(list_id: int, item_id: int, uid: str | None):

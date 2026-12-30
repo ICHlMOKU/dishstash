@@ -150,14 +150,15 @@ class AppState extends ChangeNotifier {
   Future<TickSent> _sendTick(Map<String, dynamic> tick, {required bool late}) async {
     if (!signedIn) return TickSent.noConnection;
     try {
-      await api.put('/api/lists/${tick['list']}/items/${tick['item']}', {'checked': tick['checked'], for (final key in ['uid', 'device', 'seq', 'old', if (late) 'was']) key: ?tick[key]});
+      final told = await api.put('/api/lists/${tick['list']}/items/${tick['item']}', {'checked': tick['checked'], for (final key in ['uid', 'device', 'seq', 'old', if (late) 'was']) key: ?tick[key]});
+      if (told is Map && told['unsure'] == true) return TickSent.unsure;
+      if (told is Map && told['newer'] == true && told['seq'] is int) return TickSent.newer(told['seq'] as int, told['checked'] == true);
       return TickSent.done;
     } on ApiException catch (e) {
-      if (e.unreachable || e.status == 401) return TickSent.noConnection;
-      if (e.temporary) {
-        kept.pause = e.wait;
-        return TickSent.later;
-      }
+      if (e.status == 401) return TickSent.noConnection;
+      if (e.unreachable) return TickSent.noAnswer;
+      if (e.status == 429) return TickSent.later(e.wait);
+      if (e.temporary) return TickSent.trouble;
       AppLog.info("A tick wasn't used: ${e.message}", details: '${tick['was'] ?? ''}');
       return TickSent.gone;
     }

@@ -449,12 +449,12 @@ def test_nothing_is_saved_in_between_and_lost(server, monkeypatch, moment, fails
     before = recipe("Before")
     real, refused = getattr(backup, moment), []
 
-    def with_others(*what):
+    def with_others(*what, **how):
         for call in (lambda: recipe("Between"), lambda: db.one("SELECT 1")):
             with pytest.raises(db.Restored) as why:
                 elsewhere(call)
             refused.append(str(why.value))
-        done = real(*what)
+        done = real(*what, **how)
         if fails:
             raise backup.ImportProblem("no")
         return done
@@ -639,6 +639,7 @@ def test_a_second_restore_that_waited_for_the_first(server, app_module, monkeypa
     monkeypatch.setattr(backup, "_restore", hold_the_first)
     monkeypatch.setattr(backup, "restore", tell_of_the_second)
     monkeypatch.setattr(backup, "_swap", once)
+    prior = {(path := backup.save_upload(full)): path.read_bytes() for _ in range(backup.KEEP["uploaded"])}
     link = two.post("/api/backups/upload").json()["url"]
 
     def second():
@@ -657,9 +658,104 @@ def test_a_second_restore_that_waited_for_the_first(server, app_module, monkeypa
         assert (first.status_code, then.status_code, titles) == (400, 200, ["Only in the second"])
         return
     assert (first.status_code, then.status_code, titles) == (200, 503, [])
-    assert then.headers["retry-after"] and kinds.count("before-restore") == 1 and "uploaded" not in kinds
+    assert then.headers["retry-after"] and kinds.count("before-restore") == 1
+    assert {path: path.read_bytes() for path in prior} == prior and kinds.count("uploaded") == len(prior)  # the refused one took no place
     assert client_of(app_module, 1).post(f"/api/backups/{full.name}/restore").status_code == 200  # signed in again
     assert [r["title"] for r in db.all_rows("SELECT title FROM recipes")] == ["Only in the second"]
+
+
+def test_an_uploaded_backup_takes_a_place_once_it_is_restored(server, app_module, monkeypatch):
+    source = backup.make_backup("manual")
+    prior = [backup.save_upload(source) for _ in range(backup.KEEP["uploaded"])]
+
+    def upload() -> tuple[int, dict]:
+        boss = client_of(app_module, 1)
+        said = boss.post(boss.post("/api/backups/upload").json()["url"], files={"file": ("snapshot.db", source.read_bytes())}, headers={"accept": "application/json"})
+        return said.status_code, said.json()
+
+    with monkeypatch.context() as broken:
+        broken.setattr(backup, "_swap", lambda source: (_ for _ in ()).throw(backup.ImportProblem("no")))
+        assert upload()[0] == 400
+    now = {b["name"] for b in backup.list_backups() if b["kind"] in ("uploaded", "before-restore")}
+    assert now == {path.name for path in prior} and not list(backup.work_dir().iterdir())
+    assert upload() == (200, {"ok": True, "reconnect": [], "kept": True})
+    names = [b["name"] for b in backup.list_backups() if b["kind"] == "uploaded"]
+    assert len(names) == 3 and prior[0].name not in names and {prior[1].name, prior[2].name} < set(names)
+    # restored, but there's no room for the file itself: that isn't a restore that failed
+    recipe("Gone")
+    with monkeypatch.context() as broken:
+        broken.setattr(backup, "save_upload", lambda path: (_ for _ in ()).throw(OSError("no space left")))
+        assert upload() == (200, {"ok": True, "reconnect": [], "kept": False})
+    assert not db.all_rows("SELECT 1 FROM recipes")
+
+
+@pytest.mark.parametrize("where", ["opening", "half way"])
+def test_sign_ins_that_cant_be_tidied_dont_undo_a_restore(server, monkeypatch, where):
+    empty = backup.make_backup("manual")
+    for name in ("one", "two"):
+        person(name)
+    recipe("Before")
+    late = db.belonging(lambda: recipe("Stale job"))
+    swap, folder, swapped = backup._swap, logins.folder, []
+
+    class Broken:
+        def iterdir(self):
+            yield next(folder().iterdir())
+            raise OSError("the disk is gone")
+
+    def unavailable():
+        if not swapped:
+            return folder()
+        if where == "opening":
+            raise OSError("the disk is gone")
+        return Broken()
+
+    with monkeypatch.context() as broken:
+        broken.setattr(backup, "_swap", lambda source: (swap(source), swapped.append(1)))
+        broken.setattr(logins, "folder", unavailable)
+        backup.restore(empty)
+    elsewhere(late)
+    assert not db.all_rows("SELECT 1 FROM recipes")
+
+
+def test_no_way_back(server, monkeypatch):
+    """Restoring goes wrong half way, and so does putting back what was there. Then it doesn't say that nothing was changed."""
+    empty = backup.make_backup("manual")
+    recipe("Before")
+    late = db.belonging(lambda: recipe("Stale job"))
+    monkeypatch.setattr(backup, "time", types.SimpleNamespace(time=time.time, sleep=lambda s: None))
+    with monkeypatch.context() as broken:
+        broken.setattr(db, "init", lambda: (_ for _ in ()).throw(sqlite3.OperationalError("disk I/O error")))
+        broken.setattr(db, "reset_connection", lambda: (_ for _ in ()).throw(sqlite3.OperationalError("disk I/O error")))
+        with pytest.raises(backup.NoWayBack, match="Restart Dishstash"):
+            backup.restore(empty)
+    elsewhere(late)
+    assert not db.one("SELECT 1 FROM recipes WHERE title = 'Stale job'") and in_undo() == {"Before"}
+
+
+def test_a_backup_made_when_the_clock_was_put_back_isnt_the_one_to_go(server, monkeypatch):
+    class Earlier(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2020, 1, 1, 12)
+
+    made = [backup.make_backup("manual") for _ in range(backup.KEEP["manual"])]
+    monkeypatch.setattr(backup, "datetime", Earlier)
+    monkeypatch.setattr(backup, "_last_moment", datetime.min)
+    new = backup.make_backup("manual")
+    assert new.exists() and [path.exists() for path in made] == [False] + [True] * (len(made) - 1)
+
+
+def test_what_was_being_written_when_the_server_stopped_goes_at_the_start(server):
+    """A copy that isn't finished still has everyone's keys in it."""
+    kept = backup.make_backup("manual")
+    _, half = backup._reserve("auto")
+    half.write_text("keys")
+    before = backup.temp_file(".db")
+    beside = kept.with_name(kept.name + "-wal")
+    beside.write_text("")
+    backup._after_a_stop()
+    assert kept.exists() and not half.exists() and not before.exists() and not beside.exists()
 
 
 class Waiting:

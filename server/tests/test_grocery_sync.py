@@ -100,8 +100,14 @@ def test_a_tick_that_arrives_late_or_twice_changes_nothing(cook):
     # one from before 1.35 has a number from when it was made: what this person did since goes first, on whatever browser
     for device in ("phone", "a browser that couldn't save"):
         assert tick(cook, rice, True, 14, device=device, old=True, was="brown rice") == (False, True)
-    assert tick(cook, tea, False, 12, device="a browser that couldn't save", old=True) == (False, False)
-    assert tick(cook, tea, True, 12, device="another", old=True) == (False, True)  # that one again
+    for number in (1, 99):  # by the clock it's before or after what was ticked on the phone, but which clock is right?
+        said = cook.put(f"{cook.path}/items/{tea['id']}", json={"checked": False, "uid": tea["uid"], "device": "browser", "seq": number, "old": True, "was": "tea"})
+        assert said.json() == {"ok": True, "unsure": True} and next(i["checked"] for i in cook.items() if i["id"] == tea["id"])
+    assert tick(cook, tea, True, 12, device="browser", old=True) == (True, False)  # the same as it is: nothing to ask
+    assert tick(cook, tea, False, 12, device="another", old=True) == (True, True)  # that very one again, from a page opened anew
+    # how far this phone has to count, when it forgot
+    said = cook.put(f"{cook.path}/items/{tea['id']}", json={"checked": False, "uid": tea["uid"], "device": "browser", "seq": 5}).json()
+    assert said == {"ok": True, "newer": True, "seq": 12, "checked": True}
     # a version before 1.35 has no numbers
     assert cook.put(f"{cook.path}/items/{rice['id']}", json={"checked": True, "uid": rice["uid"]}).status_code == 200
     assert db.one("SELECT COUNT(*) AS n FROM ticks WHERE item = ?", (rice["uid"],))["n"] == 3

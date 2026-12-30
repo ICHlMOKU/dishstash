@@ -209,7 +209,7 @@ repaired();
 answers = [refuse(0)];
 await sendTicks(api);
 assert.deepEqual([waits().map((t) => t.checked), state()], [[false], [1, 1, false]]);
-await sendTicks(api);
+await later(16000);
 assert.deepEqual(state(), [0, 0, false]);
 
 // the page opened again, and two tabs ------------------------------------------------------------------------------------------
@@ -323,6 +323,65 @@ for (const from134 of [false, true]) {
 await atEveryMoment(() => put(waitingTick(rice), waitingTick(tea)), (a) => { store = shop(); return a.sendTicks(store); }, (b) => b.sendTicks(store), async () => {
   assert.deepEqual([[...store.has].sort(), waits()], [[[1, true], [2, true]], []]);
 });
+
+// one made by a clock that was ahead, and put right since: the next one is still above it, also after the page was opened again
+// and when the browser can't save
+for (const [cant, restart, sentFirst] of [[null, false, true], [null, true, true], [null, true, false], [full, false, true], [full, true, true], [full, true, false]]) {
+  saved.clear();
+  put({ ...waitingTick(rice), made: `${now + 60000}-0.5` });
+  store = shop();
+  if (cant) Object.assign(localStorage, { setItem: (key, value) => { cant(key); setItem(key, value); }, removeItem: (key) => { cant(key); removeItem(key); } });
+  let one = await page();
+  if (sentFirst) await one.sendTicks(store);
+  if (restart) one = await page();
+  await one.tick(store, 7, rice, false);
+  assert.deepEqual([store.has.get(1), one.waiting.get()], [false, 0]);
+  repaired();
+  await (await page()).sendTicks(store);
+  assert.deepEqual([store.has.get(1), waits()], [false, []]);
+}
+
+// one that never gets an answer doesn't hold up the others, and isn't asked for again and again
+for (const status of [0, 500]) {
+  saved.clear();
+  const one = await page();
+  await one.tick(nowhere, 7, rice, true);
+  await one.tick(nowhere, 7, tea, true);
+  store = shop();
+  let stuck = 0;
+  const net = { put: (path, body) => { if (path.endsWith('/1') && stuck >= 0) { stuck += 1; throw refuse(status); } return store.put(path, body); } };
+  for (let i = 0; i < 10; i += 1) await one.sendTicks(net); // as when something else is answered ten times
+  assert.deepEqual([store.arrived, waits().map((t) => t.was)], [[[2, true]], ['rice']]);
+  assert.ok(stuck <= 2, `${stuck} times in one moment`);
+  await later(3_600_000);
+  assert.ok(stuck <= 4);
+  await one.tick(net, 7, rice, false).catch(() => {});
+  stuck = -1;
+  await later(300_100);
+  await later(300_100);
+  assert.deepEqual([store.has.get(1), store.arrived.length, waits()], [false, 2, []], 'the newer one took its place');
+}
+// when it's everything, it stops at the second
+{
+  saved.clear();
+  const one = await page();
+  const many = [3, 4, 5, 6, 7, 8].map((id) => ({ id, uid: `u${id}`, name: `thing ${id}` }));
+  for (const item of many) await one.tick(nowhere, 7, item, true);
+  let asked = 0;
+  const down = { put: async () => { asked += 1; throw refuse(500); } };
+  for (let i = 0; i < 10; i += 1) await one.sendTicks(down);
+  assert.equal(asked, 2);
+  await one.leave();
+}
+
+// 1.34's tick on this browser and another one on the phone: nobody can say which was later, so the person looks
+saved.clear();
+put(waitingTick(rice), waitingTick(tea));
+{
+  const one = await page();
+  await one.sendTicks({ put: async (path) => (path.endsWith('/1') ? { ok: true, unsure: true } : { ok: true }) });
+  assert.deepEqual([one.unsure.get(), waits()], [['rice'], []]);
+}
 
 // signing out: another browser from then on, as far as the server can tell
 saved.clear();

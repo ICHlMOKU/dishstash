@@ -3,6 +3,25 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.37.0] - 2026-12-31
+
+A fifth audit, of 1.36: four things put right. After that, restoring and grocery ticks were tested with everything going wrong at
+random, which found some more. Update the server first, then the app on every phone.
+
+### Fixed
+- **Restoring a backup** counts as done from the moment the data is replaced. A problem with clearing up after that can't let old
+  work write into the restored data any more, and doesn't say that the restore failed.
+- **A restore that fails or is refused** doesn't cost you an older backup. An uploaded file only takes a place among the kept ones
+  once it was restored, and so does the copy for undoing.
+- **A grocery tick after the clock was put right** counts, also when an older tick was made with a clock that was ahead.
+- **One grocery tick that gets no answer** doesn't hold up the others. It goes to the back and is tried again later.
+- **On a Wi-Fi with a sign-in page of its own**, the web page took that page for an answer of the server, and a tick could be lost.
+- **When the server is stopped in the middle of a backup**, the half-made copy is removed at the next start.
+- **When the server's clock was put back**, a new backup could be the one that was removed for being the oldest.
+
+### Changed
+- When it isn't certain that a tick from before an update arrived, the list says **Check these on the list**.
+
 ## [1.36.0] - 2026-12-31
 
 A fourth audit, of 1.35: five more things put right. Update the server first, then the app on every phone.

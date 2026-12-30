@@ -34,8 +34,12 @@ async function ask(method, path, body, { wait } = {}) {
     lost(method, path, problem);
     throw new Refused("Can't reach the server. Check your connection and try again.", 0);
   }
+  let data = null;
+  let ours = true;
+  try { data = await response.json(); } catch (problem) { ours = false; if (response.ok) lost(method, path, new Error(`something other than Dishstash answered (${problem.message})`)); }
+  // a hotel's or proxy's own page, which says 200 too: as good as no answer, and nothing was saved
+  if (response.ok && !ours) throw new Refused("Something other than your server answered. On a hotel's or shop's Wi-Fi, sign in to that Wi-Fi first.", 0);
   reached();
-  const data = await response.json().catch(() => null);
   const took = performance.now() - began;
   if (response.ok) {
     if (method !== 'GET' || took > 3000) log.info(`${words[method] ?? 'Slow answer'}: ${path}`, { source: 'server', details: `${Math.round(took)} ms` });

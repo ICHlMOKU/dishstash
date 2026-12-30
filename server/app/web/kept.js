@@ -48,6 +48,7 @@ const nameOf = (t) => `${WAITS}${t.item}:${t.seq}:${t.made ?? ''}`;
 const order = (one, other) => one.seq - other.seq || (nameOf(one) < nameOf(other) ? -1 : nameOf(one) > nameOf(other) ? 1 : 0);
 const unsaved = new Map(); // what the browser couldn't save, which only this page knows
 const over = new Set(); // names of ticks that are done, also when the browser can't remove them
+const tries = new Map(); // names of ticks that couldn't be sent: how often, and not before when they're tried again
 /** Ticks are waiting that go when the page is closed. */
 export const unkept = shared(false);
 
@@ -62,21 +63,55 @@ function thisDevice() {
 }
 
 let last = 0;
+const isNumber = (n) => Number.isSafeInteger(n) && n > 0 && n < 2 ** 52;
+/** Never goes below [seq] again, also after the page is closed. Whether the browser could save that. */
+function countedTo(seq) {
+  const saved = remember.get('tick-seq', 0);
+  last = Math.max(last, seq, isNumber(saved) ? saved : 0);
+  return saved === last || remember.set('tick-seq', last);
+}
+
 /** Which browser this is and a number that only goes up, for every tick: the server leaves an older one alone when it arrives after
- * a newer one, or twice. The time is part of the number, so it also goes up when the browser can't save it. */
+ * a newer one, or twice. The time is part of the number, so it also goes up when the browser can't save it; and it's above all
+ * that still wait, so also when the clock was put back. */
 function numbered(t) {
-  last = Math.max(last + 1, remember.get('tick-seq', 0) + 1, Date.now());
-  remember.set('tick-seq', last);
-  return { ...t, device: thisDevice(), seq: last };
+  countedTo(Math.max(0, ...every().map((one) => one.seq)));
+  countedTo(Math.max(last + 1, Date.now()));
+  const next = { ...t, device: thisDevice(), seq: last };
+  ofThisPage.add(nameOf(next));
+  return next;
+}
+const ofThisPage = new Set(); // names of ticks made since the page was opened
+
+/** The server has a newer one from this browser. Mostly that's so: another tab, or the same one again. But a number that is higher
+ * than this browser ever counted, and than its clock, means that the count was lost: it couldn't be saved, and the clock was put
+ * back. Then one that was made on this page is the newest after all, and this gives it again with a number above. Of an older
+ * one nobody can say. */
+function numberedAgain(t, told) {
+  if (!told?.newer || !isNumber(told.seq)) return null;
+  const saved = remember.get('tick-seq', 0);
+  const here = ofThisPage.has(nameOf(t));
+  const known = Math.max(last, isNumber(saved) ? saved : 0);
+  // numbers are times: one that is still to come was given by a clock that was ahead of this one, not by another tab just now
+  const lost = told.seq > Date.now() && (told.seq > known || (here && told.seq === t.seq && !tries.has(nameOf(t))));
+  countedTo(told.seq);
+  if (!lost || !waits(t)) return null;
+  if (here) return numbered({ ...t, old: undefined });
+  if (told.checked !== t.checked) lookAgain([t.was ?? 'something on a list']);
+  return null;
 }
 
 /** Until 1.35 all of them were in one list. It is only read, and goes as a whole when all in it are done. One from before 1.35 has no
  * number. It always gets the same one here, from when it was made, however often the page is opened: so it can never pass for
  * newer than what was ticked since. The server is told that it's such an [old] one. */
 const inOneList = () => { const list = remember.get('ticks', []); return Array.isArray(list) ? list : []; };
-const withNumber = (t) => (t.seq ? t : { ...t, device: thisDevice(), seq: Number.parseInt(t.made, 10) || 1, old: true });
+function withNumber(t) {
+  if (isNumber(t.seq)) return t;
+  const made = Number.parseInt(t.made, 10);
+  return { ...t, device: thisDevice(), seq: isNumber(made) ? made : 1, old: true };
+}
 
-const every = () => [...unsaved.values(), ...remember.keys(WAITS).map((name) => remember.get(name, null)).filter(Boolean), ...inOneList().map(withNumber)];
+const every = () => [...unsaved.values(), ...remember.keys(WAITS).map((name) => remember.get(name, null)).filter((t) => t && isNumber(t.seq)), ...inOneList().map(withNumber)];
 
 /** The newest one for each item, oldest first. */
 function ticks() {
@@ -100,15 +135,18 @@ function drop(which) {
   for (const t of every().filter(which)) {
     over.add(nameOf(t));
     unsaved.delete(nameOf(t));
+    tries.delete(nameOf(t));
   }
   clear();
 }
 
 /** Takes out of the browser what is done, and saves what couldn't be saved before. Nothing changes when it still can't. */
 function clear() {
-  for (const name of remember.keys(WAITS)) if (over.has(name)) remember.drop(name);
-  const old = inOneList();
-  if (old.length && old.every((t) => over.has(nameOf(withNumber(t))))) remember.drop('ticks');
+  // the count first: a tick only goes when the next one is sure to have a higher number
+  countedTo(last);
+  for (const name of remember.keys(WAITS)) if (over.has(name) && countedTo(remember.get(name, null)?.seq ?? 0)) remember.drop(name);
+  const old = inOneList().map(withNumber);
+  if (remember.get('ticks', null) !== null && old.every((t) => over.has(nameOf(t))) && countedTo(Math.max(0, ...old.map((t) => t.seq)))) remember.drop('ticks');
   for (const [name, t] of unsaved) if (remember.set(name, t)) unsaved.delete(name);
   told();
 }
@@ -215,17 +253,29 @@ const now = new Set(); // names of ticks being sent right after they were made
 export async function tick(api, list, item, checked) {
   // from a copy of before 1.33: which one it is now can't be said, so the person looks at the list as it is and ticks it there
   if (!item.uid) throw new Refused(offline.get() ? 'This list is from before an update. Tick this when you\'re back online.' : 'The list was brought up to date. Tick this again.', 409);
-  const t = numbered({ list, item: item.id, uid: item.uid, was: item.name, checked, made: `${Date.now()}-${Math.random()}` });
+  let t = numbered({ list, item: item.id, uid: item.uid, was: item.name, checked, made: `${Date.now()}-${Math.random()}` });
   now.add(nameOf(t));
   add(t);
   try {
     await inTurn(t.item, async () => {
       if (!waits(t)) return; // ticked again before it was its turn
       try {
-        await api.put(`/api/lists/${t.list}/items/${t.item}`, said(t), PATIENCE);
+        const next = numberedAgain(t, await api.put(`/api/lists/${t.list}/items/${t.item}`, said(t), PATIENCE));
+        if (next) {
+          now.delete(nameOf(t));
+          t = next;
+          now.add(nameOf(t));
+          add(t);
+          await api.put(`/api/lists/${t.list}/items/${t.item}`, said(t), PATIENCE);
+        }
       } catch (problem) {
-        if (problem.status === 0 || problem.status === 401) return;
-        if (temporary(problem.status)) { later(api, problem.wait); return; }
+        if (problem.status === 401) return;
+        if (problem.status === 0 || temporary(problem.status)) {
+          failed(t, problem.status);
+          if (everything(problem.status)) later(problem.wait);
+          again(api);
+          return;
+        }
         settle(t); // the item is gone: the page says so
         throw problem;
       }
@@ -240,34 +290,65 @@ export async function tick(api, list, item, checked) {
 let sending = false;
 let refusals = 0;
 let notBefore = 0;
-let again;
-function later(api, wait = 0) {
-  const pause = Math.max(Math.min(15000 * 2 ** refusals, 300000), wait);
+let timer;
+/** Whether it's too early. A time that is further off than any pause is from before the clock was put back. */
+const early = (time) => time > Date.now() && time - Date.now() <= 3_600_000;
+const pause = (times) => Math.min(15000 * 2 ** (times - 1), 300000);
+
+/** The server says it has too much to do, so it isn't about the one tick. */
+const everything = (status) => status === 429 || status === 503;
+
+/** All of them wait. */
+function later(wait = 0) {
   refusals += 1;
-  notBefore = Date.now() + pause;
-  clearTimeout(again);
-  again = setTimeout(() => sendTicks(api), pause + 50);
+  notBefore = Date.now() + Math.max(pause(refusals), wait);
 }
 
-/** Sends what waits, oldest first. What can't be sent now stays, and is tried again: when the connection is back or, when the
- * server is there but in trouble, after a pause that gets longer. */
+/** This one couldn't be sent. It goes behind the others, so that what only goes wrong for one doesn't hold them all up, and waits
+ * longer each time. When there was no answer it's mostly the connection: the first time it's tried again as soon as that's back. */
+function failed(t, status) {
+  const times = (tries.get(nameOf(t))?.times ?? 0) + 1;
+  tries.set(nameOf(t), { times, from: status === 0 && times === 1 ? 0 : Date.now() + pause(Math.max(1, times - 1)) });
+}
+
+/** Tries again when it's time to. Without a connection it's the connection coming back that does. */
+function again(api) {
+  clearTimeout(timer);
+  const left = ticks();
+  if (!left.length) return;
+  const first = early(notBefore) ? notBefore : Math.min(...left.map((t) => tries.get(nameOf(t))?.from ?? 0));
+  timer = setTimeout(() => { if (!offline.get()) return sendTicks(api); }, Math.max(early(first) ? first - Date.now() : 0, 15000) + 50);
+}
+
+/** Sends what waits, oldest first and what didn't work before last. What can't be sent now stays, and is tried again: when the
+ * connection is back or, when the server is there but in trouble, after a pause that gets longer. */
 export async function sendTicks(api) {
   clear(); // perhaps the browser can by now
-  if (sending || !ticks().length || Date.now() < notBefore) return;
+  if (sending || !ticks().length || early(notBefore)) return;
   sending = true;
-  clearTimeout(again);
   let sent = 0;
+  let trouble = 0;
   try {
     await setAsideUnsure();
     // looked up anew each time: another tab can have sent it, and what is ticked meanwhile is newer
     for (let t = next(); t; t = next()) {
-      const went = await inTurn(t.item, async () => {
+      const goOn = await inTurn(t.item, async () => {
         if (!waits(t)) return true;
         try {
-          await api.put(`/api/lists/${t.list}/items/${t.item}`, { ...said(t), was: t.was }, PATIENCE);
+          const told = await api.put(`/api/lists/${t.list}/items/${t.item}`, { ...said(t), was: t.was }, PATIENCE);
+          if (told?.unsure) lookAgain([t.was ?? 'something on a list']);
+          const again = numberedAgain(t, told);
+          if (again) { add(again); return true; } // its turn comes next
         } catch (problem) {
-          if (problem.status === 0 || problem.status === 401) return false; // the rest wait for next time
-          if (temporary(problem.status)) { later(api, problem.wait); return false; }
+          if (problem.status === 401) return false; // the rest wait for next time
+          if (problem.status === 0 || temporary(problem.status)) {
+            failed(t, problem.status);
+            trouble += 1;
+            if (problem.status === 0) return false;
+            if (!everything(problem.status) && trouble < 2) return true;
+            later(problem.wait);
+            return false;
+          }
           log.info("A tick wasn't used", { source: 'copy', details: `${t.was ?? ''}: ${problem.message}` }); // gone, or another by now
         }
         refusals = 0;
@@ -276,14 +357,21 @@ export async function sendTicks(api) {
         sent += 1;
         return true;
       });
-      if (!went) break;
+      if (!goOn) break;
     }
   } finally {
     sending = false;
+    again(api);
   }
   if (sent) log.info(`Sent ${sent} waiting grocery tick${sent === 1 ? '' : 's'}`, { source: 'copy' });
 }
-const next = () => ticks().find((t) => !now.has(nameOf(t)));
+const timesOf = (t) => tries.get(nameOf(t))?.times ?? 0;
+const next = () => ticks().filter((t) => !now.has(nameOf(t)) && !early(tries.get(nameOf(t))?.from ?? 0)).sort((a, b) => timesOf(a) - timesOf(b) || order(a, b))[0];
+
+function lookAgain(names) {
+  unsure.set([...new Set([...unsure.get(), ...names])]);
+  remember.set('ticks-unsure', unsure.get());
+}
 
 /** A tick that doesn't say which item it was for (from a version before 1.33, or made on a copy from then) isn't guessed: the item
  * with that number and even that name can be another one by now. The person is asked to look instead. */
@@ -297,8 +385,7 @@ async function setAsideUnsure() {
   }
   const aside = new Set(old.map(nameOf));
   drop((t) => aside.has(nameOf(t)));
-  unsure.set([...new Set([...unsure.get(), ...names])]);
-  remember.set('ticks-unsure', unsure.get());
+  lookAgain(names);
   log.info(`${old.length} tick${old.length === 1 ? '' : 's'} from before the update weren't sent`, { source: 'copy', details: names.join(', ') });
 }
 
@@ -306,7 +393,7 @@ async function setAsideUnsure() {
 export async function wipe() {
   drop(() => true);
   unsureRead();
-  clearTimeout(again);
+  clearTimeout(timer);
   refusals = 0;
   notBefore = 0;
   remember.set('tags', {});

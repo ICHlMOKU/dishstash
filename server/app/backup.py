@@ -70,7 +70,27 @@ def make_link(user_id: int, purpose: str, data: dict | None = None, minutes: int
 def _forget_link(token: str) -> None:
     link = _links.pop(token, None)
     if link and link.get("file"):
-        link["file"].unlink(missing_ok=True)
+        quietly(link["file"].unlink, missing_ok=True)
+
+
+def _forget_links() -> None:
+    with _links_lock:
+        for token in list(_links):
+            _forget_link(token)
+
+
+def quietly(clear_up, *what, **how) -> None:
+    """For clearing up after something that is done, or that failed for another reason: it can't change how that went."""
+    try:
+        clear_up(*what, **how)
+    except Exception:
+        log.exception("Something couldn't be cleared up; it's tried again later")
+
+
+# what goes by the numbers or the keys of the database that was here
+db.on_replaced(_forget_links)
+db.on_replaced(drives.forget_pending)
+db.on_replaced(media.forget_secret)
 
 
 def exported(token: str) -> Path | None:
@@ -595,11 +615,11 @@ def _with_secrets(copy: sqlite3.Connection, keep: dict, same: set[int]) -> list[
 def make_backup(kind: str = "manual") -> Path:
     """A consistent copy of the database, taken while the server keeps running, without any secrets."""
     path = _copy(kind)
-    _to_cloud(path)
+    quietly(_to_cloud, path)
     return path
 
 
-def _copy(kind: str) -> Path:
+def _copy(kind: str, prune: bool = True) -> Path:
     with _backup_lock:
         path, tmp = _reserve(kind)  # only the server may read it: until it is scrubbed, keys and sign-ins are in it
         try:
@@ -610,21 +630,30 @@ def _copy(kind: str) -> Path:
                 _scrub(target)
             finally:
                 target.close()
-            tmp.replace(path)
+            size = tmp.stat().st_size
+            tmp.replace(path)  # the last thing that can go wrong: from here on it is there
         except BaseException:
-            for left in (tmp, tmp.with_name(tmp.name + "-journal"), tmp.with_name(tmp.name + "-wal")):
-                left.unlink(missing_ok=True)
+            clear_up(tmp)
             raise
-        _prune()
-    log.info("Backed up the database (%s, %s)", path.name, cloud._gb(path.stat().st_size))
+        if prune:
+            _prune(path)
+    log.info("Backed up the database (%s, %s)", path.name, cloud._gb(size))
     return path
 
 
-def _prune() -> None:
-    for kind, keep in KEEP.items():
-        copies = sorted((p for p in backup_dir().glob("dishstash-*.db") if _kind(p.name) == kind), key=lambda p: _made(p.name), reverse=True)
-        for old in copies[keep:]:
-            old.unlink(missing_ok=True)
+def clear_up(database: Path) -> None:
+    """A database that isn't needed any more, with what SQLite puts beside it."""
+    for end in ("", "-journal", "-wal", "-shm"):
+        quietly(database.with_name(database.name + end).unlink, missing_ok=True)
+
+
+def _prune(new: Path | None = None) -> None:
+    """Takes away the oldest of the kind of [new], a backup that is there and complete, so there are no more than are kept. Never
+    [new] itself: its name says an earlier time than the others when the server's clock was put back."""
+    for kind in [_kind(new.name)] if new else KEEP:
+        others = sorted((p for p in backup_dir().glob("dishstash-*.db") if _kind(p.name) == kind and p != new), key=lambda p: _made(p.name), reverse=True)
+        for old in others[KEEP[kind] - bool(new):]:
+            quietly(old.unlink, missing_ok=True)
 
 
 def _to_cloud(path: Path) -> None:
@@ -639,9 +668,9 @@ def _to_cloud(path: Path) -> None:
         cloud.upload(cfg, f"backups/{path.name}", path)
         kept = cloud.list_keys(cfg, "backups/")
         for kind, keep in KEEP.items():
-            copies = sorted((k for k, _ in kept if _kind(k.removeprefix("backups/")) == kind),
+            copies = sorted((k for k, _ in kept if _kind(k.removeprefix("backups/")) == kind and k != f"backups/{path.name}"),
                             key=lambda k: _made(k.removeprefix("backups/")), reverse=True)
-            for old in copies[keep:]:
+            for old in copies[keep - (kind == _kind(path.name)):]:
                 cloud.remove_object(cfg, old)
         kept = cloud.list_keys(cfg, "backups/")
         settings.put("cloud_backup_bytes", str(sum(size for _, size in kept)))
@@ -654,7 +683,11 @@ def list_backups() -> list[dict]:
     found: dict[str, dict] = {}
     for path in backup_dir().glob("dishstash-*.db"):
         if kind := _kind(path.name):
-            found[path.name] = {"name": path.name, "size": path.stat().st_size, "kind": kind,
+            try:
+                size = path.stat().st_size
+            except FileNotFoundError:  # a newer one took its place just now
+                continue
+            found[path.name] = {"name": path.name, "size": size, "kind": kind,
                                 "on_server": True, "in_cloud": False}
     cfg = cloud.config()
     if cfg.complete:
@@ -690,7 +723,8 @@ def local_copy(name: str) -> Path:
 
 def check_database(path: Path) -> None:
     try:
-        check = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        # immutable: looking at it leaves no files of SQLite's own beside it
+        check = sqlite3.connect(f"{path.absolute().as_uri()}?immutable=1", uri=True)
         try:
             ok = check.execute("PRAGMA integrity_check").fetchone()[0]
             tables = {r[0] for r in check.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
@@ -704,18 +738,30 @@ def check_database(path: Path) -> None:
         raise ImportProblem("That database isn't a Dishstash backup.")
 
 
+NOTHING_CHANGED = "Restoring didn't work, so nothing was changed. Settings → Logs says why."
+
+
+class NoWayBack(ImportProblem):
+    """Restoring failed half way, and so did putting back what was there."""
+
+
 def restore(path: Path) -> list[str]:
     """Put a backup in place of the current database. The current one is backed up first. Everyone is signed
     out, and the keys this server has now (AI keys, the cloud storage secret) are kept, since backups have none. A person's
     own keys stay with that person's account, never with whoever has its number in the backup. Returns who has to connect
-    their own AI or storage again."""
+    their own AI or storage again. An ImportProblem means that nothing was changed, and no backup was taken away for it."""
     with _restore_lock:
-        return _restore(path)
+        try:
+            return _restore(path)
+        except (OSError, sqlite3.Error) as exc:  # never after the change itself: see _replace()
+            log.exception("Restoring didn't work; the server goes on with the database it had")
+            raise ImportProblem(NOTHING_CHANGED) from exc
 
 
 def _swap(source: sqlite3.Connection) -> None:
-    """[source] becomes the server's database, inside db.alone(). When anything goes wrong the server has the one it had, as it
-    was: the undo copy wouldn't do for that, it has no keys and nobody signed in."""
+    """[source] becomes the server's database, inside db.alone(), and from that very moment nothing that was begun before goes on
+    (db.replaced()). When this raises, the server has the database it had, as it was: the undo copy wouldn't do for that, it
+    has no keys and nobody signed in."""
     before = temp_file(".db")  # only the server may read it, and it's gone when this is over
     try:
         with _backup_lock:
@@ -726,24 +772,32 @@ def _swap(source: sqlite3.Connection) -> None:
                     source.backup(db.conn())
                     db.init()
                 except BaseException as exc:
-                    log.exception("Restoring failed; the server goes on with the database it had")
-                    db.reset_connection()
-                    copy.backup(db.conn())
+                    log.exception("Restoring failed; the server goes back to the database it had")
+                    _put_back(copy)
                     if isinstance(exc, Exception):
-                        raise ImportProblem("Restoring didn't work, so nothing was changed. Settings → Logs says why.") from exc
+                        raise ImportProblem(NOTHING_CHANGED) from exc
                     raise
-                finally:
-                    media.forget_secret()
+                db.replaced()
             finally:
-                copy.close()
+                quietly(copy.close)
     finally:
-        for left in (before, before.with_name(before.name + "-journal"), before.with_name(before.name + "-wal"), before.with_name(before.name + "-shm")):
-            left.unlink(missing_ok=True)
-    # work and links that go by numbers of the database that was here
-    with _links_lock:
-        for token in list(_links):
-            _forget_link(token)
-    drives.forget_pending()
+        clear_up(before)
+
+
+def _put_back(copy: sqlite3.Connection) -> None:
+    for left in (2, 1, 0):
+        try:
+            db.reset_connection()
+            copy.backup(db.conn())
+            media.forget_secret()
+            return
+        except Exception as exc:
+            log.exception("Going back to the database from before the restore failed")
+            if not left:
+                db.replaced()  # what is there now isn't what anything was begun with
+                raise NoWayBack("Restoring failed half way, and the server couldn't go back either. Restart Dishstash, then restore "
+                                "the newest backup that was taken before a restore. Settings → Logs says what went wrong.") from exc
+            time.sleep(0.5)
 
 
 def _restore(path: Path) -> list[str]:
@@ -769,56 +823,64 @@ def _restore(path: Path) -> list[str]:
             except TimeoutError as exc:
                 raise ImportProblem("The server is still saving something, so nothing was restored. Try again in a minute.") from exc
         finally:
-            source.close()
+            quietly(source.close)
     finally:
-        ready.unlink(missing_ok=True)
-    log.warning("Restored the database from %s; everyone signs in again%s", path.name,
+        clear_up(ready)
+    log.warning("Restored the database from %s; everyone signs in again%s", path.name if _kind(path.name) else "an uploaded file",
                 f"\nTheir own AI, storage or Instagram sign-in has to be connected again: {', '.join(reconnect)}" if reconnect else "")
-    try:
-        _to_cloud(undo)
-        categories.start()  # a backup from before categories has none
-    except Exception:  # it is restored; the next start does the rest
-        log.exception("Something after the restore went wrong")
+    quietly(_to_cloud, undo)
+    quietly(categories.start)  # a backup from before categories has none
     return reconnect
 
 
 def _replace(source: sqlite3.Connection, lasting: bool) -> tuple[Path, list[str]]:
     """Everything that has to be of one moment, while nobody else can read or write: the undo copy, the keys, the numbers given
-    out, and the change itself. Returns the undo copy, and who has to connect their own AI or storage again."""
-    keep = _current_secrets()
-    undo = _copy("before-restore")
-    # The keys are put in before it takes the database's place, so there is no moment without them: photos' addresses and
-    # browsers' timers go by some.
-    same = _same_people(source, keep["people"], lasting)
-    reconnect = _with_secrets(source, keep, same)
-    # Instagram, TikTok and Facebook sign-ins are files that go by the account's uid, so they need nothing here
-    there, signed_in = {r[0] for r in source.execute("SELECT username FROM users")}, logins.owners()
-    reconnect += [person["display_name"] for number, person in keep["people"].items()
-                  if number not in same and person["uid"] in signed_in and person["username"] in there]
-    # what was numbered since the backup was made was seen by phones and browsers: those numbers aren't given again
-    for table, last in db.highest(db.conn()).items():
-        source.execute("INSERT INTO numbers (name, last) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET last = MAX(last, excluded.last)", (table, last))
-    with logins.set_aside({r[0] for r in source.execute("SELECT uid FROM users")}):
-        _swap(source)
-    db.replaced()
+    out, and the change itself. Returns the undo copy, and who has to connect their own AI or storage again. When this raises
+    nothing was changed; once the database was replaced it doesn't, whatever goes wrong with the clearing up."""
+    keep, times, absent = _current_secrets(), db.times_replaced(), []
+    undo = _copy("before-restore", prune=False)  # an older one only goes when this one is needed
     try:
-        shopping.tidy_lists()  # one from an older version has the grocery lists as that wrote them
-    except Exception:
-        log.exception("The grocery lists of the backup couldn't be tidied")
+        # The keys are put in before it takes the database's place, so there is no moment without them: photos' addresses and
+        # browsers' timers go by some.
+        same = _same_people(source, keep["people"], lasting)
+        reconnect = _with_secrets(source, keep, same)
+        # Instagram, TikTok and Facebook sign-ins are files that go by the account's uid, so they need nothing here
+        there, signed_in = {r[0] for r in source.execute("SELECT username FROM users")}, logins.owners()
+        reconnect += [person["display_name"] for number, person in keep["people"].items()
+                      if number not in same and person["uid"] in signed_in and person["username"] in there]
+        # what was numbered since the backup was made was seen by phones and browsers: those numbers aren't given again
+        for table, last in db.highest(db.conn()).items():
+            source.execute("INSERT INTO numbers (name, last) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET last = MAX(last, excluded.last)", (table, last))
+        logins.set_aside({r[0] for r in source.execute("SELECT uid FROM users")}, absent)
+        _swap(source)
+    except BaseException as exc:
+        if isinstance(exc, NoWayBack):
+            raise  # the undo copy is what's left to go back to
+        if db.times_replaced() == times:
+            quietly(logins.not_set_aside, absent)
+            clear_up(undo)
+            raise
+        log.exception("The backup is restored, but something after that went wrong")
+    quietly(logins.tidy)
+    with _backup_lock:
+        quietly(_prune, undo)
+    quietly(shopping.tidy_lists)  # one from an older version has the grocery lists as that wrote them
     return undo, list(dict.fromkeys(reconnect))
 
 
 def save_upload(path: Path) -> Path:
+    """Among the server's own backups, once it was restored: one that couldn't be isn't one to pick again, and mustn't take the
+    place of one that can."""
     check_database(path)
-    target, tmp = _reserve("uploaded")
-    try:
-        shutil.copyfile(path, tmp)
-        tmp.replace(target)
-    except BaseException:
-        tmp.unlink(missing_ok=True)
-        raise
     with _backup_lock:
-        _prune()
+        target, tmp = _reserve("uploaded")
+        try:
+            shutil.copyfile(path, tmp)
+            tmp.replace(target)
+        except BaseException:
+            clear_up(tmp)
+            raise
+        _prune(target)
     return target
 
 
@@ -853,7 +915,16 @@ def _every_hour() -> None:
         time.sleep(3600 - datetime.now().minute * 60 if datetime.now().minute else 3600)
 
 
+def _after_a_stop() -> None:
+    """Whatever was being written when the server stopped is no use to anyone, and can have keys in it: a backup is only a backup
+    once they are taken out."""
+    for left in (*backup_dir().glob("dishstash-*.part*"), *backup_dir().glob("dishstash-*.db-*"), *work_dir().glob("*")):
+        if left.is_file():
+            quietly(left.unlink, missing_ok=True)
+
+
 def start_hourly() -> None:
+    quietly(_after_a_stop)
     threading.Thread(target=_every_hour, daemon=True, name="hourly").start()
 
 

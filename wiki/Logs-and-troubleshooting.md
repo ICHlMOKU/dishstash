@@ -69,7 +69,9 @@ The phone keeps its last 1,000 lines. The server writes its log to `/data/logs/d
 | "Keep the app open until you're back online" on a grocery list | The phone couldn't save your ticks, most likely because it's full. They're sent when the connection is back, as long as the app stays open. Free some space. |
 | "Keep this page open until you're back online" on a grocery list | The browser has no room left, or keeps nothing (a private window). Your ticks are sent when the connection is back, as long as the page stays open. |
 | "A backup was restored while this was importing" | Save the link again. |
-| "Tick these again if you have them" on a grocery list | You ticked those without a connection in an older version, and it isn't certain which item they were for. Tick them again, then tap **OK**. |
+| "Check these on the list" on a grocery list | You ticked or unticked those before Dishstash was updated, and it isn't certain that it arrived. Look whether they're right, then tap **OK**. |
+| "Restoring failed half way, and the server couldn't go back either" | Very rare: the disk is full or broken. Make room, restart Dishstash, then restore the newest backup marked **Taken before a restore**. |
+| "The server couldn't keep the file among its backups" | The restore worked. Only keep the file you uploaded yourself, as there was no room for it on the server. |
 | Hands-free reads with a robot voice | No AI with a voice answered: switch on ChatGPT or Google Gemini in Smart import. The server's log says why one failed. |
 | A timer doesn't ring | Allow notifications for Dishstash in the phone's settings. In a browser: Settings → This device; an iPhone needs Dishstash on the home screen. |
 | Videos fill the disk | Map `/videos` to a disk or share with room. |

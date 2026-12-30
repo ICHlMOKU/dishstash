@@ -1364,7 +1364,7 @@ void main() {
     expect(_asked.where((r) => r.startsWith('PUT /api/lists/1/items/')), hasLength(1));
     state.kept.unsure.value = ['milk', 'tea']; // ticks of an older version that don't say which item they were for
     await _settle(tester);
-    expect(find.text('Tick these again if you have them: milk, tea.'), findsOneWidget);
+    expect(find.text('Check these on the list: milk, tea.'), findsOneWidget);
     await _shoot(tester, '20_offline_unsure');
     await tester.tap(find.descendant(of: find.byKey(const ValueKey('ticks-unsure')), matching: find.text('OK')));
     await _settle(tester);

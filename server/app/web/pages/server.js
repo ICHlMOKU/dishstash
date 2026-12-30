@@ -69,7 +69,7 @@ export function Backups() {
   const [going, setGoing] = useState(null);
   const picker = useRef();
   if (!data) return problem ? html`<${Problem} problem=${problem} again=${load} />` : html`<${Spinner} />`;
-  const restored = async (told) => { await wipe(); forget(); await loadSession().catch(() => {}); recipesChanged.set((n) => n + 1); say(`Restored. Everyone signs in again, you too.${told?.reconnect?.length ? ` Their own AI, storage or Instagram sign-in has to be connected again: ${told.reconnect.join(', ')}.` : ''}`); };
+  const restored = async (told) => { await wipe(); forget(); await loadSession().catch(() => {}); recipesChanged.set((n) => n + 1); say(`Restored. Everyone signs in again, you too.${told?.reconnect?.length ? ` Their own AI, storage or Instagram sign-in has to be connected again: ${told.reconnect.join(', ')}.` : ''}${told?.kept === false ? " The server couldn't keep the file among its backups, so keep it yourself." : ''}`); };
   const download = (b) => attempt(async () => { const { url } = await api.post(`/api/backups/${b.name}/download`); location.assign(url); });
   const fromFile = async (file) => {
     setOpen(null);

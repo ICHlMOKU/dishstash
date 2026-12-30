@@ -332,7 +332,14 @@ def replaced() -> None:
         if (began := _since.get()) is not None:
             began[0] = _times
     for forget in _on_replaced:
-        forget()
+        try:
+            forget()
+        except Exception:  # what matters is done: nothing that was begun before can go on
+            log.exception("Something couldn't forget what was there before the restore")
+
+
+def times_replaced() -> int:
+    return _times
 
 
 def on_replaced(forget) -> None:

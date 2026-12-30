@@ -14,22 +14,44 @@ import 'package:flutter/foundation.dart';
 
 import 'app_log.dart';
 
-/// What came of sending a waiting tick.
-enum TickSent {
+/// What came of sending a tick.
+class TickSent {
+  const TickSent._(this.name, {this.wait = Duration.zero, this.seq = 0, this.checked = false});
+
   /// The server has it.
-  done,
+  static const done = TickSent._('done');
 
   /// There is nothing left to tick: the item is gone, or was changed into another.
-  gone,
+  static const gone = TickSent._('gone');
 
-  /// No connection, or signed out: it goes when that's back.
-  noConnection,
+  /// Signed out, or the app knows there is no connection: it goes when that's back.
+  static const noConnection = TickSent._('noConnection');
 
-  /// The server answered that it can't now: it is asked again after a pause.
-  later,
+  /// No answer. Mostly that's the connection, but it can be about this one tick.
+  static const noAnswer = TickSent._('noAnswer');
+
+  /// The server answered that it couldn't. That can be about this one tick too.
+  static const trouble = TickSent._('trouble');
 
   /// Not sent and not kept: the list on the screen doesn't say which item it is for good, so it could be another one by now.
-  unknown,
+  static const unknown = TickSent._('unknown');
+
+  /// From before an update, and the person ticked it on something else as well: nobody can say what came first.
+  static const unsure = TickSent._('unsure');
+
+  /// The server has too much to do: all of them wait, at least [wait].
+  const TickSent.later([Duration wait = Duration.zero]) : this._('later', wait: wait);
+
+  /// The server already has this one or a newer one of this phone, with the number [seq], and the item is [checked].
+  const TickSent.newer(int seq, bool checked) : this._('newer', seq: seq, checked: checked);
+
+  final String name;
+  final Duration wait;
+  final int seq;
+  final bool checked;
+
+  @override
+  String toString() => name;
 }
 
 class Kept {
@@ -185,8 +207,9 @@ class Kept {
   Map<String, dynamic> tick(int list, int item, bool checked, {String uid = '', String name = ''}) {
     final made = _numbered({'list': list, 'item': item, 'checked': checked, if (uid.isNotEmpty) 'uid': uid, if (name.isNotEmpty) 'was': name});
     _ticks
-      ..removeWhere((t) => t['list'] == list && t['item'] == item)
+      ..removeWhere((t) => t['item'] == item)
       ..add(made);
+    _tries.removeWhere((t, _) => t['item'] == item);
     final kept = _answers['/api/lists/$list'];
     if (kept is Map) _putTicksOn('/api/lists/$list', kept);
     waiting.value = _ticks.length;
@@ -203,7 +226,29 @@ class Kept {
   /// a newer one, or twice. The time is part of the number, so it goes up even when the app is closed before it's saved.
   Map<String, dynamic> _numbered(Map<String, dynamic> tick) {
     _seq = max(_seq + 1, now().millisecondsSinceEpoch);
+    _ofThisTime.add(tick);
     return tick..addAll({'device': _thisDevice(), 'seq': _seq});
+  }
+
+  /// The ones made since the app was opened.
+  final Set<Map<String, dynamic>> _ofThisTime = Set.identity();
+
+  /// The server has a newer one from this phone. Mostly that's so: it is the same one again. But a number that is higher than this
+  /// phone ever counted, and than its clock, means that the count was lost: it couldn't be saved, and the clock was put back.
+  /// Then one that was made since the app was opened is the newest after all, and gets a number above: true when it did, and
+  /// it has to be sent again. Of an older one nobody can say, so the person looks.
+  bool _numberedAgain(Map<String, dynamic> t, TickSent told) {
+    final here = _ofThisTime.contains(t);
+    final lost = told.seq > now().millisecondsSinceEpoch && (told.seq > _seq || (here && told.seq == t['seq'] && !_tries.containsKey(t)));
+    _seq = max(_seq, told.seq);
+    if (!lost) return false;
+    if (here) {
+      _numbered(t);
+      _saveTicks();
+      return true;
+    }
+    if (told.checked != t['checked']) _lookAgain([t]);
+    return false;
   }
 
   /// When it couldn't be saved, what is still waiting tells.
@@ -234,10 +279,55 @@ class Kept {
   DateTime? _notBefore;
   Timer? _again;
 
-  /// How long the server said to wait, when it did.
-  Duration pause = Duration.zero;
+  /// Ticks that couldn't be sent: how often, and not before when they're tried again.
+  final Map<Map<String, dynamic>, (int, DateTime?)> _tries = Map.identity();
 
   static const _firstPause = Duration(seconds: 15), _longestPause = Duration(minutes: 5);
+
+  static Duration _pause(int times) {
+    final wait = _firstPause * (1 << (times - 1).clamp(0, 5));
+    return wait > _longestPause ? _longestPause : wait;
+  }
+
+  /// Whether it's too early. A time that is further off than any pause is from before the clock was put back.
+  static bool _early(DateTime? time) => time != null && time.isAfter(now()) && time.difference(now()) <= const Duration(hours: 1);
+
+  /// This one couldn't be sent. It goes behind the others, so that what only goes wrong for one doesn't hold them all up, and waits
+  /// longer each time. When there was no answer it's mostly the connection: the first time it's tried again as soon as that's back.
+  void _failed(Map<String, dynamic> t, {required bool answered}) {
+    final times = (_tries[t]?.$1 ?? 0) + 1;
+    _tries[t] = (times, !answered && times == 1 ? null : now().add(_pause(max(1, times - 1))));
+  }
+
+  /// All of them wait.
+  void _later(Duration wait) {
+    _refusals++;
+    final pause = _pause(_refusals);
+    _notBefore = now().add(wait > pause ? wait : pause);
+  }
+
+  /// Tries again when it's time to. Without a connection it's the connection coming back that does.
+  void _tryAgain(Future<TickSent> Function(Map<String, dynamic> tick) send) {
+    _again?.cancel();
+    if (_ticks.isEmpty) return;
+    var wait = _firstPause;
+    final times = _early(_notBefore) ? [_notBefore!] : [for (final t in _ticks) _tries[t]?.$2 ?? now()];
+    final first = times.reduce((a, b) => a.isBefore(b) ? a : b);
+    if (_early(first) && first.difference(now()) > wait) wait = first.difference(now());
+    _again = Timer(wait, () {
+      if (!offline.value) sendTicks(send);
+    });
+  }
+
+  /// Oldest first, and what didn't work before last.
+  Map<String, dynamic>? _next() {
+    Map<String, dynamic>? best;
+    for (final t in _ticks) {
+      if (_early(_tries[t]?.$2)) continue;
+      if (best == null || (_tries[t]?.$1 ?? 0) < (_tries[best]?.$1 ?? 0)) best = t;
+    }
+    return best;
+  }
 
   /// What was ticked without a connection before the app was updated, and couldn't be sent: those ticks don't say for sure which
   /// item they were for. Shown until it's been read.
@@ -262,48 +352,62 @@ class Kept {
   }
 
   /// Sends one tick of [tick], unless a newer one took its place by the time it's its turn.
-  Future<TickSent> deliver(Map<String, dynamic> t, Future<TickSent> Function(Map<String, dynamic> tick) send) => _inTurn(t['item'] as int, () async {
+  Future<TickSent> deliver(Map<String, dynamic> t, Future<TickSent> Function(Map<String, dynamic> tick) send) async {
+    final went = await _deliver(t, send);
+    if (went.name == 'later') _later(went.wait);
+    if (!_sending) _tryAgain(send);
+    return went;
+  }
+
+  Future<TickSent> _deliver(Map<String, dynamic> t, Future<TickSent> Function(Map<String, dynamic> tick) send) => _inTurn(t['item'] as int, () async {
         if (!_ticks.contains(t)) return TickSent.done;
         final mine = times;
-        pause = Duration.zero;
-        final went = await send(t);
+        var went = await send(t);
         if (mine != times) return TickSent.noConnection; // signed out meanwhile
-        if (went == TickSent.later) {
-          var wait = _firstPause * (1 << _refusals.clamp(0, 5));
-          if (wait > _longestPause) wait = _longestPause;
-          if (pause > wait) wait = pause;
-          _refusals++;
-          _notBefore = now().add(wait);
-          _again?.cancel();
-          _again = Timer(wait, () => sendTicks(send));
-        } else if (went != TickSent.noConnection) {
-          _refusals = 0;
-          _notBefore = null;
-          _ticks.remove(t); // this one, not a newer one for the same item
-          waiting.value = _ticks.length;
-          _saveTicks();
+        if (went.name == 'newer') {
+          final again = _numberedAgain(t, went) && _ticks.contains(t);
+          went = again ? await send(t) : TickSent.done;
+          if (mine != times) return TickSent.noConnection;
+          if (went.name == 'newer') went = TickSent.done;
+        }
+        switch (went.name) {
+          case 'noConnection':
+            break;
+          case 'noAnswer' || 'trouble' || 'later':
+            _failed(t, answered: went != TickSent.noAnswer);
+          default:
+            if (went == TickSent.unsure) _lookAgain([t]);
+            _refusals = 0;
+            _notBefore = null;
+            _tries.remove(t);
+            _ofThisTime.remove(t);
+            _ticks.remove(t); // this one, not a newer one for the same item
+            waiting.value = _ticks.length;
+            _saveTicks();
         }
         _tellUnkept();
         return went;
       });
 
-  /// Sends the waiting ticks with [send], oldest first. The first one that can't be sent stops it and the rest wait, for a
-  /// connection or, when the server is there but in trouble, for longer and longer.
+  /// Sends the waiting ticks with [send], oldest first and what didn't work before last. What can't be sent stays, for when the
+  /// connection is back or, when the server is there but in trouble, for longer and longer.
   Future<void> sendTicks(Future<TickSent> Function(Map<String, dynamic> tick) send) async {
-    if (_sending || _ticks.isEmpty || (_notBefore?.isAfter(now()) ?? false)) return;
+    if (_sending || _ticks.isEmpty || _early(_notBefore)) return;
     _sending = true;
-    _again?.cancel();
     if (!_ticksSaved) _saveTicks(); // perhaps there's room by now
-    var sent = 0;
+    var sent = 0, troubles = 0;
     try {
       _setAsideUnsure();
-      while (_ticks.isNotEmpty) {
-        final went = await deliver(_ticks.first, send);
-        if (went == TickSent.noConnection || went == TickSent.later) break;
+      for (var t = _next(); t != null; t = _next()) {
+        final went = await _deliver(t, send);
+        if (went == TickSent.trouble && ++troubles < 2) continue;
+        if (went == TickSent.trouble || went.name == 'later') _later(went.wait);
+        if (const ['noConnection', 'noAnswer', 'trouble', 'later'].contains(went.name)) break;
         sent++;
       }
     } finally {
       _sending = false;
+      _tryAgain(send);
     }
     if (sent > 0) AppLog.info('Sent $sent waiting grocery tick${sent == 1 ? '' : 's'}');
   }
@@ -315,10 +419,12 @@ class Kept {
     if (old.isEmpty) return;
     _ticks.removeWhere(old.contains);
     waiting.value = _ticks.length;
-    unsure.value = {...unsure.value, for (final t in old) _nameOf(t)}.toList();
+    _lookAgain(old);
     AppLog.info("${old.length} tick${old.length == 1 ? '' : 's'} from before the update weren't sent", details: unsure.value.join(', '));
     _saveTicks();
   }
+
+  void _lookAgain(List<Map<String, dynamic>> old) => unsure.value = {...unsure.value, for (final t in old) _nameOf(t)}.toList();
 
   String _nameOf(Map t) {
     if (t['was'] != null) return '${t['was']}';
@@ -362,6 +468,10 @@ class Kept {
         }
       }
       _saveTicks();
+    }
+    // the next one is above all that wait, also when they were made by a clock that was ahead
+    for (final t in _ticks) {
+      _seq = max(_seq, (t['seq'] as num?)?.toInt() ?? 0);
     }
     waiting.value = _ticks.length;
   }
@@ -448,6 +558,8 @@ class Kept {
     _ticks = [];
     _device = '';
     _seq = 0;
+    _tries.clear();
+    _ofThisTime.clear();
     _again?.cancel();
     _notBefore = null;
     _refusals = 0;

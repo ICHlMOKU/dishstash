@@ -16,7 +16,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel
 
-from .. import auth, backup, db
+from .. import auth, backup
 from ..webpage import V
 from .share import simple_page
 
@@ -110,7 +110,7 @@ def import_upload(token: str, request: Request, file: UploadFile = File(...)):
             return JSONResponse({"detail": str(exc)}, 400)
         return HTMLResponse(simple_page("Couldn't import", f"<h1>Couldn't import</h1><p>{html.escape(str(exc))}</p>"), status_code=400)
     finally:
-        path.unlink(missing_ok=True)
+        backup.clear_up(path)
     lines = [f"{result['recipes']} recipe{'' if result['recipes'] == 1 else 's'} added" + (f" from {result['from']}" if result.get("from") else ""), f"{result['skipped']} you already had"]
     if result.get("unreadable"):
         lines.append(f"{result['unreadable']} couldn't be read")
@@ -195,22 +195,24 @@ def restore_upload(token: str, request: Request, file: UploadFile = File(...)):
         return _gone()
     path = _keep_upload(file, ".db")
     try:
-        saved = backup.save_upload(path)
+        reconnect, kept = backup.restore(path), True
         try:
-            reconnect = backup.restore(saved)
-        except (backup.ImportProblem, db.Restored):  # not one to pick again, or it has to be sent again anyway
-            saved.unlink(missing_ok=True)
-            raise
+            backup.save_upload(path)
+        except Exception:  # it is restored, and that's what was asked for
+            log.exception("The uploaded backup was restored, but couldn't be kept on the server")
+            kept = False
     except backup.ImportProblem as exc:
         log.warning("Restoring an uploaded backup failed: %s", exc)
         if _wants_data(request):
             return JSONResponse({"detail": str(exc)}, 400)
         return HTMLResponse(simple_page("Couldn't restore", f"<h1>Couldn't restore</h1><p>{html.escape(str(exc))}</p>"), status_code=400)
     finally:
-        path.unlink(missing_ok=True)
+        backup.clear_up(path)
     if _wants_data(request):
-        return JSONResponse({"ok": True, "reconnect": reconnect})
+        return JSONResponse({"ok": True, "reconnect": reconnect, "kept": kept})
     again = f"<p>Their own AI, storage or Instagram sign-in has to be connected again: {html.escape(', '.join(reconnect))}.</p>" if reconnect else ""
+    if not kept:
+        again += "<p>The server couldn't keep the file among its backups, so keep it yourself. Settings → Logs says why.</p>"
     return simple_page("Restored", "<h1>Restored</h1><p>The server now has everything from that backup. Go back to the "
                        f"Dishstash app; you may need to sign in again.</p>{again}")
 

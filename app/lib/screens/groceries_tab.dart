@@ -104,7 +104,9 @@ class _GroceriesTabState extends State<GroceriesTab> with WidgetsBindingObserver
     if (id == null || !mounted) return;
     final state = AppScope.read(context);
     // ticks made without a connection go first, so the list that comes back has them
-    if (state.kept.waiting.value > 0 && !state.kept.offline.value) await state.sendTicks();
+    if (state.kept.waiting.value > 0 && !state.kept.offline.value) {
+      await state.sendTicks().timeout(const Duration(seconds: 3), onTimeout: () {}); // one that gets no answer doesn't keep the list waiting
+    }
     if (!mounted) return;
     final ticked = _ticked;
     try {
@@ -377,8 +379,8 @@ class _GroceriesTabState extends State<GroceriesTab> with WidgetsBindingObserver
                   ? const SizedBox.shrink()
                   : _Notice(
                       key: const ValueKey('ticks-unsure'),
-                      title: 'Tick these again if you have them: ${names.join(', ')}.',
-                      text: 'You ticked them without a connection, before Dishstash was updated.',
+                      title: 'Check these on the list: ${names.join(', ')}.',
+                      text: "You ticked or unticked them before Dishstash was updated, and it isn't certain that it arrived.",
                       onRead: AppScope.read(context).kept.unsureRead),
             ),
             Expanded(child: _body(theme, list)),
