@@ -151,17 +151,18 @@ class _GroceriesTabState extends State<GroceriesTab> with WidgetsBindingObserver
     _ticked++;
     setState(() => item.checked = !item.checked);
     if (list != null && state.kept.offline.value) {
-      state.kept.tick(list, item.id, item.checked); // sent when the server is back
+      state.kept.tick(list, item.id, item.checked, uid: item.uid, name: item.name); // sent when the server is back
       return;
     }
+    if (list != null) state.kept.ticked(list, item.id);
     try {
-      await api.put('/api/lists/$list/items/${item.id}', {'checked': item.checked});
+      await api.put('/api/lists/$list/items/${item.id}', {'checked': item.checked, 'uid': item.uid});
       _ticked++;
       await _refresh(quiet: true);
     } on ApiException catch (e) {
       if (!mounted) return;
       if (e.unreachable && list != null) {
-        state.kept.tick(list, item.id, item.checked);
+        state.kept.tick(list, item.id, item.checked, uid: item.uid, name: item.name);
         return;
       }
       setState(() => item.checked = !item.checked);
@@ -173,7 +174,7 @@ class _GroceriesTabState extends State<GroceriesTab> with WidgetsBindingObserver
     final api = AppScope.read(context).api;
     setState(() => _list?.items.removeWhere((i) => i.id == item.id));
     try {
-      await api.delete('/api/lists/$_listId/items/${item.id}');
+      await api.delete('/api/lists/$_listId/items/${item.id}?uid=${item.uid}');
     } catch (e) {
       if (mounted) showError(context, e);
       await _refresh();
@@ -190,12 +191,12 @@ class _GroceriesTabState extends State<GroceriesTab> with WidgetsBindingObserver
       if (result['always'] == true) {
         final now = await api.get('/api/me/pantry') as Map;
         await api.put('/api/me/pantry', {'foods': [...now['foods'] as List, item.name]});
-        await api.delete('/api/lists/${list.id}/items/${item.id}');
+        await api.delete('/api/lists/${list.id}/items/${item.id}?uid=${item.uid}');
         await _refresh();
         if (mounted) showMessage(context, '${item.name} is always at home now, so recipes leave it off your list.');
         return;
       }
-      await api.put('/api/lists/${list.id}/items/${item.id}', result);
+      await api.put('/api/lists/${list.id}/items/${item.id}', {...result, 'uid': item.uid});
       await _refresh();
     } catch (e) {
       if (mounted) showError(context, e);

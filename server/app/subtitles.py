@@ -21,6 +21,7 @@ log = logging.getLogger("dishstash.subtitles")
 
 SPOKEN = "spoken"  # the language of the lines as they were said
 SILENT = "Nobody speaks in this video, so there are no subtitles."
+MOST_LINES = 6000  # half an hour, the longest video that is kept, with more than three every second
 AT_ONCE = 100  # lines asked for in one question: a small AI loses count of more
 WIDE, WIDE_CJK = 84, 34  # letters shown at once: two lines on a phone
 
@@ -73,7 +74,9 @@ def _keep(video: str, language: str, user_id: int, lines: list, spoken_in: str) 
 def heard(video: str, said: list[tuple[float, float, str]], spoken_in: str) -> None:
     """Keeps what the server heard, so it never has to listen to the same video twice."""
     lines = [[round(start, 2), round(max(start, end), 2), text] for start, end, text in said if text]
-    _keep(video, SPOKEN, 0, lines[:2000], spoken_in)
+    if len(lines) > MOST_LINES:  # never only a part of it, as if that were all
+        raise ValueError(f"{len(lines)} lines are too many")
+    _keep(video, SPOKEN, 0, lines, spoken_in)
 
 
 def said_in(video: str) -> list[tuple[float, float, str]] | None:
@@ -82,8 +85,11 @@ def said_in(video: str) -> list[tuple[float, float, str]] | None:
     return None if row is None else [tuple(line) for line in json.loads(row["lines"])]
 
 
-def forget(video: str) -> None:
-    db.execute("DELETE FROM video_subtitles WHERE video = ?", (video,))
+def forget_if_gone(video: str) -> None:
+    """After work that takes a while: the video can have been deleted meanwhile, and then so is what was said in it. Not after
+    an import, which listens before there is a recipe and deletes the video itself when nothing comes of it."""
+    if db.one("SELECT 1 FROM recipes WHERE video = ?", (video,)) is None:
+        db.execute("DELETE FROM video_subtitles WHERE video = ?", (video,))
 
 
 def _pieces(text: str) -> list[str]:
@@ -180,8 +186,10 @@ def state(video: str, language: str, user_id: int) -> dict:
             "lines": shown(json.loads(row["lines"])) if row is not None and not silent else None}
 
 
-def start(recipe, language: str, user_id: int, private: bool, refund=lambda: None) -> None:
-    """[private]: the person's own AI writes them, so only they see them."""
+def start(recipe, language: str, user_id: int, refund=lambda: None) -> None:
+    """What the person's own AI writes is only for them; what the server heard is for everyone who has the video."""
+    asked = ai_providers.asked_by(user_id)
+    private = asked[1] == "own" and language not in (SPOKEN, _spoken_in(recipe["video"]))
     key = (recipe["video"], language, user_id if private else 0)
     with _jobs_lock:
         working = (_jobs.get(key) or {}).get("status") == "working"
@@ -192,7 +200,7 @@ def start(recipe, language: str, user_id: int, private: bool, refund=lambda: Non
         return
     # listening takes the whole processor, so it waits its turn behind the other videos; translating doesn't
     line = _writers if said_in(recipe["video"]) is not None else moments._line
-    line.submit(_make, dict(recipe), language, user_id, key, refund, logbook.current_task())
+    line.submit(_make, dict(recipe), language, user_id, key, asked, refund, logbook.current_task())
 
 
 def _listen(video: str) -> None:
@@ -203,7 +211,12 @@ def _listen(video: str) -> None:
     social.heard(video)  # it's in the database now
 
 
-def _make(recipe: dict, language: str, user_id: int, key: tuple, refund, task: str = "") -> None:
+def _spoken_in(video: str) -> str | None:
+    row = _row(video, SPOKEN, 0)
+    return row["spoken_in"] if row is not None else None
+
+
+def _make(recipe: dict, language: str, user_id: int, key: tuple, asked: tuple, refund, task: str = "") -> None:
     began, video = time.monotonic(), recipe["video"]
     where = f"\"{recipe['title']}\" (recipe {recipe['id']})"
     try:
@@ -225,8 +238,10 @@ def _make(recipe: dict, language: str, user_id: int, key: tuple, refund, task: s
                 log.info("Subtitles for %s as spoken: %s lines, language %s", where, len(lines), row["spoken_in"])
             else:
                 foods = [line["text"] for line in json.loads(recipe["ingredients"] or "[]")]
-                with ai_providers.acting_for(user_id):
+                with ai_providers.acting_for(user_id, asked):
                     told = _ask(lines, language, recipe["title"], foods)
+                if ai_providers.asked_by(user_id)[0] != asked[0]:
+                    raise ai.AIUnavailable("The person who asked for them is gone.")
                 _keep(video, language, key[2], told, row["spoken_in"])
                 log.info("Subtitles for %s in %s: %s lines, spoken in %s\n%.1f s%s", where, LANGUAGES[language], len(told), row["spoken_in"],
                          time.monotonic() - began, ", listening included" if listened else "")
@@ -240,6 +255,5 @@ def _make(recipe: dict, language: str, user_id: int, key: tuple, refund, task: s
         refund()
         _set(key, "failed", f"Couldn't make the subtitles ({exc.__class__.__name__}).")
     finally:
-        if db.one("SELECT 1 FROM recipes WHERE video = ?", (video,)) is None:  # deleted meanwhile
-            forget(video)
+        forget_if_gone(video)
         db.reset_connection()

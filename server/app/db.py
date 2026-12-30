@@ -16,6 +16,8 @@ IMAGE_DIR = DATA_DIR / "images"
 VIDEO_DIR = Path(os.environ.get("DISHSTASH_VIDEOS") or DATA_DIR / "videos")
 DB_PATH = DATA_DIR / "dishstash.db"
 
+LASTING = ("users", "recipes", "grocery_items")  # these have a "uid" next to their number: see bring_up_to_date()
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY,
@@ -364,6 +366,14 @@ def bring_up_to_date(c: sqlite3.Connection) -> None:
     # every recipe something on a list is for, as [{"id", "title"}]: two dishes can share the onions
     if "recipes" not in [row[1] for row in c.execute("PRAGMA table_info(grocery_items)")]:
         c.execute("ALTER TABLE grocery_items ADD COLUMN recipes TEXT NOT NULL DEFAULT ''")
+    # SQLite gives the number of something deleted to the next one, and a name can be taken again. What must never be mistaken for
+    # another (whose key a key is, which item a tick was for, which recipe a dish is) goes by this instead.
+    for table in LASTING:
+        if "uid" not in [row[1] for row in c.execute(f"PRAGMA table_info({table})")]:
+            c.execute(f"ALTER TABLE {table} ADD COLUMN uid TEXT NOT NULL DEFAULT ''")
+        c.execute(f"UPDATE {table} SET uid = lower(hex(randomblob(12))) WHERE uid = ''")
+        c.execute(f"CREATE TRIGGER IF NOT EXISTS {table}_uid AFTER INSERT ON {table} WHEN NEW.uid = '' BEGIN "
+                  f"UPDATE {table} SET uid = lower(hex(randomblob(12))) WHERE id = NEW.id; END")
     # which storage a cloud file is in (the server's, or a person's own), and the service's name for it
     cloud_columns = [row[1] for row in c.execute("PRAGMA table_info(cloud_files)")]
     if "store" not in cloud_columns:

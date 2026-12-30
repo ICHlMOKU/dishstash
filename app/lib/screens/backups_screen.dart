@@ -69,8 +69,11 @@ class _BackupsScreenState extends State<BackupsScreen> {
     final state = AppScope.read(context);
     setState(() => _busy = true);
     try {
-      await state.api.post('/api/backups/${backup['name']}/restore');
-      if (mounted) showMessage(context, 'Restored. Everyone signs in again.');
+      final told = await state.api.post('/api/backups/${backup['name']}/restore');
+      final again = told is Map ? (told['reconnect'] as List? ?? const []).join(', ') : '';
+      if (mounted) {
+        showMessage(context, 'Restored. Everyone signs in again.${again.isEmpty ? '' : ' Their own AI, storage or Instagram sign-in has to be connected again: $again.'}');
+      }
       await state.refreshStatus();
       if (!mounted) return;
       if (!state.signedIn) {

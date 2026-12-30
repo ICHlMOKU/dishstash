@@ -303,15 +303,19 @@ def start(recipe_id: int, recipe: dict, user_id: int | None = None, refund=lambd
     if going.get("status") == "working":
         refund()
         return going
-    _workers.submit(_run_for, recipe_id, recipe, user_id, refund)
+    _workers.submit(_run_for, recipe_id, recipe, user_id, refund, None if user_id is None else ai_providers.asked_by(user_id))
     return status(recipe_id)
 
 
-def _run_for(recipe_id: int, recipe: dict, user_id: int | None, refund=lambda: None) -> None:
+def _run_for(recipe_id: int, recipe: dict, user_id: int | None, refund=lambda: None, asked: tuple | None = None) -> None:
     """Work it out with the AI of the person who asked (theirs or the server's)."""
     try:
-        with ai_providers.acting_for(user_id):
+        with ai_providers.acting_for(user_id, asked):
             _run(recipe_id, recipe, refund)
+    except ai.AIUnavailable as exc:
+        log.warning("Nutrition for recipe %s wasn't worked out: %s", recipe_id, exc)
+        refund()
+        _done(recipe_id, "failed", str(exc))
     except Exception as exc:  # the app is waiting for an answer, whatever went wrong
         log.exception("Nutrition for recipe %s failed", recipe_id)
         refund()

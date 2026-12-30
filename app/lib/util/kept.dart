@@ -13,6 +13,18 @@ import 'package:flutter/foundation.dart';
 
 import 'app_log.dart';
 
+/// What came of sending a waiting tick.
+enum TickSent {
+  /// The server has it, or it has nothing left to tick: the item is gone, or was changed into another.
+  done,
+
+  /// No connection, or signed out: it goes when that's back.
+  noConnection,
+
+  /// The server answered that it can't now: it is asked again after a pause.
+  later,
+}
+
 class Kept {
   /// The time, which tests move by hand.
   static DateTime Function() now = DateTime.now;
@@ -161,9 +173,10 @@ class Kept {
   // ticks ------------------------------------------------------------------------------------------------------------
 
   /// A tick made while the server couldn't be reached: shown here now, sent later. The last one for an item counts.
-  void tick(int list, int item, bool checked) {
+  /// [uid] and [name] say which item it was: its number can have gone to another one by the time it's sent.
+  void tick(int list, int item, bool checked, {String uid = '', String name = ''}) {
     _ticks.removeWhere((t) => t['list'] == list && t['item'] == item);
-    _ticks.add({'list': list, 'item': item, 'checked': checked});
+    _ticks.add({'list': list, 'item': item, 'checked': checked, if (uid.isNotEmpty) 'uid': uid, if (name.isNotEmpty) 'was': name});
     final kept = _answers['/api/lists/$list'];
     if (kept is Map) _putTicksOn('/api/lists/$list', kept);
     waiting.value = _ticks.length;
@@ -171,27 +184,66 @@ class Kept {
     _save('answers');
   }
 
+  /// This item is ticked with a connection: what still waited for it is older.
+  void ticked(int list, int item) {
+    final before = _ticks.length;
+    _ticks.removeWhere((t) => t['list'] == list && t['item'] == item);
+    if (_ticks.length == before) return;
+    waiting.value = _ticks.length;
+    _save('ticks');
+  }
+
+  /// Whether this is the item that was ticked, not another one with its number.
+  static bool _isIt(Map tick, Map item) =>
+      item['id'] == tick['item'] &&
+      (tick['uid'] == null || item['uid'] == null || item['uid'] == tick['uid']) &&
+      (tick['was'] == null || item['name'] == tick['was']);
+
   void _putTicksOn(String path, Map data) {
     final list = int.parse(_list.firstMatch(path)!.group(1)!);
     for (final t in _ticks.where((t) => t['list'] == list)) {
       for (final item in ((data['items'] as List?) ?? const []).whereType<Map>()) {
-        if (item['id'] == t['item']) item['checked'] = t['checked'];
+        if (_isIt(t, item)) item['checked'] = t['checked'];
       }
     }
   }
 
   bool _sending = false;
+  int _refusals = 0;
+  DateTime? _notBefore;
+  Timer? _again;
 
-  /// Sends the waiting ticks with [send], oldest first. [send] says whether the tick is dealt with: sent, or its
-  /// item no longer there. The first one that can't be sent stops it; the rest wait for next time.
-  Future<void> sendTicks(Future<bool> Function(int list, int item, bool checked) send) async {
-    if (_sending || _ticks.isEmpty) return;
+  /// How long the server said to wait, when it did.
+  Duration pause = Duration.zero;
+
+  static const _firstPause = Duration(seconds: 15), _longestPause = Duration(minutes: 5);
+
+  /// Sends the waiting ticks with [send], oldest first. The first one that can't be sent stops it and the rest wait, for a
+  /// connection or, when the server is there but in trouble, for longer and longer.
+  Future<void> sendTicks(Future<TickSent> Function(Map<String, dynamic> tick) send) async {
+    if (_sending || _ticks.isEmpty || (_notBefore?.isAfter(now()) ?? false)) return;
     _sending = true;
+    _again?.cancel();
+    final mine = times;
     var sent = 0;
     try {
       while (_ticks.isNotEmpty) {
         final t = _ticks.first;
-        if (!await send(t['list'] as int, t['item'] as int, t['checked'] as bool)) break;
+        pause = Duration.zero;
+        final went = await send(t);
+        if (mine != times) return; // signed out meanwhile
+        if (went == TickSent.noConnection) break;
+        if (went == TickSent.later) {
+          var wait = _firstPause * (1 << _refusals.clamp(0, 5));
+          if (wait > _longestPause) wait = _longestPause;
+          if (pause > wait) wait = pause;
+          _refusals++;
+          _notBefore = now().add(wait);
+          _again = Timer(wait, () => sendTicks(send));
+          break;
+        }
+        _refusals = 0;
+        _notBefore = null;
         _ticks.remove(t); // not removeAt(0): the same item may have been ticked again meanwhile
         sent++;
         waiting.value = _ticks.length;
@@ -226,7 +278,21 @@ class Kept {
       _tags = Map<String, dynamic>.from(recipes['tags'] as Map);
     }
     if (ticks is List) _ticks = ticks.whereType<Map>().map((t) => Map<String, dynamic>.from(t)).toList();
+    _nameOldTicks();
     waiting.value = _ticks.length;
+  }
+
+  /// Ticks of a version that kept only the item's number: the copy they were made on says what it was called. One that isn't
+  /// on it can't be told from another item any more, so it goes.
+  void _nameOldTicks() {
+    _ticks.removeWhere((t) {
+      if (t['was'] != null || t['uid'] != null) return false;
+      final items = (_answers['/api/lists/${t['list']}'] as Map?)?['items'] as List? ?? const [];
+      final item = items.whereType<Map>().where((item) => item['id'] == t['item']).firstOrNull;
+      if (item == null) return true;
+      t['was'] = '${item['name']}';
+      return false;
+    });
   }
 
   void _save(String name) {
@@ -271,6 +337,9 @@ class Kept {
     _recipes = {};
     _tags = {};
     _ticks = [];
+    _again?.cancel();
+    _notBefore = null;
+    _refusals = 0;
     _failedAt = null;
     waiting.value = 0;
     offline.value = false;

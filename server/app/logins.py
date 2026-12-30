@@ -57,6 +57,17 @@ def forget_all(user_id: int) -> None:
     shutil.rmtree(folder() / str(int(user_id)), ignore_errors=True)
 
 
+def keep_only(user_ids: set[int]) -> list[int]:
+    """After a restore the same number can be somebody else: only the sign-ins of these people stay. Returns whose went."""
+    gone = []
+    for place in folder().iterdir():
+        if place.is_dir() and place.name.isdigit() and int(place.name) not in user_ids:
+            if any(place.iterdir()):
+                gone.append(int(place.name))
+            shutil.rmtree(place, ignore_errors=True)
+    return gone
+
+
 def shared() -> bool:
     return settings.get("logins_shared") == "true"
 

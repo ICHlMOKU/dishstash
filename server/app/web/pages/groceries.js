@@ -64,7 +64,7 @@ function List({ id, lists, pick }) {
   };
   const tick = (item) => {
     change((now) => ({ ...now, items: now.items.map((i) => (i.id === item.id ? { ...i, checked: !item.checked } : i)) }));
-    send(() => tickItem(api, id, item.id, !item.checked));
+    send(() => tickItem(api, id, item, !item.checked));
   };
   const clear = (which) => send(() => api.post(`${path}/clear`, { which }));
   const row = (item) => html`<li key=${item.id} class=${item.checked ? 'done' : ''}><label><input type="checkbox" checked=${item.checked} onChange=${() => tick(item)} />
@@ -82,7 +82,7 @@ function List({ id, lists, pick }) {
       return html`<button type="button" key=${keyOf(one)} class=${n === place ? 'on' : ''} aria-pressed=${n === place ? 'true' : 'false'} onClick=${() => setDish(n === place ? null : keyOf(one))}><${Photo} src=${one.image} /><span><strong><bdi>${one.title}</bdi></strong><small>${todo ? `${todo} to buy` : 'All in the basket'}</small></span></button>`; })}</div></section>`}
     <div class="aisles">${aisles.map(([name, items]) => html`<section key=${name}><h2>${name}<small>${items.length}</small></h2><ul>${items.map(row)}</ul></section>`)}</div>
     ${done.length > 0 && html`<section class="bought"><div class="section-head"><h2>In the basket</h2><${Button} small onClick=${() => clear('checked')}>Clear ${count(done.length, 'item')}</${Button}></div><ul>${done.map(row)}</ul></section>`}
-    ${editing && html`<${EditItem} item=${editing} categories=${list.categories} onClose=${() => setEditing(null)} onSave=${(body) => send(() => api.put(`${path}/items/${editing.id}`, body))} onDelete=${() => send(() => api.delete(`${path}/items/${editing.id}`))} />`}
+    ${editing && html`<${EditItem} item=${editing} categories=${list.categories} onClose=${() => setEditing(null)} onSave=${(body) => send(() => api.put(`${path}/items/${editing.id}`, { ...body, uid: editing.uid }))} onDelete=${() => send(() => api.delete(`${path}/items/${editing.id}?uid=${editing.uid ?? ''}`))} />`}
     ${open === 'pantry' && html`<${PantryWindow} onClose=${() => setOpen(null)} />`}
     ${open === 'people' && html`<${People} what="list" path=${path} thing=${list} onClose=${() => setOpen(null)} onChange=${load} />`}
     ${open === 'new' && html`<${NameWindow} title="New list" label="Name" action="Make list" onClose=${() => setOpen(null)} onSave=${async (name) => { const made = await api.post('/api/lists', { name }); await lists.load(); pick(made.id); }} />`}

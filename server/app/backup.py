@@ -27,13 +27,14 @@ import zlib
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import categories, cloud, db, diets, images, limits, media, nutrition, other_apps, pantry, quota, settings, shopping, store, videos
+from . import categories, cloud, db, diets, images, limits, logins, media, nutrition, other_apps, pantry, quota, settings, shopping, store, videos
 
 log = logging.getLogger("dishstash.backup")
 
 FORMAT = "dishstash-export"
 KEEP = {"auto": 7, "manual": 5, "before-restore": 3, "uploaded": 3}
-NAME = re.compile(r"^dishstash-(\d{4}-\d{2}-\d{2})-(\d{4})-(auto|manual|before-restore|uploaded)\.db\Z")
+# the moment it was made, to the millionth of a second, so no two have the same name (until 1.32: to the minute)
+NAME = re.compile(r"^dishstash-(\d{4}-\d{2}-\d{2})-(\d{4})(?:(\d{2})-(\d{6}))?-(auto|manual|before-restore|uploaded)\.db\Z")
 NIGHTLY_HOUR = 3
 
 
@@ -463,7 +464,7 @@ def _import_file(user_id: int, path: Path) -> dict:
                         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         (list_id, key[0], key[1], str(item.get("category") or "Other")[:40], 1 if item.get("checked") else 0,
                          str(item.get("recipe_title") or "")[:300],
-                         json.dumps([{"id": None, "title": dish[:300]} for dish in _list(item.get("dishes")) if isinstance(dish, str) and dish][:40], ensure_ascii=False),
+                         json.dumps([{"id": None, "title": dish[:300]} for dish in _list(item.get("dishes")) if isinstance(dish, str) and dish][:2000], ensure_ascii=False),
                          user_id, stamp),
                     )
             units = (data.get("settings") or {}).get("units") if isinstance(data.get("settings"), dict) else None
@@ -484,10 +485,40 @@ def _import_file(user_id: int, path: Path) -> dict:
 # --- the server's database --------------------------------------------------------------------------------------
 
 _backup_lock = threading.Lock()
+_names_lock = threading.Lock()
+_restore_lock = threading.Lock()  # one restore at a time: each has its own undo copy
 
 
-def _stamp() -> str:
-    return datetime.now().strftime("%Y-%m-%d-%H%M")
+_last_moment = datetime.min
+
+
+def _reserve(kind: str) -> tuple[Path, Path]:
+    """A name no other backup has, later than every one given out before, and the file beside it to write in first."""
+    global _last_moment
+    with _names_lock:
+        moment = max(datetime.now(), _last_moment + timedelta(microseconds=1))
+        while True:
+            path = backup_dir() / f"dishstash-{moment:%Y-%m-%d-%H%M%S-%f}-{kind}.db"
+            tmp = path.with_suffix(".part")
+            if not path.exists():
+                try:
+                    os.close(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+                    _last_moment = moment
+                    return path, tmp
+                except FileExistsError:
+                    pass
+            moment += timedelta(microseconds=1)
+
+
+def _kind(name: str) -> str | None:
+    match = NAME.match(name)
+    return match.group(5) if match else None
+
+
+def _made(name: str) -> tuple:
+    """When a backup was made, to put them in order: a name of before 1.33 only says the minute."""
+    match = NAME.match(name)
+    return (match.group(1), match.group(2), match.group(3) or "", match.group(4) or "") if match else ("",)
 
 
 # Never in a backup: anything that would let someone holding the file sign in or spend money as you.
@@ -517,29 +548,54 @@ def _current_secrets() -> dict:
     rows = db.all_rows(f"SELECT key, value FROM settings WHERE key IN ({','.join('?' * len(SECRET_SETTINGS))}) OR key LIKE ?",
                        (*SECRET_SETTINGS, SECRET_PATTERN))
     own = db.all_rows(f"SELECT user_id, key, value FROM user_settings WHERE {OWN_SECRETS}")
-    return {"settings": [(r["key"], r["value"]) for r in rows], "own": [(r["user_id"], r["key"], r["value"]) for r in own]}
+    people = db.all_rows("SELECT id, uid, username, password_hash, display_name FROM users")
+    return {"settings": [(r["key"], r["value"]) for r in rows], "own": [(r["user_id"], r["key"], r["value"]) for r in own],
+            "people": {r["id"]: dict(r) for r in people}}
 
 
-def _with_secrets(copy: sqlite3.Connection, keep: dict) -> None:
-    """Into a copy of a backup: this server's keys, and nobody signed in from the time it was made."""
+def _same_people(copy: sqlite3.Connection, people: dict[int, dict], lasting: bool) -> set[int]:
+    """The accounts of this server that are in the copy too. A number and a name don't tell: both are given out again after an
+    account is deleted. Its uid does. A backup from before accounts had one ([lasting] is false) is only trusted where the
+    number and the password's fingerprint, which has its own salt, are the same; that account then gets its uid back."""
+    same = set()
+    for number, uid, fingerprint in copy.execute("SELECT id, uid, password_hash FROM users").fetchall():
+        now = people.get(number)
+        if now is None or not (uid == now["uid"] if lasting else fingerprint == now["password_hash"]):
+            continue
+        same.add(number)
+        if not lasting:
+            copy.execute("UPDATE users SET uid = ? WHERE id = ?", (now["uid"], number))
+    return same
+
+
+def _with_secrets(copy: sqlite3.Connection, keep: dict, same: set[int]) -> list[str]:
+    """Into a copy of a backup: this server's keys, everyone's own keys when the account is the [same], and nobody signed in
+    from the time it was made. Returns who has to connect their own AI or storage again."""
     tables = {r[0] for r in copy.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     if "sessions" in tables:
         copy.execute("DELETE FROM sessions")
     copy.executemany("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                      [(key, value) for key, value in keep["settings"] if value])
     if "user_settings" in tables:
-        people = {r[0] for r in copy.execute("SELECT id FROM users")}
+        copy.execute(f"DELETE FROM user_settings WHERE {OWN_SECRETS}")
         copy.executemany("INSERT INTO user_settings (user_id, key, value) VALUES (?, ?, ?) "
                          "ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value",
-                         [row for row in keep["own"] if row[0] in people and row[2]])
+                         [row for row in keep["own"] if row[0] in same and row[2]])
     copy.commit()
+    if "user_settings" not in tables:
+        return []
+    return [r[0] for r in copy.execute(
+        "SELECT display_name FROM users u WHERE is_admin = 0 AND ("
+        "(ai_source = 'own' AND EXISTS (SELECT 1 FROM user_settings s WHERE s.user_id = u.id AND s.key IN ('ai_gemini_enabled', 'ai_openai_enabled', 'ai_claude_enabled') AND s.value = 'true') "
+        " AND NOT EXISTS (SELECT 1 FROM user_settings s WHERE s.user_id = u.id AND s.key LIKE 'ai_%_key' AND s.value != ''))"
+        " OR (EXISTS (SELECT 1 FROM user_settings s WHERE s.user_id = u.id AND s.key = 'cloud:provider' AND s.value != '') "
+        " AND NOT EXISTS (SELECT 1 FROM user_settings s WHERE s.user_id = u.id AND s.key = 'cloud:token' AND s.value != ''))) ORDER BY id")]
 
 
 def make_backup(kind: str = "manual") -> Path:
     """A consistent copy of the database, taken while the server keeps running, without any secrets."""
     with _backup_lock:
-        path = backup_dir() / f"dishstash-{_stamp()}-{kind}.db"
-        tmp = db.private_file(path.with_suffix(".part"))  # until it is scrubbed, keys and sign-ins are in it
+        path, tmp = _reserve(kind)  # only the server may read it: until it is scrubbed, keys and sign-ins are in it
         try:
             target = sqlite3.connect(tmp)
             try:
@@ -560,8 +616,7 @@ def make_backup(kind: str = "manual") -> Path:
 
 def _prune() -> None:
     for kind, keep in KEEP.items():
-        copies = sorted((p for p in backup_dir().glob("dishstash-*.db") if (m := NAME.match(p.name)) and m.group(3) == kind),
-                        key=lambda p: p.name, reverse=True)
+        copies = sorted((p for p in backup_dir().glob("dishstash-*.db") if _kind(p.name) == kind), key=lambda p: _made(p.name), reverse=True)
         for old in copies[keep:]:
             old.unlink(missing_ok=True)
 
@@ -578,7 +633,8 @@ def _to_cloud(path: Path) -> None:
         cloud.upload(cfg, f"backups/{path.name}", path)
         kept = cloud.list_keys(cfg, "backups/")
         for kind, keep in KEEP.items():
-            copies = sorted((k for k, _ in kept if (m := NAME.match(k.removeprefix("backups/"))) and m.group(3) == kind), reverse=True)
+            copies = sorted((k for k, _ in kept if _kind(k.removeprefix("backups/")) == kind),
+                            key=lambda k: _made(k.removeprefix("backups/")), reverse=True)
             for old in copies[keep:]:
                 cloud.remove_object(cfg, old)
         kept = cloud.list_keys(cfg, "backups/")
@@ -591,26 +647,23 @@ def _to_cloud(path: Path) -> None:
 def list_backups() -> list[dict]:
     found: dict[str, dict] = {}
     for path in backup_dir().glob("dishstash-*.db"):
-        match = NAME.match(path.name)
-        if match:
-            found[path.name] = {"name": path.name, "size": path.stat().st_size, "kind": match.group(3),
+        if kind := _kind(path.name):
+            found[path.name] = {"name": path.name, "size": path.stat().st_size, "kind": kind,
                                 "on_server": True, "in_cloud": False}
     cfg = cloud.config()
     if cfg.complete:
         try:
             for key, size in cloud.list_keys(cfg, "backups/"):
                 name = key.removeprefix("backups/")
-                match = NAME.match(name)
-                if match:
-                    entry = found.setdefault(name, {"name": name, "size": size, "kind": match.group(3), "on_server": False})
+                if kind := _kind(name):
+                    entry = found.setdefault(name, {"name": name, "size": size, "kind": kind, "on_server": False})
                     entry["in_cloud"] = True
         except cloud.CloudError as exc:
             log.warning("Couldn't list the backups in cloud storage: %s", exc)
     for entry in found.values():
-        match = NAME.match(entry["name"])
-        day, clock = match.group(1), match.group(2)
-        entry["when"] = f"{day} {clock[:2]}:{clock[2:]}"
-    return sorted(found.values(), key=lambda e: e["name"][10:26], reverse=True)
+        day, clock, seconds, _ = _made(entry["name"])
+        entry["when"] = f"{day} {clock[:2]}:{clock[2:]}" + (f":{seconds}" if seconds else "")
+    return sorted(found.values(), key=lambda e: _made(e["name"]), reverse=True)
 
 
 def local_copy(name: str) -> Path:
@@ -645,9 +698,16 @@ def check_database(path: Path) -> None:
         raise ImportProblem("That database isn't a Dishstash backup.")
 
 
-def restore(path: Path) -> None:
+def restore(path: Path) -> list[str]:
     """Put a backup in place of the current database. The current one is backed up first. Everyone is signed
-    out, and the keys this server has now (AI keys, the cloud storage secret) are kept, since backups have none."""
+    out, and the keys this server has now (AI keys, the cloud storage secret) are kept, since backups have none. A person's
+    own keys stay with that person's account, never with whoever has its number in the backup. Returns who has to connect
+    their own AI or storage again."""
+    with _restore_lock:
+        return _restore(path)
+
+
+def _restore(path: Path) -> list[str]:
     check_database(path)
     ready = temp_file(".db")
     try:
@@ -656,6 +716,7 @@ def restore(path: Path) -> None:
         try:
             # Everything that can go wrong goes wrong here, with a copy, while the server still has its own database.
             try:
+                lasting = "uid" in [row[1] for row in source.execute("PRAGMA table_info(users)")]
                 db.bring_up_to_date(source)  # a backup from an older version
                 missing = db.missing_columns(source)
             except sqlite3.Error as exc:
@@ -667,7 +728,14 @@ def restore(path: Path) -> None:
             make_backup("before-restore")
             # The keys are put in before it takes the database's place: a request in between would otherwise find none and
             # make new ones, and every photo's address and every browser's timers would stop working.
-            _with_secrets(source, keep)
+            same = _same_people(source, keep["people"], lasting)
+            reconnect = _with_secrets(source, keep, same)
+            # Instagram, TikTok and Facebook sign-ins are files under the account's number
+            there = {r[0] for r in source.execute("SELECT username FROM users")}
+            for number in logins.keep_only(same):
+                if number in keep["people"] and keep["people"][number]["username"] in there:
+                    reconnect.append(keep["people"][number]["display_name"])
+            reconnect = list(dict.fromkeys(reconnect))
             with _backup_lock:
                 source.backup(db.conn())
                 db.init()
@@ -676,20 +744,29 @@ def restore(path: Path) -> None:
             source.close()
     finally:
         ready.unlink(missing_ok=True)
-    log.warning("Restored the database from %s; everyone signs in again", path.name)
+    log.warning("Restored the database from %s; everyone signs in again%s", path.name,
+                f"\nTheir own AI, storage or Instagram sign-in has to be connected again: {', '.join(reconnect)}" if reconnect else "")
+    shopping.tidy_lists()  # and one from an older version has the grocery lists as that wrote them
     categories.start()  # a backup from before categories has none
+    return reconnect
 
 
 def save_upload(path: Path) -> Path:
     check_database(path)
-    target = backup_dir() / f"dishstash-{_stamp()}-uploaded.db"
-    shutil.copyfile(path, db.private_file(target))
-    _prune()
+    target, tmp = _reserve("uploaded")
+    try:
+        shutil.copyfile(path, tmp)
+        tmp.replace(target)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+    with _backup_lock:
+        _prune()
     return target
 
 
 def last_backup() -> str:
-    names = sorted((p.name for p in backup_dir().glob("dishstash-*-auto.db")), reverse=True)
+    names = sorted((p.name for p in backup_dir().glob("dishstash-*-auto.db")), key=_made, reverse=True)
     return names[0] if names else ""
 
 

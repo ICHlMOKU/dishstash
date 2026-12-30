@@ -2,7 +2,7 @@
 import { useEffect, useState } from './lib.js';
 import { remember, shared } from './shared.js';
 import { browser, log, system } from './log.js';
-import { answer, keep, leave, offline, sendTicks, wipe, withTicks } from './kept.js';
+import { answer, keep, leave, offline, sendTicks, waiting, wipe, withTicks } from './kept.js';
 
 export { shared, remember };
 
@@ -16,9 +16,10 @@ export const units = shared('asWritten');
 const DEVICE = `${browser} on ${system}`;
 
 export class Refused extends Error {
-  constructor(message, status) {
+  constructor(message, status, wait = 0) {
     super(message);
     this.status = status;
+    this.wait = wait; // how long the server said to wait, in ms
   }
 }
 
@@ -58,7 +59,7 @@ async function ask(method, path, body, { wait } = {}) {
     say('You were signed out. Sign in again.');
   }
   if (response.status === 403 && message.startsWith('Choose your own password')) loadSession();
-  throw new Refused(message, response.status);
+  throw new Refused(message, response.status, Math.min(Number(response.headers.get('retry-after')) || 0, 3600) * 1000);
 }
 
 // Without a connection --------------------------------------------------------------------------------------------------
@@ -78,7 +79,10 @@ function lost(method, path, problem) {
 
 function reached() {
   failedAt = 0;
-  if (!offline.get()) return;
+  if (!offline.get()) {
+    if (waiting.get() && session.get()?.user) sendTicks(api); // from before the page was closed
+    return;
+  }
   offline.set(false);
   clearTimeout(watching);
   log.info('The server is back', { source: 'network' });

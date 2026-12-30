@@ -12,7 +12,7 @@ import '../util/network_check.dart';
 
 /// An error with a message that can be shown to the person as-is.
 class ApiException implements Exception {
-  ApiException(this.message, [this.status = 0, this.reason = '']);
+  ApiException(this.message, [this.status = 0, this.reason = '', this.wait = Duration.zero]);
 
   final String message;
   final int status;
@@ -24,6 +24,12 @@ class ApiException implements Exception {
 
   /// Nobody answered, or only the tunnel in front of a server that is off: not something the server decided.
   bool get unreachable => reason.isNotEmpty || (status >= 502 && status <= 504) || (status >= 520 && status <= 530);
+
+  /// The server is there and may well do it when it's asked again: it's in trouble, or has too much to do.
+  bool get temporary => status == 408 || status == 425 || status == 429 || status >= 500;
+
+  /// How long the server said to wait before asking again.
+  final Duration wait;
 
   @override
   String toString() => message;
@@ -271,6 +277,7 @@ class Api {
       message = "That address doesn't look like a Dishstash server.";
     }
     AppLog.warning('$what: ${response.statusCode} $message', source: 'server', details: 'answered in ${took()} · server $baseUrl');
-    throw ApiException(message, response.statusCode);
+    final wait = int.tryParse(response.headers['retry-after'] ?? '') ?? 0;
+    throw ApiException(message, response.statusCode, '', Duration(seconds: wait.clamp(0, 3600)));
   }
 }

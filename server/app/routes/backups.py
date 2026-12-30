@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import html
 import logging
+from datetime import date
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
@@ -51,7 +52,7 @@ def download_export(token: str):
     path = backup.exported(token)
     if path is None:
         return _gone()
-    return FileResponse(path, media_type="application/zip", filename=f"dishstash-recipes-{backup._stamp()[:10]}.zip")
+    return FileResponse(path, media_type="application/zip", filename=f"dishstash-recipes-{date.today():%Y-%m-%d}.zip")
 
 
 def _wants_data(request: Request) -> bool:
@@ -146,10 +147,10 @@ async def back_up_now(user=Depends(auth.admin_user)):
 async def restore(name: str, user=Depends(auth.admin_user)):
     try:
         path = await run_in_threadpool(backup.local_copy, name)
-        await run_in_threadpool(backup.restore, path)
+        reconnect = await run_in_threadpool(backup.restore, path)
     except backup.ImportProblem as exc:
         raise HTTPException(400, str(exc)) from exc
-    return {"ok": True}
+    return {"ok": True, "reconnect": reconnect}
 
 
 @router.post("/api/backups/{name}/download")
@@ -196,7 +197,7 @@ def restore_upload(token: str, request: Request, file: UploadFile = File(...)):
     try:
         saved = backup.save_upload(path)
         try:
-            backup.restore(saved)
+            reconnect = backup.restore(saved)
         except backup.ImportProblem:
             saved.unlink(missing_ok=True)  # not one to pick again
             raise
@@ -208,7 +209,8 @@ def restore_upload(token: str, request: Request, file: UploadFile = File(...)):
     finally:
         path.unlink(missing_ok=True)
     if _wants_data(request):
-        return JSONResponse({"ok": True})
+        return JSONResponse({"ok": True, "reconnect": reconnect})
+    again = f"<p>Their own AI, storage or Instagram sign-in has to be connected again: {html.escape(', '.join(reconnect))}.</p>" if reconnect else ""
     return simple_page("Restored", "<h1>Restored</h1><p>The server now has everything from that backup. Go back to the "
-                       "Dishstash app; you may need to sign in again.</p>")
+                       f"Dishstash app; you may need to sign in again.</p>{again}")
 

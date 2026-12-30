@@ -55,6 +55,7 @@ STEPS OF "{title}":
 {steps}
 {said}"""
 
+MOST_TALK = 24000  # letters
 SHORTEST, LONGEST, ALONE = 4.0, 60.0, 25.0  # seconds of video shown for a step
 
 
@@ -102,7 +103,13 @@ def stamped(picture: bytes, second: float) -> bytes:
 
 def _ask(title: str, steps: list[str], said: list[tuple[float, float, str]], pictures: list[tuple[float, bytes]], seconds: float) -> dict:
     numbered = "\n".join(f"{i}. {text[:600]}" for i, text in enumerate(steps, 1))
-    talk = "\n".join(f"[{start:.0f} s] {text}" for start, _, text in said)[:24000]
+    lines = [f"[{start:.0f} s] {text}" for start, _, text in said]
+    talk = "\n".join(lines)
+    if len(talk) > MOST_TALK:  # whole lines, and the AI knows it goes on
+        while len(talk) > MOST_TALK:
+            lines.pop()
+            talk = "\n".join(lines)
+        talk += f"\n[more is said after this, up to {said[-1][1]:.0f} s, that isn't written here: go by the pictures there]"
     def prompt(shown: str) -> str:
         return PROMPT.format(seconds=round(seconds), shown=shown, title=title, steps=numbered,
                              said=f"\nWHAT IS SAID, with the second it starts:\n{talk}" if talk else "")
@@ -220,7 +227,7 @@ def start(recipe_id: int, user_id: int, refund=lambda: None) -> dict:
     if going.get("status") == "working":
         refund()
         return going
-    _line.submit(_run_for, logbook.current_task(), recipe_id, user_id, refund)
+    _line.submit(_run_for, logbook.current_task(), recipe_id, user_id, refund, ai_providers.asked_by(user_id))
     return status(recipe_id)
 
 
@@ -236,8 +243,10 @@ def _run_for(task: str, *what) -> None:
         _run(*what)
 
 
-def _run(recipe_id: int, user_id: int, refund=lambda: None) -> None:
-    began = time.monotonic()
+def _run(recipe_id: int, user_id: int, refund=lambda: None, asked: tuple | None = None) -> None:
+    from . import subtitles
+
+    began, row = time.monotonic(), None
     try:
         row = db.one("SELECT title, video, steps FROM recipes WHERE id = ?", (recipe_id,))
         steps = [step["text"] for step in json.loads(row["steps"] or "[]")] if row else []
@@ -245,7 +254,7 @@ def _run(recipe_id: int, user_id: int, refund=lambda: None) -> None:
             refund()
             _done(recipe_id, "failed", "This recipe has no video or no steps.")
             return
-        with ai_providers.acting_for(user_id):
+        with ai_providers.acting_for(user_id, asked):
             moments = work_out(row["title"], steps, row["video"])
         db.execute("UPDATE recipes SET step_moments = ? WHERE id = ? AND video = ?",
                    (json.dumps({"video": row["video"], "steps": steps, "moments": moments}), recipe_id, row["video"]))
@@ -262,4 +271,6 @@ def _run(recipe_id: int, user_id: int, refund=lambda: None) -> None:
         refund()
         _done(recipe_id, "failed", f"Couldn't look through the video ({exc.__class__.__name__}).")
     finally:
+        if row is not None and row["video"]:
+            subtitles.forget_if_gone(row["video"])
         db.reset_connection()

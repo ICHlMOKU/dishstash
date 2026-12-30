@@ -56,6 +56,10 @@ class SubtitleTrack extends ChangeNotifier {
   Timer? _again;
   bool _gone = false;
 
+  /// Questions in a row that got no answer.
+  int _failures = 0;
+  static const _mostFailures = 10;
+
   String get _path => '/api/recipes/$recipeId/subtitles';
 
   Future<void> open() async {
@@ -77,6 +81,7 @@ class SubtitleTrack extends ChangeNotifier {
 
   Future<void> pick(String? next) async {
     _again?.cancel();
+    _failures = 0;
     language = next;
     _lines = const [];
     message = '';
@@ -93,6 +98,7 @@ class SubtitleTrack extends ChangeNotifier {
 
   void _take(String asked, Map answer) {
     if (_gone || language != asked) return; // another was picked meanwhile
+    _failures = 0;
     _about(answer);
     if (answer['status'] == 'working') {
       _again = Timer(const Duration(seconds: 2), () => _follow(asked));
@@ -111,8 +117,14 @@ class SubtitleTrack extends ChangeNotifier {
   Future<void> _follow(String asked) async {
     try {
       _take(asked, await _api.get(_path, query: {'language': asked}) as Map);
-    } catch (_) {
-      if (!_gone && language == asked) _again = Timer(const Duration(seconds: 4), () => _follow(asked));
+    } catch (e) {
+      if (_gone || language != asked) return;
+      // the recipe is gone, or it isn't shared any more: asking again won't change that
+      if (e is ApiException && !e.unreachable && !e.temporary) return _stop('$e');
+      _failures++;
+      if (_failures >= _mostFailures) return _stop("Your server doesn't answer. Tap Subtitles to try again.");
+      final wait = e is ApiException && e.wait > const Duration(seconds: 4) ? e.wait : const Duration(seconds: 4);
+      _again = Timer(wait, () => _follow(asked));
     }
   }
 

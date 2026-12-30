@@ -139,10 +139,20 @@ def editing(user: dict):
     return _use(None if user["is_admin"] else user["id"], False)
 
 
-def acting_for(user_id: int | None):
-    """While working for this person: their own AIs, the server's, or none when the admin turned it off for them."""
+def asked_by(user_id: int) -> tuple[str, str]:
+    """Who asks, and with whose AI, for work that waits its turn: acting_for() checks it's still so when its turn comes."""
+    row = db.one("SELECT uid FROM users WHERE id = ?", (user_id,))
+    return (row["uid"] if row is not None else "", source_of(user_id))
+
+
+def acting_for(user_id: int | None, asked: tuple[str, str] | None = None):
+    """While working for this person: their own AIs, the server's, or none when the admin turned it off for them. It stays
+    the same for all of the work, whatever is switched meanwhile. With [asked], work is refused when they switched to other
+    AIs before it began: who may see what comes of it was decided by whose AI it was going to be."""
     if user_id is None:
         return _use(None, False)
+    if asked is not None and asked_by(user_id) != asked:
+        raise AIUnavailable("The AI settings were changed meanwhile. Try again.")
     if source_of(user_id) == "own":
         return _use(user_id, False)
     return _use(None, not allowed(user_id))

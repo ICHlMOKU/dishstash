@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dishstash/api/api.dart';
+import 'package:dishstash/api/models.dart';
+import 'package:dishstash/state/app_state.dart';
 import 'package:dishstash/util/kept.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -83,9 +85,9 @@ void main() {
     final folder = await Directory.systemTemp.createTemp('kept');
     final kept = Kept()..directory = Directory('${folder.path}/kept');
     await apiWith(kept).get('/api/lists/1');
-    kept.tick(1, 5, true);
-    kept.tick(1, 5, false);
-    kept.tick(1, 5, true);
+    for (final checked in [true, false, true]) {
+      kept.tick(1, 5, checked, uid: 'aaa', name: 'Milk');
+    }
     expect(kept.waiting.value, 1);
     await Future<void>.delayed(const Duration(milliseconds: 900));
 
@@ -93,18 +95,100 @@ void main() {
     await after.load();
     expect(after.waiting.value, 1);
     expect((after.answer('/api/lists/1', null) as Map)['items'][0]['checked'], isTrue);
-    await after.sendTicks((list, item, checked) async => false); // still no connection
+    await after.sendTicks((tick) async => TickSent.noConnection);
     expect(after.waiting.value, 1);
     final sent = <String>[];
-    await after.sendTicks((list, item, checked) async {
-      sent.add('$list $item $checked');
-      return true;
+    await after.sendTicks((tick) async {
+      sent.add('${tick['list']} ${tick['item']} ${tick['checked']} ${tick['was']}');
+      return TickSent.done;
     });
-    expect(sent, ['1 5 true']);
+    expect(sent, ['1 5 true Milk']);
     expect(after.waiting.value, 0);
     await after.clear();
     expect(await kept.directory!.exists(), isFalse, reason: 'signing out leaves nothing on the phone');
     await folder.delete(recursive: true);
+  });
+
+  /// A phone with one tick on Milk, item 5 of list 1, and a server that gives these answers to it, one after the other.
+  (AppState, List<Map<String, dynamic>>) ticking(List<http.Response> answers) {
+    final sent = <Map<String, dynamic>>[];
+    final state = AppState()
+      ..httpClient = MockClient((request) async {
+        if (request.method != 'PUT') return http.Response('{}', 200);
+        sent.add({'path': request.url.path, ...jsonDecode(request.body) as Map<String, dynamic>});
+        return answers.removeAt(0);
+      })
+      ..server = 'https://recipes.example.com'
+      ..token = 'x'
+      ..user = User(id: 1, username: 'sam', displayName: 'Sam', isAdmin: true);
+    state.kept.tick(1, 5, true, uid: 'aaa', name: 'Milk');
+    return (state, sent);
+  }
+
+  test('a tick waits out a server in trouble, longer each time, and is there until the server has it', () async {
+    final (state, sent) = ticking([
+      http.Response('{"detail": "broken"}', 500),
+      http.Response('{"detail": "slowly"}', 429, headers: {'retry-after': '60'}),
+      http.Response('{"ok": true}', 200),
+    ]);
+    Future<void> after(int seconds) async {
+      time = time.add(Duration(seconds: seconds));
+      await state.sendTicks();
+    }
+
+    await after(0);
+    expect((sent.length, state.kept.waiting.value), (1, 1));
+    await after(5);
+    expect(sent.length, 1, reason: 'not again and again');
+    await after(11);
+    expect((sent.length, state.kept.waiting.value), (2, 1));
+    await after(35);
+    expect(sent.length, 2, reason: 'the server said a minute');
+    await after(30);
+    expect((sent.length, state.kept.waiting.value), (3, 0));
+    expect(sent.last, {'path': '/api/lists/1/items/5', 'checked': true, 'uid': 'aaa', 'was': 'Milk'});
+    await state.kept.clear();
+  });
+
+  test('signed out it waits; an item that is gone, or another by now, is let go and the next one sent', () async {
+    final (state, sent) = ticking([http.Response('{}', 401), http.Response('{}', 404), http.Response('{}', 409), http.Response('{}', 200)]);
+    state.kept.tick(1, 6, true, uid: 'bbb', name: 'Tea');
+    state.kept.tick(1, 7, true, uid: 'ccc', name: 'Salt');
+    await state.sendTicks();
+    expect((sent.length, state.kept.waiting.value), (1, 3));
+    await state.sendTicks();
+    expect((sent.length, state.kept.waiting.value), (4, 0));
+    await state.kept.clear();
+  });
+
+  test("a tick doesn't show on another item that has its number now, and a newer one with a connection replaces it", () {
+    final kept = Kept()..tick(1, 5, true, uid: 'aaa', name: 'Milk');
+    bool ticked(Map<String, dynamic> item) {
+      final data = {'items': [item]};
+      kept.remember('/api/lists/1', null, data);
+      return item['checked'] as bool;
+    }
+
+    expect(ticked({'id': 5, 'uid': 'aaa', 'name': 'Milk', 'checked': false}), isTrue);
+    expect(ticked({'id': 5, 'uid': 'bbb', 'name': 'Milk', 'checked': false}), isFalse);
+    expect(ticked({'id': 5, 'uid': 'aaa', 'name': 'Oat milk', 'checked': false}), isFalse);
+    kept.ticked(1, 5);
+    expect(kept.waiting.value, 0);
+  });
+
+  test('ticks of an older version get the name they were made for, or go when nobody knows it', () async {
+    final folder = await Directory.systemTemp.createTemp('kept');
+    File('${folder.path}/ticks.json').writeAsStringSync('[{"list": 1, "item": 5, "checked": true}, {"list": 1, "item": 9, "checked": true}]');
+    File('${folder.path}/answers.json').writeAsStringSync('{"/api/lists/1": {"id": 1, "items": [{"id": 5, "name": "Milk", "checked": true}]}}');
+    final kept = Kept()..directory = folder;
+    await kept.load();
+    final sent = <Map>[];
+    await kept.sendTicks((tick) async {
+      sent.add(tick);
+      return TickSent.done;
+    });
+    expect(sent, [{'list': 1, 'item': 5, 'checked': true, 'was': 'Milk'}]);
+    await kept.clear();
   });
 
   test('only new and changed recipes are fetched, and deleted ones go', () {

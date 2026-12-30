@@ -30,6 +30,8 @@ class ItemBody(BaseModel):
 
 
 class ItemUpdate(BaseModel):
+    uid: str | None = None  # which item is meant: its number can have gone to another one since
+    was: str | None = None  # what it was called when it was ticked without a connection
     checked: bool | None = None
     name: str | None = None
     amount: str | None = None
@@ -85,14 +87,15 @@ def ensure_default_list(user_id: int) -> None:
     )
     if not exists:
         stamp = db.now()
-        db.execute(
-            "INSERT INTO grocery_lists (owner_id, name, created_at, updated_at) VALUES (?, 'Groceries', ?, ?)",
-            (user_id, stamp, stamp),
+        db.execute(  # asked for twice at once, it's still one list
+            "INSERT INTO grocery_lists (owner_id, name, created_at, updated_at) SELECT :uid, 'Groceries', :now, :now WHERE NOT EXISTS "
+            "(SELECT 1 FROM grocery_lists WHERE owner_id = :uid)",
+            {"uid": user_id, "now": stamp},
         )
 
 
 def add_item(list_id: int, user_id: int, text: str, recipe_id: int | None = None, recipe_title: str = "", factor: float = 1.0,
-             category: str | None = None) -> None:
+             category: str | None = None, recipe_uid: str = "") -> None:
     line = to_grocery(text, factor)
     if not line.name:
         return
@@ -106,7 +109,7 @@ def add_item(list_id: int, user_id: int, text: str, recipe_id: int | None = None
             continue
         merged = merge_amounts(item["amount"], line)
         if merged is not None or (not item["amount"] and not line.amount):
-            dishes = shopping.with_dish(shopping.dishes_of(item), recipe_id, recipe_title)
+            dishes = shopping.with_dish(shopping.dishes_of(item), recipe_id, recipe_title, recipe_uid)
             db.execute(
                 "UPDATE grocery_items SET amount = ?, recipe_title = ?, recipes = ? WHERE id = ?",
                 (merged if merged is not None else item["amount"], shopping.titles(dishes), json.dumps(dishes, ensure_ascii=False), item["id"]),
@@ -116,7 +119,7 @@ def add_item(list_id: int, user_id: int, text: str, recipe_id: int | None = None
         "INSERT INTO grocery_items (list_id, name, amount, category, checked, recipe_id, recipe_title, recipes, added_by, created_at) "
         "VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?)",
         (list_id, line.name[:200], line.amount[:60], category, recipe_id, recipe_title[:300],
-         json.dumps(shopping.with_dish([], recipe_id, recipe_title), ensure_ascii=False), user_id, db.now()),
+         json.dumps(shopping.with_dish([], recipe_id, recipe_title, recipe_uid), ensure_ascii=False), user_id, db.now()),
     )
 
 
@@ -134,7 +137,7 @@ def add_recipe_to_list(list_id: int, user_id: int, recipe_row, factor: float, in
                 if name and name not in at_home:
                     at_home.append(name)
                 continue
-            add_item(list_id, user_id, item["text"], recipe_row["id"], recipe_row["title"], factor)
+            add_item(list_id, user_id, item["text"], recipe_row["id"], recipe_row["title"], factor, recipe_uid=recipe_row["uid"])
             count += 1
         store.touch_list(list_id)
     return count, at_home
@@ -182,26 +185,32 @@ def _dishes(items, user_id: int) -> tuple[list[dict], dict[int, list[int]]]:
     photo when this person can see the recipe."""
     dishes: list[dict] = []
     of_item: dict[int, list[int]] = {}
-    since: dict[int, str] = {}
+    since: list[str] = []  # when something was first put on the list for it
     for item in items:
         places = of_item[item["id"]] = []
         for dish in shopping.dishes_of(item):
-            place = next((n for n, d in enumerate(dishes) if (d["id"] == dish["id"] if d["id"] and dish["id"] else d["title"] == dish["title"])), None)
+            place = next((n for n, d in enumerate(dishes) if shopping.same_dish(d, dish)), None)
             if place is None:
                 place = len(dishes)
-                dishes.append({"id": dish["id"], "title": dish["title"], "image": None})
+                dishes.append({"id": None, "title": dish["title"], "uid": "", "image": None})
+                since.append(item["created_at"])
             if dish["id"]:
-                dishes[place]["id"] = dish["id"]
-                since[dish["id"]] = min(since.get(dish["id"], item["created_at"]), item["created_at"])
+                dishes[place].update(id=dish["id"], uid=dish.get("uid") or dishes[place]["uid"])
+                since[place] = min(since[place], item["created_at"])
             if place not in places:
                 places.append(place)
-    if since:
-        rows = db.all_rows(f"SELECT r.id, r.image, r.created_at FROM recipes r WHERE r.id IN ({','.join(str(int(i)) for i in since)}) "
-                           f"AND {store.visible_recipe_sql()}", {"uid": user_id})
-        for row in rows:
-            # a deleted recipe's number can have gone to a newer one
-            if row["created_at"] <= since[row["id"]]:
-                next(d for d in dishes if d["id"] == row["id"])["image"] = store.image_url(row["image"])
+    numbers = {int(d["id"]) for d in dishes if d["id"]}
+    rows = db.all_rows(f"SELECT r.id, r.uid, r.image, r.created_at, {store.visible_recipe_sql()} AS mine FROM recipes r "
+                       f"WHERE r.id IN ({','.join(map(str, numbers))})", {"uid": user_id}) if numbers else []
+    now = {row["id"]: row for row in rows}
+    for dish, first in zip(dishes, since):
+        row, uid = now.get(dish["id"]), dish.pop("uid")
+        # a deleted recipe's number can have gone to a newer one; without a uid (before 1.33) only the time tells
+        if row is None or not (row["uid"] == uid if uid else row["created_at"] <= first):
+            if uid:
+                dish["id"] = None
+        elif row["mine"]:
+            dish["image"] = store.image_url(row["image"])
     return dishes, of_item
 
 
@@ -233,6 +242,7 @@ def get_list(list_id: int, user=Depends(auth.current_user)):
         "items": [
             {
                 "id": i["id"],
+                "uid": i["uid"],
                 "name": i["name"],
                 "amount": i["amount"],
                 "category": i["category"],
@@ -265,14 +275,13 @@ def delete_list(list_id: int, user=Depends(auth.current_user)):
 def new_item(list_id: int, body: ItemBody, user=Depends(auth.current_user)):
     store.require_list(list_id, user["id"])
     lines = [line.strip(" -•*\t") for line in body.text.split("\n")]
-    added = 0
-    for line in lines:
-        if line:
-            add_item(list_id, user["id"], line, category=body.category)
-            added += 1
-    if not added:
+    lines = [line for line in lines if line]
+    if not lines:
         raise HTTPException(400, "Type an item first.")
-    store.touch_list(list_id)
+    with db.transaction():  # reading what is there and adding to it is one thing: someone else can be adding the same
+        for line in lines:
+            add_item(list_id, user["id"], line, category=body.category)
+        store.touch_list(list_id)
     return get_list(list_id, user)
 
 
@@ -307,26 +316,38 @@ def put_pantry(body: PantryBody, user=Depends(auth.current_user)):
 @router.put("/lists/{list_id}/items/{item_id}")
 def update_item(list_id: int, item_id: int, body: ItemUpdate, user=Depends(auth.current_user)):
     store.require_list(list_id, user["id"])
-    item = db.one("SELECT * FROM grocery_items WHERE id = ? AND list_id = ?", (item_id, list_id))
-    if item is None:
-        raise HTTPException(404, "That item was removed.")
-    name = body.name.strip()[:200] if body.name is not None and body.name.strip() else item["name"]
-    amount = body.amount.strip()[:60] if body.amount is not None else item["amount"]
-    category = body.category if body.category in CATEGORIES else item["category"]
-    checked = int(body.checked) if body.checked is not None else item["checked"]
-    db.execute(
-        "UPDATE grocery_items SET name = ?, amount = ?, category = ?, checked = ? WHERE id = ?",
-        (name, amount, category, checked, item_id),
-    )
-    store.touch_list(list_id)
+    changes: dict = {}  # only what was sent: someone else can be changing the rest
+    if body.name is not None and body.name.strip():
+        changes["name"] = body.name.strip()[:200]
+    if body.amount is not None:
+        changes["amount"] = body.amount.strip()[:60]
+    if body.category in CATEGORIES:
+        changes["category"] = body.category
+    if body.checked is not None:
+        changes["checked"] = int(body.checked)
+    with db.transaction():
+        item = _the_item(list_id, item_id, body.uid)
+        if body.was is not None and body.was != item["name"]:
+            raise HTTPException(409, "That item was changed meanwhile.")
+        if changes:
+            db.execute(f"UPDATE grocery_items SET {', '.join(f'{name} = ?' for name in changes)} WHERE id = ?", (*changes.values(), item["id"]))
+            store.touch_list(list_id)
     return {"ok": True}
 
 
+def _the_item(list_id: int, item_id: int, uid: str | None):
+    item = db.one("SELECT * FROM grocery_items WHERE id = ? AND list_id = ?", (item_id, list_id))
+    if item is None or (uid and uid != item["uid"]):
+        raise HTTPException(404, "That item was removed.")
+    return item
+
+
 @router.delete("/lists/{list_id}/items/{item_id}")
-def delete_item(list_id: int, item_id: int, user=Depends(auth.current_user)):
+def delete_item(list_id: int, item_id: int, uid: str = "", user=Depends(auth.current_user)):
     store.require_list(list_id, user["id"])
-    db.execute("DELETE FROM grocery_items WHERE id = ? AND list_id = ?", (item_id, list_id))
-    store.touch_list(list_id)
+    with db.transaction():
+        db.execute("DELETE FROM grocery_items WHERE id = ? AND list_id = ? AND ? IN ('', uid)", (item_id, list_id, uid))
+        store.touch_list(list_id)
     return {"ok": True}
 
 

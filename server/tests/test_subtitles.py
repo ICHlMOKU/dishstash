@@ -185,3 +185,123 @@ def test_a_long_video_is_asked_for_in_parts(monkeypatch):
     told = subtitles._ask([[i, i + 1, f"Zeile {i}"] for i in range(230)], "en", "x", [])
     assert asked == [(1, 100, False), (101, 200, True), (201, 230, True)]
     assert told[229] == [229, 230, "line 230"] and json.dumps(told)
+
+
+class Waiting:
+    """A queue that is only worked off when the test says so."""
+
+    def __init__(self):
+        self.jobs = []
+
+    def submit(self, work, *what):
+        self.jobs.append((work, what))
+
+    def go(self):
+        while self.jobs:
+            work, what = self.jobs.pop(0)
+            work(*what)
+
+
+@pytest.mark.parametrize("before,after,happens", [
+    ("server", "server", "shared"), ("own", "own", "private"), ("server", "own", "refused"), ("own", "server", "refused"), ("server", None, "refused"), ("own", None, "refused")])
+def test_whose_ai_it_is_stays_the_same_while_it_waits(kitchen, monkeypatch, before, after, happens):
+    """Asked for with the server's AI (so for everyone), then switched to one's own while it waited: that wrote it, for everyone."""
+    k = kitchen
+    db.execute("UPDATE users SET is_admin = 0, ai_source = ? WHERE id = ?", (before, k.user))
+    subtitles.heard(k.video, GERMAN, "de")
+    queue, with_own, given = Waiting(), [], []
+    monkeypatch.setattr(subtitles, "_writers", queue)
+    monkeypatch.setattr(quota, "give_back_ai", lambda *a: given.append(a))
+    chat = ai._chat
+    monkeypatch.setattr(ai, "_chat", lambda *a, **b: with_own.append(ai_providers.own_keys()) or chat(*a, **b))
+    assert k.client.post(k.path, json={"language": "en"}).json()["status"] == "working"
+    if after:
+        db.execute("UPDATE users SET ai_source = ? WHERE id = ?", (after, k.user))
+    else:
+        db.execute("DELETE FROM users WHERE id = ?", (k.user,))
+    queue.go()
+    kept = [row["user_id"] for row in db.all_rows("SELECT user_id FROM video_subtitles WHERE video = ? AND language = 'en'", (k.video,))]
+    if happens == "refused":
+        assert not kept and not with_own and len(given) == 1
+        if after:
+            now = k.client.get(k.path, params={"language": "en"}).json()
+            assert now["status"] == "failed" and "Try again" in now["message"]
+    else:
+        assert kept == [0 if happens == "shared" else k.user] and with_own == [happens == "private"] and not given
+    db.execute("DELETE FROM video_subtitles WHERE video = ?", (k.video,))
+
+
+def test_finding_steps_and_nutrition_dont_switch_ais_either(kitchen, monkeypatch):
+    from app import nutrition
+
+    k = kitchen
+    db.execute("UPDATE users SET is_admin = 0, ai_source = 'server' WHERE id = ?", (k.user,))
+    queue, given = Waiting(), []
+    monkeypatch.setattr(moments, "_line", queue)
+    monkeypatch.setattr(nutrition, "_workers", queue)
+    moments.start(k.recipe, k.user, lambda: given.append("steps"))
+    nutrition.start(k.recipe, {"title": "x", "ingredients": [], "servings": 1}, k.user, lambda: given.append("nutrition"))
+    db.execute("UPDATE users SET ai_source = 'own' WHERE id = ?", (k.user,))
+    queue.go()
+    assert given == ["steps", "nutrition"] and not k.asked
+    assert "changed meanwhile" in moments.status(k.recipe)["message"] and "changed meanwhile" in nutrition.status(k.recipe)["message"]
+
+
+@pytest.mark.parametrize("ends", ["well", "badly"])
+def test_what_was_heard_goes_with_the_video_also_while_its_steps_are_looked_for(kitchen, monkeypatch, ends):
+    k = kitchen
+    monkeypatch.setattr(moments.screen, "stills_at", lambda path: ([], 9.0))
+
+    def ask(*args):
+        if ends == "badly":
+            raise RuntimeError("broken")
+        return {}
+
+    monkeypatch.setattr(moments, "_ask", ask)
+    listen = social.transcribe
+
+    def deleted_meanwhile(media):
+        assert k.client.delete(f"/api/recipes/{k.recipe}/video").status_code == 200
+        return listen(media)
+
+    monkeypatch.setattr(social, "transcribe", deleted_meanwhile)
+    moments._run(k.recipe, k.user)
+    assert not db.all_rows("SELECT 1 FROM video_subtitles WHERE video = ?", (k.video,))
+
+
+def test_a_copy_of_the_recipe_keeps_the_video_and_its_subtitles(kitchen, monkeypatch):
+    k = kitchen
+    copied = store.copy_recipe(db.one("SELECT * FROM recipes WHERE id = ?", (k.recipe,)), k.user)
+    monkeypatch.setattr(moments.screen, "stills_at", lambda path: ([], 9.0))
+    monkeypatch.setattr(moments, "_ask", lambda *a: {})
+    listen = social.transcribe
+    monkeypatch.setattr(social, "transcribe", lambda media: k.client.delete(f"/api/recipes/{k.recipe}/video") and listen(media))
+    moments._run(k.recipe, k.user)
+    assert videos.path(k.video).exists() and subtitles.said_in(k.video)[0] == GERMAN[0]
+    store.delete_recipe(copied)
+    assert subtitles.said_in(k.video) is None
+
+
+@pytest.mark.parametrize("count", [1999, 2000, 2001, 6000])
+def test_a_long_talk_is_kept_to_its_last_word(kitchen, count):
+    k = kitchen
+    subtitles.heard(k.video, [(i * 0.3, i * 0.3 + 0.2, f"Wort {i}") for i in range(count)], "de")
+    now = k.client.get(k.path).json()
+    assert now["status"] == "done" and len(now["lines"]) == count and now["lines"][-1]["text"] == f"Wort {count - 1}"
+
+
+def test_more_talk_than_can_be_right_isnt_kept_in_part(kitchen, monkeypatch):
+    k = kitchen
+    with pytest.raises(ValueError):
+        subtitles.heard(k.video, [(i, i + 1, "x") for i in range(subtitles.MOST_LINES + 1)], "de")
+    assert subtitles.said_in(k.video) is None
+
+
+def test_the_ai_that_finds_the_steps_knows_when_it_doesnt_get_all_of_the_talk(monkeypatch):
+    asked = []
+    monkeypatch.setattr(ai_providers, "chat", lambda prompt, *a, **b: asked.append(prompt) or {})
+    talk = [(i, i + 1, "a sentence of some words, spoken while cooking") for i in range(1000)]
+    moments._ask("x", ["Boil."], talk, [], 1000.0)
+    moments._ask("x", ["Boil."], talk[:10], [], 10.0)
+    assert "more is said after this, up to 1000 s" in asked[0] and "more is said" not in asked[1]
+    assert len(asked[0]) < moments.MOST_TALK + 3000

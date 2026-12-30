@@ -53,6 +53,8 @@ The phone keeps its last 1,000 lines. The server writes its log to `/data/logs/d
 | A recipe came out with missing ingredients | Switch on an AI ([Smart import](Smart-import)), or edit the recipe. If the caption was plain and still read wrong, open that recipe in Settings → Logs, tap **Copy this one** and [send it](https://github.com/ICHlMOKU/dishstash/issues/new). |
 | "The AI didn't answer, so nothing was saved" | The AI was asked twice, or every AI you have on was asked, and none answered. Save the link again in a moment. If it keeps happening, **Test** your AI in Settings → Smart import. |
 | "The AI didn't answer, so this was read without it" | The recipe was saved from the description by simple rules. Check the ingredients and steps, or delete it and save the link again. |
+| "The AI settings were changed meanwhile" | Someone switched between the server's AI and their own while this waited its turn. Ask for it again. |
+| "Your server doesn't answer. Tap Subtitles to try again" | The connection was gone for a while. Pick the language again; if the server finished meanwhile, they open at once. |
 | "Nobody speaks in this video, so there are no subtitles" | The server heard only music or sounds. What is written in the picture isn't translated. |
 | "The AI left some lines out, so the subtitles weren't kept" | Pick the language again. If a small Ollama model keeps doing it, put another AI first in Smart import. |
 | "The server was restarted before this was finished" | An update or restart cut it off. Save the link again. |

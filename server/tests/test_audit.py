@@ -441,7 +441,7 @@ def test_the_servers_keys_are_there_the_moment_a_backup_is_put_back(tmp_path):
     with sqlite3.connect(copy) as made:
         made.executescript("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL); CREATE TABLE users (id INTEGER PRIMARY KEY); CREATE TABLE sessions (token TEXT);"
                            "INSERT INTO settings VALUES ('media_secret', 'an old one'); INSERT INTO sessions VALUES ('t');")
-        backup._with_secrets(made, backup._current_secrets())
+        backup._with_secrets(made, backup._current_secrets(), set())
         assert made.execute("SELECT value FROM settings WHERE key = 'media_secret'").fetchone()[0] == "the-one-in-use"
         assert made.execute("SELECT COUNT(*) FROM sessions").fetchone()[0] == 0
 

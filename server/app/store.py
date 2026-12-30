@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 import re
+from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
 from fastapi import HTTPException
@@ -357,4 +358,6 @@ def require_list(list_id: int, user_id: int, owner_only: bool = False) -> str:
 
 
 def touch_list(list_id: int) -> None:
-    db.execute("UPDATE grocery_lists SET updated_at = ? WHERE id = ?", (db.now(), list_id))
+    # to the millisecond: a phone that has the list as it was a moment ago has to see that it changed again
+    now = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    db.execute("UPDATE grocery_lists SET updated_at = ? WHERE id = ?", (now, list_id))

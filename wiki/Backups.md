@@ -28,11 +28,12 @@ The upload link works once, within 15 minutes, and the download link for an hour
 
 Settings → **Backups**.
 
-- **Every night** after 3 am (server time) the server copies its database: every account, recipe, folder, list, plan and setting. The last 7 are kept, plus one taken before every restore.
+- **Every night** after 3 am (server time) the server copies its database: every account, recipe, folder, list, plan and setting. The last 7 are kept. So are the last 5 you made yourself, and the state before each of the last 3 restores; every one is a file of its own.
 - **No secrets in backups:** no one's sign-in, no AI keys, no cloud storage secret or Google Drive, Dropbox and OneDrive sign-ins (nor the sign-in apps' secrets), and no Instagram, TikTok or Facebook sign-ins. Someone who gets hold of a backup file can't sign in as anyone or use your keys. Passwords are only there as scrambled versions that can't be turned back.
 - **With cloud storage connected for the server** ([Storage](Storage)), each copy goes there too (in `backups/`, counted toward your limit), so a dead disk loses nothing.
 - **Back up now** makes a copy straight away.
 - Tap a backup to **Restore** it (the server goes back to how it was then; what changed since is lost, and the state before is backed up first, so you can undo it) or to **Download** it to the phone. After a restore **everyone signs in again**, and the server keeps the AI keys, storage secret and storage sign-ins it has now.
+- **People's own keys and sign-ins** (their own AI keys, their Google Drive, Dropbox or OneDrive, Instagram, TikTok and Facebook) stay with them after a restore. Who is only in the backup, or was removed since, connects theirs again; the message after the restore says who. With a backup from before 1.33 that is also anyone who changed their password since it was made.
 - **Restore from a file**: pick a backup you downloaded (`dishstash-….db`). Everything on the server is replaced by it.
 
 Photos and videos are files, not part of these backups: keep them in cloud storage, or keep the server's data folder (and `/videos`) on a disk that is backed up. Backups are also in the server's data folder, under `backups/`.

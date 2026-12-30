@@ -69,12 +69,12 @@ export function Backups() {
   const [going, setGoing] = useState(null);
   const picker = useRef();
   if (!data) return problem ? html`<${Problem} problem=${problem} again=${load} />` : html`<${Spinner} />`;
-  const restored = async () => { await wipe(); forget(); await loadSession().catch(() => {}); recipesChanged.set((n) => n + 1); say('Restored. Everyone signs in again, you too.'); };
+  const restored = async (told) => { await wipe(); forget(); await loadSession().catch(() => {}); recipesChanged.set((n) => n + 1); say(`Restored. Everyone signs in again, you too.${told?.reconnect?.length ? ` Their own AI, storage or Instagram sign-in has to be connected again: ${told.reconnect.join(', ')}.` : ''}`); };
   const download = (b) => attempt(async () => { const { url } = await api.post(`/api/backups/${b.name}/download`); location.assign(url); });
   const fromFile = async (file) => {
     setOpen(null);
     setGoing(0);
-    await attempt(async () => { const { url } = await api.post('/api/backups/upload'); try { await sendFile(url, file, setGoing); } catch (failed) { say(failed.message); return; } await restored(); });
+    await attempt(async () => { const { url } = await api.post('/api/backups/upload'); let told; try { told = await sendFile(url, file, setGoing); } catch (failed) { say(failed.message); return; } await restored(told); });
     setGoing(null);
   };
   return html`<section><p>The server copies its database every night after 3 am and keeps the last 7, plus a copy before every restore. With cloud storage connected, each copy goes there too. Photos and videos aren't part of backups: keep them in cloud storage, or on a disk you back up.</p>
@@ -85,6 +85,6 @@ export function Backups() {
       ${!data.backups.length && html`<p class="hint">No backups yet.</p>`}
       <div class="people tall">${data.backups.map((b) => html`<div key=${b.name}><span class="device"><${Icon} name=${b.in_cloud ? 'cloud' : 'database'} /></span><span><strong>${b.when}</strong><small>${KINDS[b.kind] ?? b.kind}, ${size(b.size)}, ${[b.on_server && 'on the server', b.in_cloud && 'in cloud storage'].filter(Boolean).join(' and ')}</small></span>
         <${Menu} label=${`The backup of ${b.when}`} items=${[{ icon: 'undo-2', label: 'Restore this backup', run: () => setOpen({ backup: b }) }, { icon: 'download', label: 'Download', run: () => download(b) }]} /></div>`)}</div></section>
-    ${open?.backup && html`<${Confirm} title=${`Restore ${open.backup.when}?`} action="Restore" onClose=${() => setOpen(null)} onConfirm=${async () => { await api.post(`/api/backups/${open.backup.name}/restore`); await restored(); }}>Everything on the server goes back to how it was then: every account, recipe, folder, list and setting. What changed since is lost, and everyone signs in again. The server is backed up first, so you can undo this.</${Confirm}>`}
+    ${open?.backup && html`<${Confirm} title=${`Restore ${open.backup.when}?`} action="Restore" onClose=${() => setOpen(null)} onConfirm=${async () => { await restored(await api.post(`/api/backups/${open.backup.name}/restore`)); }}>Everything on the server goes back to how it was then: every account, recipe, folder, list and setting. What changed since is lost, and everyone signs in again. The server is backed up first, so you can undo this.</${Confirm}>`}
     ${open?.file && html`<${Confirm} title="Restore from this file?" action="Restore" onClose=${() => setOpen(null)} onConfirm=${async () => { fromFile(open.file); }}>Everything on this server is replaced by ${open.file.name}: every account, recipe, folder and list. The server is backed up first. Everyone signs in again.</${Confirm}>`}`;
 }

@@ -2,6 +2,7 @@
 import { html, useEffect, useRef, useState } from '../lib.js';
 import { api, attempt, remember, say, session, useData } from '../store.js';
 import { Icon } from '../ui.js';
+import { temporary } from '../kept.js';
 
 const nameOf = (code, fallback) => { try { return new Intl.DisplayNames([code], { type: 'language' }).of(code); } catch { return fallback; } };
 const safe = (text) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;'); // the player reads < as the start of a style
@@ -26,8 +27,10 @@ export function Subtitles({ recipe, player }) {
   const here = useRef(true);
   const timer = useRef();
   const wanted = useRef('');
+  const failures = useRef(0); // questions in a row that got no answer
   const take = (next) => {
     if (!here.current || next.language !== wanted.current) return;
+    failures.current = 0;
     setState(next);
     if (next.status === 'working') { timer.current = setTimeout(follow, 2000); return; }
     if (next.lines) { put(player.current, next.lines, next.language); return; }
@@ -35,7 +38,20 @@ export function Subtitles({ recipe, player }) {
     setOn('');
     say(next.message || "The subtitles weren't finished. Pick the language again."); // no message: the server was restarted
   };
-  const follow = () => { const language = wanted.current; api.get(`${path}?language=${language}`).then(take, () => { if (here.current && wanted.current === language) timer.current = setTimeout(follow, 4000); }); };
+  const stop = (why) => { wanted.current = ''; setOn(''); setState((now) => ({ ...now, status: 'idle' })); say(why); };
+  const follow = async () => {
+    const language = wanted.current;
+    try {
+      take(await api.get(`${path}?language=${language}`));
+    } catch (problem) {
+      if (!here.current || wanted.current !== language) return;
+      // the recipe is gone, or it isn't shared any more: asking again won't change that
+      if (problem.status && !temporary(problem.status)) { stop(problem.message); return; }
+      failures.current += 1;
+      if (failures.current >= 10) stop("Your server doesn't answer. Pick the language again to try once more.");
+      else timer.current = setTimeout(follow, Math.max(4000, problem.wait ?? 0));
+    }
+  };
   useEffect(() => { // the language picked last time comes by itself when this video has it already; making it is only done when asked
     here.current = true;
     const last = remember.get('subtitles', '');
@@ -49,6 +65,7 @@ export function Subtitles({ recipe, player }) {
   if (!state || !languages) return null;
   const pick = async (language) => {
     clearTimeout(timer.current);
+    failures.current = 0;
     wanted.current = language;
     remember.set('subtitles', language);
     setOn(language);

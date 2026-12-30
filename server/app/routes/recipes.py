@@ -47,7 +47,8 @@ def list_recipes(q: str = "", sort: str = "new", scope: str = "mine", user=Depen
 
 def _tag(row, mark: dict) -> str:
     """Changes whenever what the phone keeps of this recipe would."""
-    parts = [row["updated_at"], row["image"], row["video"], row["nutrition_estimate"], row["step_moments"], row["share_token"], row["category"], row["diets"], sorted(mark.items(), key=str)]
+    # all of it, not only the time it was changed: that is to the second, and two changes can be in one
+    parts = [dict(row), sorted(mark.items(), key=str)]
     return hashlib.sha256(json.dumps(parts, default=str).encode()).hexdigest()[:16]
 
 
@@ -566,13 +567,13 @@ def make_subtitles(recipe_id: int, body: Into, user=Depends(auth.current_user)):
     if now["status"] in ("working", "done") or now["message"] == subtitles.SILENT:
         return now
     if body.language in (subtitles.SPOKEN, now["spoken_in"]):
-        subtitles.start(row, body.language, user["id"], private=False)
+        subtitles.start(row, body.language, user["id"])
     else:
         with ai_providers.acting_for(user["id"]):
             if not ai.configured():
                 raise HTTPException(503, ai_providers.missing_message())
         with _one_ai_use(user, "Making subtitles") as refund:
-            subtitles.start(row, body.language, user["id"], private=ai_providers.source_of(user["id"]) == "own", refund=refund)
+            subtitles.start(row, body.language, user["id"], refund=refund)
     return subtitles.state(row["video"], body.language, user["id"])
 
 

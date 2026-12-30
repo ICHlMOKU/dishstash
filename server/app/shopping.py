@@ -205,47 +205,68 @@ def dishes_of(item, title: str | None = None) -> list[dict]:
     return [{"id": None, "title": t} for t in said.split(", ") if t]
 
 
-def with_dish(dishes: list[dict], recipe_id: int | None, title: str) -> list[dict]:
-    if not title or any(d["id"] == recipe_id if recipe_id else d["title"] == title for d in dishes):
+def same_dish(one: dict, other: dict) -> bool:
+    """A recipe's number is given to another one after it was deleted; its uid isn't. Dishes of before 1.33 have none."""
+    if one["id"] and other["id"]:
+        return one["id"] == other["id"] and (not one.get("uid") or not other.get("uid") or one["uid"] == other["uid"])
+    return one["title"] == other["title"]
+
+
+def with_dish(dishes: list[dict], recipe_id: int | None, title: str, uid: str = "") -> list[dict]:
+    """All of them, however many: the page's filter for a dish goes by this."""
+    new = {"id": recipe_id, "title": title[:300], **({"uid": uid} if uid else {})}
+    if not title or any(d["id"] == recipe_id and same_dish(d, new) if recipe_id else d["title"] == title for d in dishes):
         return dishes
-    return (dishes + [{"id": recipe_id, "title": title[:300]}])[:40]
+    return [*dishes, new]
 
 
 def titles(dishes: list[dict]) -> str:
     return ", ".join(d["title"] for d in dishes)[:300]
 
 
+_TIDIED = "2"
+
+
 def tidy_lists() -> None:
-    """Once: what recipes put on the lists before names were made plain gets its name and aisle too, and doubles become one."""
-    if db.one("SELECT 1 FROM settings WHERE key = 'groceries_plain'"):
+    """Once per version of this: what recipes put on the lists before names were made plain gets its name and aisle too, and
+    doubles become one, whichever language or order they were added in. What was typed by hand or ticked stays as it is."""
+    from .routes.groceries import _key
+
+    done = db.one("SELECT value FROM settings WHERE key = 'groceries_plain'")
+    if done is not None and done["value"] == _TIDIED:
         return
-    changed = 0
+    changed = joined = 0
     with db.transaction():
         rows = db.all_rows("SELECT i.*, r.title AS now_title FROM grocery_items i LEFT JOIN recipes r ON r.id = i.recipe_id "
                            "WHERE i.checked = 0 AND i.recipe_title != '' ORDER BY i.id")
-        there: dict[tuple, dict] = {}
+        there: dict[tuple, list[dict]] = {}
         for row in rows:
+            if done is not None and not row["name"].isascii():
+                continue  # the first time made all of them plain, so somebody wrote this since
             read = parse_ingredient(f"{row['amount']} x") if row["amount"] else None
-            line = GroceryLine(row["name"], row["amount"], read.unit if read else None, read.low if read else None)
-            new = line if row["name"].isascii() else to_buy(line)
+            new = to_buy(GroceryLine(row["name"], row["amount"], read.unit if read else None, read.low if read else None))
             dishes = dishes_of(row, row["now_title"])
-            first = there.get((row["list_id"], new.name.lower()))
-            total = merge_amounts(first["amount"], new) if first else None
-            if first and new is not line and (total is not None or (not first["amount"] and not new.amount)):
+            place = aisle(new.name) if new.name != row["name"] or row["category"] == "Other" else row["category"]
+            same = there.setdefault((row["list_id"], _key(new.name) or new.name.lower()), [])
+            for first in same:
+                total = merge_amounts(first["amount"], new)
+                if total is None and (first["amount"] or new.amount):
+                    continue
                 for dish in dishes:
-                    first["dishes"] = with_dish(first["dishes"], dish["id"], dish["title"])
+                    first["dishes"] = with_dish(first["dishes"], dish["id"], dish["title"], dish.get("uid", ""))
                 first["amount"] = total if total is not None else ""
-                db.execute("UPDATE grocery_items SET amount = ?, recipes = ?, recipe_title = ? WHERE id = ?",
-                           (first["amount"], json.dumps(first["dishes"], ensure_ascii=False), titles(first["dishes"]), first["id"]))
+                first["name"] = min(first["name"], new.name, key=lambda name: (len(name), name))
+                first["category"] = place if first["category"] == "Other" else first["category"]
                 db.execute("DELETE FROM grocery_items WHERE id = ?", (row["id"],))
-                changed += 1
-                continue
-            there.setdefault((row["list_id"], new.name.lower()), {"id": row["id"], "amount": new.amount, "dishes": dishes})
-            db.execute("UPDATE grocery_items SET name = ?, amount = ?, category = ?, recipes = ? WHERE id = ?",
-                       (new.name[:200], new.amount[:60], aisle(new.name) if new.name != row["name"] else row["category"],
-                        json.dumps(dishes, ensure_ascii=False), row["id"]))
-            changed += new.name != row["name"]
-        db.execute("INSERT INTO settings (key, value) VALUES ('groceries_plain', '1') ON CONFLICT(key) DO NOTHING")
+                joined += 1
+                break
+            else:
+                same.append({"id": row["id"], "name": new.name, "amount": new.amount, "category": place, "dishes": dishes})
+            changed += new.name != row["name"] or place != row["category"]
+        for one in (one for same in there.values() for one in same):
+            db.execute("UPDATE grocery_items SET name = ?, amount = ?, category = ?, recipes = ?, recipe_title = ? WHERE id = ?",
+                       (one["name"][:200], one["amount"][:60], one["category"], json.dumps(one["dishes"], ensure_ascii=False), titles(one["dishes"]), one["id"]))
+        db.execute("INSERT INTO settings (key, value) VALUES ('groceries_plain', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", (_TIDIED,))
         db.execute("UPDATE grocery_lists SET updated_at = ?", (db.now(),))
-    if changed:
-        log.info("Gave %s thing(s) on the grocery lists the plain name they have in a shop", changed)
+    if changed or joined:
+        log.info("Tidied the grocery lists: %s thing(s) have their plain name or aisle now, %s were on a list twice", changed, joined)

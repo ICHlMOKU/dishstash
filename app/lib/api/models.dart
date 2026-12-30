@@ -510,6 +510,7 @@ class GroceryListSummary {
 class GroceryItem {
   GroceryItem({
     required this.id,
+    this.uid = '',
     required this.name,
     required this.amount,
     required this.category,
@@ -520,6 +521,7 @@ class GroceryItem {
 
   factory GroceryItem.fromJson(Map<String, dynamic> json) => GroceryItem(
         id: _int(json['id']),
+        uid: _str(json['uid']),
         name: _str(json['name']),
         amount: _str(json['amount']),
         category: _str(json['category']).isEmpty ? 'Other' : _str(json['category']),
@@ -529,6 +531,9 @@ class GroceryItem {
       );
 
   final int id;
+
+  /// Which item it is, for good: the server gives the number of a deleted one to the next. Empty from a server before 1.33.
+  final String uid;
   final String name;
   final String amount;
   final String category;

@@ -132,6 +132,12 @@ def test_amounts_and_times_come_out_like_in_the_app():
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_grocery_ticks_reach_the_right_item_and_none_is_lost():
+    done = subprocess.run(["node", str(SERVER / "tests" / "web" / "ticks.mjs")], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stdout[-3000:] + done.stderr[-3000:]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
 def test_the_log_is_put_together_like_in_the_app():
     done = subprocess.run(["node", str(SERVER / "tests" / "web" / "entries.mjs")], capture_output=True, text=True, timeout=60)
     assert done.returncode == 0, done.stdout[-3000:] + done.stderr[-3000:]

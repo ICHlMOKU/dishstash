@@ -44,9 +44,11 @@ export function withTicks(path, data) {
   const list = LIST.exec(path)?.[1];
   const mine = list && data?.items ? ticks().filter((t) => t.list === Number(list)) : [];
   if (!mine.length) return data;
-  const now = new Map(mine.map((t) => [t.item, t.checked]));
-  return { ...data, items: data.items.map((item) => (now.has(item.id) ? { ...item, checked: now.get(item.id) } : item)) };
+  return { ...data, items: data.items.map((item) => { const tick = mine.find((t) => isIt(t, item)); return tick ? { ...item, checked: tick.checked } : item; }) };
 }
+
+/** Whether this is the item that was ticked, not another one that got its number since. */
+export const isIt = (tick, item) => item.id === tick.item && (!tick.uid || !item.uid || tick.uid === item.uid) && (tick.was === undefined || tick.was === item.name);
 
 /** Keeps what the server said, when it's something to keep. */
 export function keep(path, data) {
@@ -113,27 +115,46 @@ export async function sync(api) {
 
 /** A tick on a grocery list that reaches the server now, or later. */
 export async function tick(api, list, item, checked) {
+  if (ticks().some((t) => t.item === item.id)) saveTicks(ticks().filter((t) => t.item !== item.id)); // this one is newer
   try {
-    await api.put(`/api/lists/${list}/items/${item}`, { checked });
-    if (ticks().some((t) => t.item === item)) saveTicks(ticks().filter((t) => t.item !== item));
+    await api.put(`/api/lists/${list}/items/${item.id}`, { checked, uid: item.uid });
   } catch (problem) {
     if (problem.status !== 0) throw problem;
-    saveTicks([...ticks().filter((t) => t.item !== item), { list, item, checked }]);
+    saveTicks([...ticks().filter((t) => t.item !== item.id), { list, item: item.id, uid: item.uid, was: item.name, checked }]);
   }
 }
 
+/** The server is there and may well do it when it's asked again: it's in trouble, or has too much to do. */
+export const temporary = (status) => [408, 425, 429].includes(status) || status >= 500;
+
 let sending = false;
+let refusals = 0;
+let notBefore = 0;
+let again;
+/** Sends what waits, oldest first. What can't be sent now stays, and is tried again: when the connection is back or, when the
+ * server is there but in trouble, after a pause that gets longer. */
 export async function sendTicks(api) {
-  if (sending || !ticks().length) return;
+  if (sending || !ticks().length || Date.now() < notBefore) return;
   sending = true;
+  clearTimeout(again);
   let sent = 0;
   try {
-    for (const t of ticks()) {
+    for (const t of await named(ticks())) {
       try {
-        await api.put(`/api/lists/${t.list}/items/${t.item}`, { checked: t.checked });
+        await api.put(`/api/lists/${t.list}/items/${t.item}`, { checked: t.checked, uid: t.uid, was: t.was });
       } catch (problem) {
-        if (problem.status === 0 || problem.status === 401 || problem.status >= 500) break; // the rest wait for next time
+        if (problem.status === 0 || problem.status === 401) break; // the rest wait for next time
+        if (temporary(problem.status)) {
+          const pause = Math.max(Math.min(15000 * 2 ** refusals, 300000), problem.wait ?? 0);
+          refusals += 1;
+          notBefore = Date.now() + pause;
+          again = setTimeout(() => sendTicks(api), pause + 50);
+          break;
+        }
+        log.info("A tick made without a connection wasn't used", { source: 'copy', details: `${t.was ?? ''}: ${problem.message}` }); // gone, or another by now
       }
+      refusals = 0;
+      notBefore = 0;
       // the same item may have been ticked again meanwhile: only this tick is dealt with
       saveTicks(ticks().filter((other) => !(other.item === t.item && other.checked === t.checked)));
       sent += 1;
@@ -144,9 +165,27 @@ export async function sendTicks(api) {
   if (sent) log.info(`Sent ${sent} grocery tick${sent === 1 ? '' : 's'} made without a connection`, { source: 'copy' });
 }
 
+/** Ticks of a version that kept only the item's number: the copy they were made on says what it was called. One that isn't on it
+ * can't be told from another item any more, so it goes. */
+async function named(all) {
+  if (all.every((t) => t.uid || t.was !== undefined)) return all;
+  const next = [];
+  for (const t of all) {
+    if (t.uid || t.was !== undefined) { next.push(t); continue; }
+    const list = await work('answers', 'readonly', (store) => store.get(`/api/lists/${t.list}`));
+    const item = list?.items?.find((one) => one.id === t.item);
+    if (item) next.push({ ...t, was: item.name });
+  }
+  saveTicks(next);
+  return next;
+}
+
 /** The copy of the account in this browser goes. */
 export async function wipe() {
   saveTicks([]);
+  clearTimeout(again);
+  refusals = 0;
+  notBefore = 0;
   remember.set('tags', {});
   copyCount.set(0);
   await work('answers', 'readwrite', (store) => store.clear());

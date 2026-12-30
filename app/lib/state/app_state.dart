@@ -129,12 +129,19 @@ class AppState extends ChangeNotifier {
   }
 
   /// Sends the grocery ticks made without a connection.
-  Future<void> sendTicks() => kept.sendTicks((list, item, checked) async {
+  Future<void> sendTicks() => kept.sendTicks((tick) async {
+        if (!signedIn) return TickSent.noConnection;
         try {
-          await api.put('/api/lists/$list/items/$item', {'checked': checked});
-          return true;
+          await api.put('/api/lists/${tick['list']}/items/${tick['item']}', {'checked': tick['checked'], 'uid': ?tick['uid'], 'was': ?tick['was']});
+          return TickSent.done;
         } on ApiException catch (e) {
-          return !e.unreachable; // the item or list is gone: nothing left to tick
+          if (e.unreachable || e.status == 401) return TickSent.noConnection;
+          if (e.temporary) {
+            kept.pause = e.wait;
+            return TickSent.later;
+          }
+          AppLog.info("A tick made without a connection wasn't used: ${e.message}", details: '${tick['was'] ?? ''}');
+          return TickSent.done; // the item or list is gone, or is another by now: nothing left to tick
         }
       });
 

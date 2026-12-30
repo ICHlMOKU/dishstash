@@ -3,6 +3,31 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.33.0] - 2026-12-31
+
+An audit of 1.32: thirteen things put right, most of them in restoring backups and shared grocery lists. Update the server and the
+app together.
+
+### Fixed
+- **Restoring a backup** could give one person's own AI key, storage or Instagram sign-in to somebody else, when an account had been
+  deleted and a new one made since. They now stay with the account they belong to, and you're told who has to connect theirs again.
+- **Two restores or backups in the same minute** used the same file, so the first undo copy was lost. Each has its own now. Older
+  backups are still listed and can be restored.
+- **Subtitles, steps and nutrition** asked for with the server's AI aren't made with your own if you switch while they wait. Before,
+  what your own AI wrote could be shown to the others.
+- **A tick made without a connection** can't land on another item any more, when the one you ticked was deleted meanwhile. And it isn't
+  lost when the server is in trouble for a moment: it's sent again until the server has it.
+- **Two people adding to a list at once**: both amounts count. A tick and a changed amount at the same moment both stay.
+- **A recipe or list changed twice within a second** is up to date on every phone.
+- **A deleted video's words** are deleted with it, also when its steps were being looked for at that moment.
+- **Subtitles** stop asking when the recipe is gone or the server stays away, and say so. In very long videos they go to the end.
+- **Old grocery lists**: "rice" from two recipes is one row in the right aisle, whichever was added first.
+- **Shopping for**: a new dish has its photo also when its ingredients were on the list already, and lists for more than 40 dishes know
+  them all.
+
+### Good to know
+- After the update every phone and browser fetches its copy of your recipes once more.
+
 ## [1.32.0] - 2026-12-31
 
 Subtitles for your recipe videos, in your language. Update the server and the app together.
