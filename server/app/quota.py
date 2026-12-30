@@ -115,8 +115,12 @@ def take_ai(user_id: int, day: str | None = None) -> str | None:
 
 def give_back_ai(user_id: int, day: str | None = None) -> None:
     """[day]: the one it was taken on, for work that can go on past midnight."""
-    db.execute("UPDATE ai_usage SET count = count - 1 WHERE user_id = ? AND day = ?", (user_id, day or today()))
-    db.execute("DELETE FROM ai_usage WHERE user_id = ? AND count <= 0", (user_id,))
+    try:
+        with db.transaction():
+            db.execute("UPDATE ai_usage SET count = count - 1 WHERE user_id = ? AND day = ?", (user_id, day or today()))
+            db.execute("DELETE FROM ai_usage WHERE user_id = ? AND count <= 0", (user_id,))
+    except db.Restored:
+        pass  # a backup was put back: it isn't counted in that, or it's somebody else's by now
 
 
 def begin_import(user_id: int) -> None:

@@ -227,7 +227,7 @@ def remind_due(now: datetime | None = None) -> int:
 def _evenings() -> None:
     while True:
         try:
-            remind_due()
+            db.belonging(remind_due)()
         except Exception:
             log.exception("Looking for what tomorrow's meals need failed")
         time.sleep(60 - time.time() % 60)
@@ -236,8 +236,10 @@ def _evenings() -> None:
 def _run() -> None:
     while True:
         try:
-            ring_due()
+            db.belonging(ring_due)()
             coming = db.one("SELECT MIN(ends) AS at FROM push_timers")["at"]
+        except db.Restored:
+            coming = time.time() + 1  # a backup is being put back, with timers of its own
         except Exception:
             log.exception("Looking for timers that are done failed")
             coming = time.time() + 30
@@ -245,6 +247,9 @@ def _run() -> None:
         # Cleared before the next look, never after it: a timer is saved first and wakes this second, so one that comes
         # while looking leaves the wait set, and one that comes just now is found by the look that follows.
         _wake.clear()
+
+
+db.on_replaced(_wake.set)
 
 
 def start() -> None:

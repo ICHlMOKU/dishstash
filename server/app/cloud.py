@@ -191,8 +191,9 @@ def set_limit(store: str, gb: float) -> None:
 
 def keep_token(store: str, old: str, new: str) -> None:
     """A service gave a new refresh token for the account: keep it (unless the account was changed meanwhile)."""
-    if _get(store, "token") == old:
-        _put(store, "token", new)
+    with db.whichever(), db.transaction():  # the old one is used up: a backup being put back must not lose the new one
+        if _get(store, "token") == old:
+            _put(store, "token", new)
 
 
 def is_on(store: str = "server") -> bool:
@@ -575,6 +576,7 @@ def link(kind: str, name: str) -> str | None:
 _mover = ThreadPoolExecutor(max_workers=1, thread_name_prefix="cloud")
 _lock = threading.Lock()
 _progress: dict[str, dict] = {}
+db.on_replaced(_progress.clear)
 
 
 def _local(kind: str, name: str) -> Path:
@@ -596,7 +598,7 @@ def queue(kind: str, name: str | None, owner_id: int | None = None) -> None:
         return
     store = store_for(owner_id)
     if store:
-        db.afterwards(lambda: _mover.submit(_offload_quietly, kind, name, store))
+        db.afterwards(lambda: _mover.submit(db.belonging(_offload_quietly), kind, name, store))
 
 
 def _offload_quietly(kind: str, name: str, store: str) -> None:
@@ -604,6 +606,8 @@ def _offload_quietly(kind: str, name: str, store: str) -> None:
         offload(kind, name, store)
     except CloudError as exc:
         log.warning("Couldn't move %s to %s: %s It stays on the server.", name, _where(store), exc)
+    except db.Restored:  # its owner can be somebody else in the backup that was put back
+        raise
     except Exception:  # never let one file stop the queue
         log.exception("Couldn't move %s to the cloud", name)
     finally:
@@ -736,7 +740,7 @@ def move_all(to: str, store: str = "server") -> dict:
         raise
     _progress[store]["total"] = len(items)
     log.info("Moving %s files %s", len(items), f"to {_where(store)}" if to == "cloud" else f"back to the server from {_where(store)}")
-    _mover.submit(_move, to, items, store)
+    _mover.submit(db.belonging(_move), to, items, store)
     return progress(store)
 
 
@@ -778,6 +782,9 @@ def _move(to: str, items: list[tuple[str, str]], store: str) -> None:
             message += f" {kept} stayed where they were (see the server log)."
         log.info(message)
         state.update(state="done", message=message)
+    except db.Restored:
+        state.update(state="failed", message="Moving stopped, because a backup was restored. Start it again.")
+        raise
     except Exception as exc:
         log.exception("Moving files %s stopped", to)
         state.update(state="failed", message=f"Moving stopped: {exc}")

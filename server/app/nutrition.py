@@ -287,6 +287,7 @@ def from_file(estimate) -> dict | None:
 _workers = ThreadPoolExecutor(max_workers=3, thread_name_prefix="nutrition")
 _jobs: dict[str, dict] = {}  # by the recipe's uid
 _jobs_lock = threading.Lock()
+db.on_replaced(_jobs.clear)
 
 
 def status(recipe_id: int, uid: str | None = None) -> dict:
@@ -313,7 +314,7 @@ def start(recipe_id: int, recipe: dict, user_id: int | None = None, refund=lambd
     if going.get("status") == "working":
         refund()
         return going
-    _workers.submit(_run_for, recipe_id, recipe, user_id, refund, asked, uid)
+    _workers.submit(db.belonging(_run_for), recipe_id, recipe, user_id, refund, asked, uid)
     return status(recipe_id, uid)
 
 
@@ -326,6 +327,9 @@ def _run_for(recipe_id: int, recipe: dict, user_id: int | None, refund, asked: t
         log.warning("Nutrition for recipe %s wasn't worked out: %s", recipe_id, exc)
         refund()
         _done(uid, "failed", str(exc))
+    except db.Restored as exc:
+        _done(uid, "failed", str(exc))
+        raise
     except Exception as exc:  # the app is waiting for an answer, whatever went wrong
         log.exception("Nutrition for recipe %s failed", recipe_id)
         refund()

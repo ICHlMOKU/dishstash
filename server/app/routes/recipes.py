@@ -333,6 +333,7 @@ class _Reading:
 
 _reading: dict[tuple[int, int], _Reading] = {}  # (person, recipe)
 _reading_lock = threading.Lock()
+db.on_replaced(_reading.clear)
 
 
 def _reading_room(row) -> int:

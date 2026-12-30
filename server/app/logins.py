@@ -70,28 +70,65 @@ def forget_all(uid: str) -> None:
         shutil.rmtree(folder() / uid, ignore_errors=True)
 
 
+ABSENT = ".absent-since"  # beside the sign-ins of an account that isn't there: when that began
+
+
 def owners() -> set[str]:
     """The uids that have a sign-in here."""
-    return {place.name for place in folder().iterdir() if place.is_dir() and any(place.iterdir())}
+    return {place.name for place in folder().iterdir() if place.is_dir() and any(file.name != ABSENT for file in place.iterdir())}
 
 
 KEPT_DAYS = 14
 
 
-def set_aside() -> None:
-    """After a restore: the sign-ins of accounts that aren't in the backup. Nobody can use them, and they stay two weeks for
-    when the restore is undone."""
-    here = {row["uid"] for row in db.all_rows("SELECT uid FROM users")}
-    for uid in owners() - here:
-        os.utime(folder() / uid)
+def _absent_since(place: Path) -> float | None:
+    try:
+        return float((place / ABSENT).read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def _note_absent(place: Path, since: float) -> None:
+    db.private_file(place / ABSENT).write_text(str(since))
+
+
+def set_aside(here: set[str] | None = None) -> None:
+    """At a restore: the sign-ins of accounts that aren't among [here]. Nobody can use them, and they stay two weeks for when the
+    restore is undone. That counts from the first restore without the account, whatever is restored later, and is over when
+    the account is back."""
+    here = _uids() if here is None else here
+    for place in folder().iterdir():
+        if not place.is_dir():
+            continue
+        if place.name in here:
+            (place / ABSENT).unlink(missing_ok=True)
+        elif _absent_since(place) is None:
+            _note_absent(place, time.time())
+
+
+def _uids() -> set[str]:
+    return {row["uid"] for row in db.all_rows("SELECT uid FROM users")}
 
 
 def tidy() -> None:
-    here = {row["uid"] for row in db.all_rows("SELECT uid FROM users")}
-    for place in folder().iterdir():
-        if place.is_dir() and place.name not in here and time.time() - place.stat().st_mtime > KEPT_DAYS * 86400:
-            shutil.rmtree(place, ignore_errors=True)
-            log.info("Deleted the sign-ins of an account that is gone")
+    """Every hour, and at the start."""
+    with db.using():  # no backup is put back between looking who is here and deleting
+        here, now = _uids(), time.time()
+        for place in folder().iterdir():
+            if not place.is_dir():
+                continue
+            if place.name in here:
+                (place / ABSENT).unlink(missing_ok=True)
+                continue
+            since = _absent_since(place)
+            if since is None:  # 1.34 kept it as the folder's own time
+                since = place.stat().st_mtime
+                _note_absent(place, min(since, now))
+            if since > now:  # the server's clock was wrong then
+                _note_absent(place, now)
+            elif now - since > KEPT_DAYS * 86400:
+                shutil.rmtree(place, ignore_errors=True)
+                log.info("Deleted the sign-ins of an account that is gone")
 
 
 def shared() -> bool:

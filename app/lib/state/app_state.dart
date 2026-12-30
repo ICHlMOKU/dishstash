@@ -133,6 +133,7 @@ class AppState extends ChangeNotifier {
 
   /// Ticks something on a list: on this phone at once, on the server now or as soon as it can be reached.
   Future<TickSent> tick(int list, GroceryItem item) {
+    if (item.uid.isEmpty) return Future.value(TickSent.unknown); // a copy, or a server, of before 1.33
     final made = kept.tick(list, item.id, item.checked, uid: item.uid, name: item.name);
     if (kept.offline.value) return Future.value(TickSent.noConnection);
     var first = true;
@@ -147,7 +148,7 @@ class AppState extends ChangeNotifier {
   Future<TickSent> _sendTick(Map<String, dynamic> tick, {required bool late}) async {
     if (!signedIn) return TickSent.noConnection;
     try {
-      await api.put('/api/lists/${tick['list']}/items/${tick['item']}', {'checked': tick['checked'], 'uid': ?tick['uid'], if (late) 'was': ?tick['was']});
+      await api.put('/api/lists/${tick['list']}/items/${tick['item']}', {'checked': tick['checked'], for (final key in ['uid', 'device', 'seq', if (late) 'was']) key: ?tick[key]});
       return TickSent.done;
     } on ApiException catch (e) {
       if (e.unreachable || e.status == 401) return TickSent.noConnection;

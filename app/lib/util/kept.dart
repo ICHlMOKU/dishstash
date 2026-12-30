@@ -8,6 +8,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
@@ -26,6 +27,9 @@ enum TickSent {
 
   /// The server answered that it can't now: it is asked again after a pause.
   later,
+
+  /// Not sent and not kept: the list on the screen doesn't say which item it is for good, so it could be another one by now.
+  unknown,
 }
 
 class Kept {
@@ -179,7 +183,7 @@ class Kept {
   /// The last one for an item counts. [uid] says which item it was, as its number can have gone to another one by the time it's
   /// sent, and [name] what it was called.
   Map<String, dynamic> tick(int list, int item, bool checked, {String uid = '', String name = ''}) {
-    final made = {'list': list, 'item': item, 'checked': checked, if (uid.isNotEmpty) 'uid': uid, if (name.isNotEmpty) 'was': name};
+    final made = _numbered({'list': list, 'item': item, 'checked': checked, if (uid.isNotEmpty) 'uid': uid, if (name.isNotEmpty) 'was': name});
     _ticks
       ..removeWhere((t) => t['list'] == list && t['item'] == item)
       ..add(made);
@@ -189,6 +193,21 @@ class Kept {
     _save('ticks');
     _save('answers');
     return made;
+  }
+
+  String _device = '';
+  int _seq = 0;
+
+  /// Which phone this is and a number that only goes up, for every tick: the server leaves an older one alone when it arrives after
+  /// a newer one, or twice. The time is part of the number, so it goes up even when the app is closed before it's saved.
+  Map<String, dynamic> _numbered(Map<String, dynamic> tick) {
+    if (_device.isEmpty) {
+      final random = Random.secure();
+      _device = [for (var i = 0; i < 12; i++) random.nextInt(256).toRadixString(16).padLeft(2, '0')].join();
+    }
+    _seq = max(_seq + 1, now().millisecondsSinceEpoch);
+    _save('device');
+    return tick..addAll({'device': _device, 'seq': _seq});
   }
 
   /// Whether this is the item that was ticked, not another one with its number.
@@ -270,6 +289,10 @@ class Kept {
     var sent = 0;
     try {
       _setAsideUnsure();
+      for (final old in _ticks.where((t) => t['seq'] == null)) {
+        _numbered(old); // from 1.34
+        _save('ticks');
+      }
       while (_ticks.isNotEmpty) {
         final went = await deliver(_ticks.first, send);
         if (went == TickSent.noConnection || went == TickSent.later) break;
@@ -316,7 +339,7 @@ class Kept {
       }
     }
 
-    final answers = await read('answers'), recipes = await read('recipes'), ticks = await read('ticks'), asked = await read('unsure');
+    final answers = await read('answers'), recipes = await read('recipes'), ticks = await read('ticks'), asked = await read('unsure'), device = await read('device');
     if (answers is Map) _answers = Map<String, dynamic>.from(answers);
     if (recipes is Map && recipes['recipes'] is Map && recipes['tags'] is Map) {
       _recipes = Map<String, dynamic>.from(recipes['recipes'] as Map);
@@ -324,6 +347,10 @@ class Kept {
     }
     if (ticks is List) _ticks = ticks.whereType<Map>().map((t) => Map<String, dynamic>.from(t)).toList();
     if (asked is List) unsure.value = [for (final name in asked) '$name'];
+    if (device is Map) {
+      _device = '${device['device'] ?? ''}';
+      _seq = (device['seq'] as num?)?.toInt() ?? 0;
+    }
     waiting.value = _ticks.length;
   }
 
@@ -347,6 +374,7 @@ class Kept {
         'answers' => _answers,
         'recipes' => {'recipes': _recipes, 'tags': _tags},
         'unsure' => unsure.value,
+        'device' => {'device': _device, 'seq': _seq},
         _ => _ticks,
       };
       try {
@@ -370,6 +398,8 @@ class Kept {
     _recipes = {};
     _tags = {};
     _ticks = [];
+    _device = '';
+    _seq = 0;
     _again?.cancel();
     _notBefore = null;
     _refusals = 0;

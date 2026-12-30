@@ -147,7 +147,8 @@ void main() {
     expect(sent.length, 2, reason: 'the server said a minute');
     await after(30);
     expect((sent.length, state.kept.waiting.value), (3, 0));
-    expect(sent.last, {'path': '/api/lists/1/items/5', 'checked': true, 'uid': 'aaa', 'was': 'Milk'});
+    expect(sent.last, {'path': '/api/lists/1/items/5', 'checked': true, 'uid': 'aaa', 'was': 'Milk', 'device': sent.first['device'], 'seq': sent.first['seq']});
+    expect(sent.first['device'], isNotEmpty);
     await state.kept.clear();
   });
 
@@ -241,7 +242,43 @@ void main() {
     expect(await state.tick(1, milk..checked = false), TickSent.gone);
     expect(state.kept.waiting.value, 0);
     expect(sent.map((one) => (one['checked'], one['was'])), [(true, null), (true, 'Milk'), (false, null)]);
+    // the second try is the same tick and says so; the next one is a newer one of the same phone
+    expect((sent[0]['device'], sent[0]['seq']), (sent[1]['device'], sent[1]['seq']));
+    expect(sent[2]['device'], sent[0]['device']);
+    expect(sent[2]['seq'] as int, greaterThan(sent[0]['seq'] as int));
     await state.kept.clear();
+  });
+
+  test('an item that does not say which one it is for good is neither sent nor kept', () async {
+    final (state, sent) = ticking([]);
+    await state.kept.clear();
+    final milk = GroceryItem(id: 5, name: 'Milk', amount: '', category: 'Other', checked: true, recipeTitle: '');
+    expect(await state.tick(1, milk), TickSent.unknown);
+    expect((sent.length, state.kept.waiting.value), (0, 0));
+    await state.kept.clear();
+  });
+
+  test('a waiting tick has the same number after a restart, and the next one a higher one, also when the clock was put back', () async {
+    final folder = await Directory.systemTemp.createTemp('kept');
+    final kept = Kept()..directory = Directory('${folder.path}/kept');
+    kept.tick(1, 5, true, uid: 'aaa', name: 'Milk');
+    final before = kept.tick(1, 6, true, uid: 'bbb', name: 'Tea');
+    await Future<void>.delayed(const Duration(milliseconds: 900));
+    time = time.subtract(const Duration(days: 2));
+    final after = Kept()..directory = kept.directory;
+    await after.load();
+    final seen = <Map<String, dynamic>>[];
+    await after.sendTicks((tick) async {
+      seen.add(tick);
+      return TickSent.done;
+    });
+    expect((seen.last['device'], seen.last['seq']), (before['device'], before['seq']));
+    final next = after.tick(1, 6, false, uid: 'bbb', name: 'Tea');
+    expect(next['device'], before['device']);
+    expect(next['seq'] as int, greaterThan(before['seq'] as int));
+    await kept.clear();
+    await after.clear();
+    await folder.delete(recursive: true);
   });
 
   test('only new and changed recipes are fetched, and deleted ones go', () {

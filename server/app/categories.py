@@ -306,9 +306,11 @@ def start(user_id: int | None = None) -> None:
                     sort_saved()
                 else:
                     _ask_for(user_id)
+        except db.Restored:  # a restore begins it anew for what is there then
+            raise
         except Exception:  # sorting must never keep the server from working
             log.exception("Sorting the saved recipes failed")
         finally:
             db.reset_connection()
 
-    threading.Thread(target=run, name="categories", daemon=True).start()
+    threading.Thread(target=db.belonging(run), name="categories", daemon=True).start()

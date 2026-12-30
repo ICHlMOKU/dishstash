@@ -1,7 +1,7 @@
 // This browser's own copy of your recipes, folders, plan and grocery lists, for when there is no internet or the server
 // is off. The server is always asked first. Ticks made meanwhile wait here and are sent when it's back. Signing out
 // wipes all of it.
-import { remember, shared } from './shared.js';
+import { Refused, remember, shared } from './shared.js';
 import { log } from './log.js';
 import { dayKey, startOfWeek } from './logic/text.js';
 
@@ -40,8 +40,42 @@ async function work(store, mode, run) {
   });
 }
 
-const ticks = () => remember.get('ticks', []);
-const saveTicks = (next) => { remember.set('ticks', next); waiting.set(next.length); };
+// What this page knows better than what the browser has saved, for when it can't save: ticks that aren't saved, and saved ones
+// that are over. The next time saving works they are part of it again.
+let unsaved = [];
+const over = new Set();
+const idOf = (t) => [t.made, t.seq, t.list, t.item, t.uid, t.checked].join(' ');
+/** Ticks are waiting that go when the page is closed. */
+export const unkept = shared(false);
+
+const ticks = () => [...remember.get('ticks', []).filter((t) => !over.has(idOf(t)) && !unsaved.some((newer) => newer.item === t.item)), ...unsaved];
+
+function saveTicks(next) {
+  const before = remember.get('ticks', []);
+  if (remember.set('ticks', next) || (!next.length && remember.drop('ticks'))) {
+    unsaved = [];
+    over.clear();
+  } else {
+    const [there, wanted] = [before, next].map((list) => new Set(list.map(idOf)));
+    unsaved = next.filter((t) => !there.has(idOf(t)));
+    for (const t of before) if (!wanted.has(idOf(t))) over.add(idOf(t));
+  }
+  waiting.set(next.length);
+  if (!unsaved.length) unkept.set(false);
+}
+
+let device = '';
+let last = 0;
+/** Which browser this is and a number that only goes up, for every tick: the server leaves an older one alone when it arrives after
+ * a newer one, or twice. The time is part of the number, so it also goes up when the browser can't save it. */
+function numbered(t) {
+  device = remember.get('device', '') || device || [...crypto.getRandomValues(new Uint8Array(12))].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+  last = Math.max(last + 1, remember.get('tick-seq', 0) + 1, Date.now());
+  remember.set('device', device);
+  remember.set('tick-seq', last);
+  return { ...t, device, seq: last };
+}
+const said = (t) => ({ checked: t.checked, uid: t.uid, device: t.device, seq: t.seq });
 
 /** Ticks that haven't reached the server yet, put on what it says. */
 export function withTicks(path, data) {
@@ -138,14 +172,16 @@ const now = new Set(); // ticks being sent right after they were made
 /** A tick on a grocery list. It's kept until the server has it: also when the page is closed or the connection goes in the middle
  * of sending it. The last one for an item counts. */
 export async function tick(api, list, item, checked) {
-  const t = { list, item: item.id, uid: item.uid, was: item.name, checked, made: `${Date.now()}-${Math.random()}` };
+  // from a copy of before 1.33: which one it is now can't be said, so the person looks at the list as it is and ticks it there
+  if (!item.uid) throw new Refused(offline.get() ? 'This list is from before an update. Tick this when you\'re back online.' : 'The list was brought up to date. Tick this again.', 409);
+  const t = numbered({ list, item: item.id, uid: item.uid, was: item.name, checked, made: `${Date.now()}-${Math.random()}` });
   now.add(t.made);
   saveTicks([...ticks().filter((other) => other.item !== t.item), t]);
   try {
     await inTurn(t.item, async () => {
       if (!waits(t)) return; // ticked again before it was its turn
       try {
-        await api.put(`/api/lists/${t.list}/items/${t.item}`, { checked: t.checked, uid: t.uid });
+        await api.put(`/api/lists/${t.list}/items/${t.item}`, said(t));
       } catch (problem) {
         if (problem.status === 0 || problem.status === 401) return;
         if (temporary(problem.status)) { later(api, problem.wait); return; }
@@ -155,6 +191,7 @@ export async function tick(api, list, item, checked) {
       settle(t);
     });
   } finally {
+    unkept.set(unsaved.length > 0);
     now.delete(t.made);
   }
 }
@@ -174,18 +211,20 @@ function later(api, wait = 0) {
 /** Sends what waits, oldest first. What can't be sent now stays, and is tried again: when the connection is back or, when the
  * server is there but in trouble, after a pause that gets longer. */
 export async function sendTicks(api) {
+  if (unsaved.length || over.size) saveTicks(ticks()); // perhaps it can be saved by now
   if (sending || !ticks().length || Date.now() < notBefore) return;
   sending = true;
   clearTimeout(again);
   let sent = 0;
   try {
     await setAsideUnsure();
+    if (ticks().some((t) => !t.seq)) saveTicks(ticks().map((t) => (t.seq ? t : numbered(t)))); // from 1.34
     // looked up anew each time: another tab can have sent it, and what is ticked meanwhile is newer
     for (let t = next(); t; t = next()) {
       const went = await inTurn(t.item, async () => {
         if (!waits(t)) return true;
         try {
-          await api.put(`/api/lists/${t.list}/items/${t.item}`, { checked: t.checked, uid: t.uid, was: t.was });
+          await api.put(`/api/lists/${t.list}/items/${t.item}`, { ...said(t), was: t.was });
         } catch (problem) {
           if (problem.status === 0 || problem.status === 401) return false; // the rest wait for next time
           if (temporary(problem.status)) { later(api, problem.wait); return false; }
@@ -236,14 +275,15 @@ export async function wipe() {
   if (window.caches) await caches.delete('dishstash-photos').catch(() => {});
 }
 
-const MINE = ['ticks', 'ticks-unsure', 'tags', 'list', 'at-home', 'week-ask', 'timers', 'log', 'whose'];
+const MINE = ['ticks', 'ticks-unsure', 'tick-seq', 'device', 'tags', 'list', 'at-home', 'week-ask', 'timers', 'log', 'whose'];
 
 /** Signing out, or someone else signing in: nothing of the account stays in this browser, and it gets no more messages
  * that were meant for them. */
 export async function leave() {
   await wipe();
   log.clear();
-  for (const key of MINE) try { localStorage.removeItem(key); } catch { /* private browsing */ }
+  for (const key of MINE) remember.drop(key);
+  device = '';
   try {
     const worker = await Promise.race([navigator.serviceWorker?.ready, new Promise((done) => { setTimeout(done, 1500); })]);
     await (await worker?.pushManager?.getSubscription())?.unsubscribe();

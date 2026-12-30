@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import sqlite3
 import threading
 from contextlib import contextmanager
+from contextvars import ContextVar, Token
 from datetime import datetime, timezone
 from pathlib import Path
+
+log = logging.getLogger("dishstash.db")
 
 DATA_DIR = Path(os.environ.get("DISHSTASH_DATA", "/data"))
 IMAGE_DIR = DATA_DIR / "images"
@@ -191,6 +195,15 @@ CREATE TABLE IF NOT EXISTS video_subtitles (
 CREATE TRIGGER IF NOT EXISTS subtitles_of_a_person AFTER DELETE ON users BEGIN
     DELETE FROM video_subtitles WHERE user_id = OLD.id AND user_id <> 0;
 END;
+-- the last tick each phone or browser sent for something on a list: an older one that arrives late is left alone
+CREATE TABLE IF NOT EXISTS ticks (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    device TEXT NOT NULL,
+    item TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    PRIMARY KEY (user_id, device, item)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS ticks_item ON ticks(item);
 -- the highest number a table ever gave to something that was deleted since: next_id()
 CREATE TABLE IF NOT EXISTS numbers (
     name TEXT PRIMARY KEY,
@@ -241,7 +254,135 @@ def _connect() -> sqlite3.Connection:
     return conn
 
 
+# --- one database at a time: while a backup is put back, and after ---------------------------------------------------------
+#
+# Putting a backup back replaces everything, and its numbers can mean other people and other recipes. So from the moment the
+# old database is copied until the new one is ready nobody else may read or write (alone()), and whatever was begun with the
+# old one may not go on with the new one (Restored). What was written before is in the undo copy, and what comes after is told
+# to try again: nothing is ever said to be saved and then missing from both.
+
+
+class Restored(RuntimeError):
+    """A backup is being put back, or was since this work began. Nothing more of it may be read or written."""
+
+    def __init__(self, message: str = "A backup is being restored on the server. Try again in a moment."):
+        super().__init__(message)
+
+
+_gate = threading.Condition()
+_alone: int | None = None  # the thread that is putting a backup back
+_busy = 0  # threads reading or changing something this moment
+_times = 0  # how often the database was replaced
+_since: ContextVar[list[int] | None] = ContextVar("since", default=None)  # what _times was when this work began, when it says
+_on_replaced: list = []
+
+
+@contextmanager
+def using():
+    """Around every use of the database. alone() waits until all of them are over."""
+    global _busy
+    if getattr(_local, "using", 0) or _alone == threading.get_ident():
+        yield  # part of what it is doing already
+        return
+    with _gate:
+        began = _since.get()
+        if _alone is not None or (began is not None and began[0] != _times):
+            raise Restored()
+        _busy += 1
+    _local.using = 1
+    try:
+        yield
+    finally:
+        _local.using = 0
+        with _gate:
+            _busy -= 1
+            _gate.notify_all()
+
+
+@contextmanager
+def alone(patience: float = 30.0):
+    """Nobody else uses the database meanwhile. What is going on is finished first; when that takes longer than [patience]
+    this is a TimeoutError, and everything goes on as it was."""
+    global _alone
+    assert not getattr(_local, "using", 0)
+    with _gate:
+        if _alone is not None:
+            raise Restored()
+        _alone = threading.get_ident()
+        if not _gate.wait_for(lambda: _busy == 0, patience):
+            _alone = None
+            _gate.notify_all()
+            raise TimeoutError("the database is still in use")
+    try:
+        yield
+    finally:
+        with _gate:
+            _alone = None
+            _gate.notify_all()
+
+
+def replaced() -> None:
+    """Inside alone(): it's another database now. Only the work that did this may go on with it."""
+    global _times
+    assert _alone == threading.get_ident()
+    with _gate:
+        _times += 1
+        if (began := _since.get()) is not None:
+            began[0] = _times
+    for forget in _on_replaced:
+        forget()
+
+
+def on_replaced(forget) -> None:
+    """[forget] empties what a module remembers by numbers or for work that can't go on."""
+    _on_replaced.append(forget)
+
+
+def begin(patience: float = 0.0) -> Token | None:
+    """From here on it's one piece of work, that ends when a backup is put back. None while that is going on, after
+    [patience] seconds. finish() with what this gives."""
+    with _gate:
+        if not _gate.wait_for(lambda: _alone is None, patience):
+            return None
+        return _since.set([_times])
+
+
+def finish(token: Token) -> None:
+    _since.reset(token)
+
+
+def belonging(run):
+    """For another thread to do: it is still part of the work that asks for it here, however long it waits its turn."""
+    began = _since.get()
+    times = began[0] if began is not None else _times
+
+    def go(*what):
+        token = _since.set([times])
+        try:
+            return run(*what)
+        except Restored:
+            log.info("Something that was still being done was stopped, because a backup was restored")
+        finally:
+            _since.reset(token)
+            reset_connection()
+
+    return go
+
+
+@contextmanager
+def whichever():
+    """For the rare change that is right in any database, since it looks for itself whether what it's about is there."""
+    token = begin(60.0)
+    if token is None:
+        raise Restored()
+    try:
+        yield
+    finally:
+        finish(token)
+
+
 def conn() -> sqlite3.Connection:
+    """For what isn't one(), all_rows(), execute() or a transaction(): inside using()."""
     c = getattr(_local, "conn", None)
     if c is None:
         c = _connect()
@@ -252,23 +393,24 @@ def conn() -> sqlite3.Connection:
 @contextmanager
 def transaction():
     """Everything inside happens, or nothing does. Inside another one it is simply part of that."""
-    c = conn()
-    if c.in_transaction:
-        yield c
-        return
-    c.execute("BEGIN IMMEDIATE")
-    _local.after = after = []
-    try:
-        yield c
-        c.execute("COMMIT")
-    except BaseException:
-        if c.in_transaction:  # SQLite undoes some failures by itself
-            c.execute("ROLLBACK")
-        raise
-    finally:
-        _local.after = None
-    for call in after:
-        call()
+    with using():
+        c = conn()
+        if c.in_transaction:
+            yield c
+            return
+        c.execute("BEGIN IMMEDIATE")
+        _local.after = after = []
+        try:
+            yield c
+            c.execute("COMMIT")
+        except BaseException:
+            if c.in_transaction:  # SQLite undoes some failures by itself
+                c.execute("ROLLBACK")
+            raise
+        finally:
+            _local.after = None
+        for call in after:
+            call()
 
 
 def afterwards(call) -> None:
@@ -385,6 +527,7 @@ def bring_up_to_date(c: sqlite3.Connection) -> None:
         c.execute(f"UPDATE {table} SET uid = lower(hex(randomblob(12))) WHERE uid = ''")
         c.execute(f"CREATE TRIGGER IF NOT EXISTS {table}_uid AFTER INSERT ON {table} WHEN NEW.uid = '' BEGIN "
                   f"UPDATE {table} SET uid = lower(hex(randomblob(12))) WHERE id = NEW.id; END")
+    c.execute("CREATE TRIGGER IF NOT EXISTS ticks_of_an_item AFTER DELETE ON grocery_items BEGIN DELETE FROM ticks WHERE item = OLD.uid; END")
     # which storage a cloud file is in (the server's, or a person's own), and the service's name for it
     cloud_columns = [row[1] for row in c.execute("PRAGMA table_info(cloud_files)")]
     if "store" not in cloud_columns:
@@ -418,12 +561,15 @@ def reset_connection() -> None:
 
 
 def one(sql: str, params: tuple | list = ()) -> sqlite3.Row | None:
-    return conn().execute(sql, params).fetchone()
+    with using():
+        return conn().execute(sql, params).fetchone()
 
 
 def all_rows(sql: str, params: tuple | list = ()) -> list[sqlite3.Row]:
-    return conn().execute(sql, params).fetchall()
+    with using():
+        return conn().execute(sql, params).fetchall()
 
 
 def execute(sql: str, params: tuple | list = ()) -> sqlite3.Cursor:
-    return conn().execute(sql, params)
+    with using():
+        return conn().execute(sql, params)

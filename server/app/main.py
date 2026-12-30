@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import tempfile
@@ -43,7 +44,7 @@ VERSION = os.environ.get("DISHSTASH_VERSION", "dev")
 auth.migrate_sessions()
 first_setup.ensure()
 logins.migrate()
-backup.start_nightly()
+backup.start_hourly()
 push.start()
 categories.start()
 shopping.tidy_lists()
@@ -86,6 +87,16 @@ async def not_storable(request: Request, exc: Exception):
     return JSONResponse({"detail": "There's a number or a letter in that Dishstash can't keep."}, 400)
 
 
+def _try_again(problem: db.Restored) -> JSONResponse:
+    return JSONResponse({"detail": str(problem)}, 503, headers={"Retry-After": "3", "Cache-Control": "no-store"})
+
+
+@app.exception_handler(db.Restored)
+async def a_backup_came(request: Request, exc: db.Restored):
+    request.state.reason = str(exc)
+    return _try_again(exc)
+
+
 app.add_middleware(limits.BodyLimit)
 
 
@@ -114,11 +125,50 @@ async def no_cache_api(request: Request, call_next):
     failed = response.status_code >= 400
     if changes or failed or took > activity.SLOW:
         if not changes:
-            who = await run_in_threadpool(_who, request)
+            try:
+                who = await run_in_threadpool(_who, request)
+            except db.Restored:  # who it was isn't known any more
+                pass
         # only the app's own name for the phone: a browser's is long and says little
         activity.record(request.method, path, response.status_code, who, known=known, took=took,
                         device=" ".join(request.headers.get("x-dishstash-device", "").split())[:80], reason=request.state.reason)
     return response
+
+
+class OneDatabase:
+    """The first thing every request goes through. While a backup is put back a new request waits for a moment, and then has
+    all of the new database. One that had begun before is refused with "try again" when it still wants something: who and
+    what it was about can be somebody and something else by now."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        until = time.monotonic() + 20
+        while (work := db.begin()) is None:
+            if time.monotonic() > until:
+                return await _try_again(db.Restored())(scope, receive, send)
+            await asyncio.sleep(0.05)
+        started = False
+
+        async def sent(message):
+            nonlocal started
+            started = started or message["type"] == "http.response.start"
+            await send(message)
+
+        try:
+            await self.app(scope, receive, sent)
+        except db.Restored as problem:
+            if started:
+                raise
+            await _try_again(problem)(scope, receive, send)
+        finally:
+            db.finish(work)
+
+
+app.add_middleware(OneDatabase)
 
 
 for module in (auth_routes, push_routes, invites, recipes, imports, folders, groceries, plan, admin, share, storage, backups):

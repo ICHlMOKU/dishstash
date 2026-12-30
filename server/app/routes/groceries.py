@@ -9,7 +9,7 @@ import re
 from functools import lru_cache
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .. import auth, db, pantry, shopping, store, translate
 from ..ingredients import CATEGORIES, merge_amounts, to_grocery
@@ -33,6 +33,9 @@ class ItemUpdate(BaseModel):
     uid: str | None = None  # which item is meant: its number can have gone to another one since
     was: str | None = None  # what it was called when it was ticked without a connection
     checked: bool | None = None
+    # which phone or browser ticked it and the number of the tick, which only goes up: a slow one can arrive after a newer one
+    device: str | None = Field(None, max_length=64)
+    seq: int | None = Field(None, ge=1, lt=2**53)
     name: str | None = None
     amount: str | None = None
     category: str | None = None
@@ -322,13 +325,27 @@ def update_item(list_id: int, item_id: int, body: ItemUpdate, user=Depends(auth.
         changes["checked"] = int(body.checked)
     with db.transaction():
         item = _the_item(list_id, item_id, body.uid)
-        if body.was is not None and (body.was != item["name"] or not body.uid):
-            # from before, and it is called something else by now, or nothing says it's the same one: a name alone doesn't
+        if (body.checked is not None or body.was is not None) and not body.uid:
+            # nothing says it's the same item: its number can have gone to another one, which can even be called the same
+            raise HTTPException(409, "This version of the app is too old to tick things off. Update it, then tick this again.")
+        late = body.checked is not None and not _newest(user["id"], item["uid"], body)
+        if late:
+            del changes["checked"]
+        elif body.was is not None and body.was != item["name"]:  # from before, and it is called something else by now
             raise HTTPException(409, "That item was changed meanwhile.")
         if changes:
             db.execute(f"UPDATE grocery_items SET {', '.join(f'{name} = ?' for name in changes)} WHERE id = ?", (*changes.values(), item["id"]))
             store.touch_list(list_id)
-    return {"ok": True}
+    return {"ok": True, **({"newer": True} if late else {})}
+
+
+def _newest(user_id: int, uid: str, body: ItemUpdate) -> bool:
+    """Whether this phone or browser hasn't sent this tick, or a newer one for this item, already. Only its own ticks have an
+    order; between two shoppers the one that arrives last counts. A version before 1.35 doesn't say."""
+    if not body.device or body.seq is None:
+        return True
+    return db.execute("INSERT INTO ticks (user_id, device, item, seq) VALUES (?, ?, ?, ?) ON CONFLICT(user_id, device, item) "
+                      "DO UPDATE SET seq = excluded.seq WHERE excluded.seq > seq", (user_id, body.device, uid, body.seq)).rowcount > 0
 
 
 def _the_item(list_id: int, item_id: int, uid: str | None):

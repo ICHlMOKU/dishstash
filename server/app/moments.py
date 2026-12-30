@@ -211,6 +211,7 @@ def shown(row) -> list[dict | None] | None:
 _line = ThreadPoolExecutor(max_workers=1, thread_name_prefix="moments")
 _jobs: dict[str, dict] = {}  # by the recipe's uid
 _jobs_lock = threading.Lock()
+db.on_replaced(_jobs.clear)
 
 
 def _uid(recipe_id: int) -> str:
@@ -235,7 +236,7 @@ def start(recipe_id: int, user_id: int, refund=lambda: None, asked: tuple | None
     if going.get("status") == "working":
         refund()
         return going
-    _line.submit(_run_for, logbook.current_task(), recipe_id, user_id, refund, asked, uid)
+    _line.submit(db.belonging(_run_for), logbook.current_task(), recipe_id, user_id, refund, asked, uid)
     return status(recipe_id, uid)
 
 
@@ -275,6 +276,9 @@ def _run(recipe_id: int, user_id: int, refund=lambda: None, asked: tuple | None 
         log.warning("The steps of recipe %s weren't found in its video: %s", recipe_id, exc)
         refund()
         _done(uid, "failed", str(exc))
+    except db.Restored as exc:
+        _done(uid, "failed", str(exc))
+        raise
     except Exception as exc:  # a bug must not leave the app waiting forever
         log.exception("Finding the steps of recipe %s in its video failed", recipe_id)
         refund()

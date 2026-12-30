@@ -243,40 +243,42 @@ def insert_recipe(user_id: int, data: dict, image: str | None = None) -> int:
     kind = kind if isinstance(kind, str) else ""
     if kind not in categories.NAMES or how not in ("you", "title", "guess"):
         kind, how = categories.work_out(values["title"], json.loads(values["ingredients"]), kind)
-    cursor = db.execute(
-        "INSERT INTO recipes (id, owner_id, title, description, image, video, source_url, source_kind, author, servings, "
-        "yields_text, prep_minutes, cook_minutes, total_minutes, ingredients, steps, nutrition, notes, category, category_from, diets, diets_from, diets_ai, created_at, updated_at) "
-        f"VALUES ({db.next_id('recipes')}, :owner, :title, :description, :image, :video, :source_url, :source_kind, :author, :servings, :yields_text, "
-        ":prep_minutes, :cook_minutes, :total_minutes, :ingredients, :steps, :nutrition, :notes, :category, :category_from, :diets, :diets_from, :diets_ai, :stamp, :stamp)",
-        {**values, "owner": user_id, "image": image, "video": video, "stamp": stamp,
-         "category": kind, "category_from": how,
-         "diets": json.dumps(diets.valid(data.get("diets")) if picked else []), "diets_from": "you" if picked else "",
-         "diets_ai": None if said is None else json.dumps(diets.valid(said))},
-    )
-    diets.refresh(int(cursor.lastrowid))
-    cloud.queue("images", image, user_id)
-    cloud.queue("videos", video, user_id)
+    with db.transaction():  # all of it, or nothing
+        cursor = db.execute(
+            "INSERT INTO recipes (id, owner_id, title, description, image, video, source_url, source_kind, author, servings, "
+            "yields_text, prep_minutes, cook_minutes, total_minutes, ingredients, steps, nutrition, notes, category, category_from, diets, diets_from, diets_ai, created_at, updated_at) "
+            f"VALUES ({db.next_id('recipes')}, :owner, :title, :description, :image, :video, :source_url, :source_kind, :author, :servings, :yields_text, "
+            ":prep_minutes, :cook_minutes, :total_minutes, :ingredients, :steps, :nutrition, :notes, :category, :category_from, :diets, :diets_from, :diets_ai, :stamp, :stamp)",
+            {**values, "owner": user_id, "image": image, "video": video, "stamp": stamp,
+             "category": kind, "category_from": how,
+             "diets": json.dumps(diets.valid(data.get("diets")) if picked else []), "diets_from": "you" if picked else "",
+             "diets_ai": None if said is None else json.dumps(diets.valid(said))},
+        )
+        diets.refresh(int(cursor.lastrowid))
+        cloud.queue("images", image, user_id)
+        cloud.queue("videos", video, user_id)
     return int(cursor.lastrowid)
 
 
 def update_recipe(recipe_id: int, data: dict) -> None:
     values = recipe_values(data)
-    before = db.one("SELECT title, ingredients FROM recipes WHERE id = ?", (recipe_id,)) or values
-    db.execute(
-        "UPDATE recipes SET title=:title, description=:description, source_url=:source_url, source_kind=:source_kind, "
-        "author=:author, servings=:servings, yields_text=:yields_text, prep_minutes=:prep_minutes, cook_minutes=:cook_minutes, "
-        "total_minutes=:total_minutes, ingredients=:ingredients, steps=:steps, nutrition=:nutrition, notes=:notes, "
-        # nutrition worked out from the old ingredients or servings no longer fits
-        "nutrition_estimate = CASE WHEN ingredients = :ingredients AND servings IS :servings THEN nutrition_estimate END, "
-        "updated_at=:stamp WHERE id=:id",
-        {**values, "stamp": db.now(), "id": recipe_id},
-    )
-    # a new title can make it another kind of dish, unless the person picked the category
-    row = db.one("SELECT category_from FROM recipes WHERE id = ?", (recipe_id,))
-    found = categories.from_title(values["title"])
-    if row and row["category_from"] != "you" and found and values["title"] != before["title"]:
-        db.execute("UPDATE recipes SET category = ?, category_from = 'title' WHERE id = ?", (found, recipe_id))
-    diets.refresh(recipe_id, forget_ai=values["ingredients"] != before["ingredients"])
+    with db.transaction():  # all of it, or nothing
+        before = db.one("SELECT title, ingredients FROM recipes WHERE id = ?", (recipe_id,)) or values
+        db.execute(
+            "UPDATE recipes SET title=:title, description=:description, source_url=:source_url, source_kind=:source_kind, "
+            "author=:author, servings=:servings, yields_text=:yields_text, prep_minutes=:prep_minutes, cook_minutes=:cook_minutes, "
+            "total_minutes=:total_minutes, ingredients=:ingredients, steps=:steps, nutrition=:nutrition, notes=:notes, "
+            # nutrition worked out from the old ingredients or servings no longer fits
+            "nutrition_estimate = CASE WHEN ingredients = :ingredients AND servings IS :servings THEN nutrition_estimate END, "
+            "updated_at=:stamp WHERE id=:id",
+            {**values, "stamp": db.now(), "id": recipe_id},
+        )
+        # a new title can make it another kind of dish, unless the person picked the category
+        row = db.one("SELECT category_from FROM recipes WHERE id = ?", (recipe_id,))
+        found = categories.from_title(values["title"])
+        if row and row["category_from"] != "you" and found and values["title"] != before["title"]:
+            db.execute("UPDATE recipes SET category = ?, category_from = 'title' WHERE id = ?", (found, recipe_id))
+        diets.refresh(recipe_id, forget_ai=values["ingredients"] != before["ingredients"])
 
 
 def delete_recipe(recipe_id: int) -> None:

@@ -153,6 +153,20 @@ class _GroceriesTabState extends State<GroceriesTab> with WidgetsBindingObserver
     final went = await state.tick(list, item);
     _ticked++;
     if (!mounted) return;
+    if (went == TickSent.unknown) {
+      setState(() => item.checked = !item.checked);
+      await _refresh();
+      if (!mounted) return;
+      final still = _list?.items.any((i) => i.uid.isEmpty) ?? true;
+      showMessage(
+          context,
+          state.kept.offline.value
+              ? "This list is from before an update. Tick this when you're back online."
+              : still
+                  ? 'Update your Dishstash server to tick things off.'
+                  : 'The list was brought up to date. Tick this again.');
+      return;
+    }
     if (went == TickSent.gone) showMessage(context, '${item.name} was changed or removed meanwhile.');
     if (went == TickSent.done || went == TickSent.gone) await _refresh(quiet: went == TickSent.done);
   }

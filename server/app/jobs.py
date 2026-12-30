@@ -50,7 +50,7 @@ class Busy(Exception):
 def start(user_id: int, kind: str, label: str, payload, folder_id: int | None = None) -> str:
     with db.transaction():  # counted and added in one go, so many sent at once can't all get in
         job_id = _add(user_id, kind, label, folder_id)
-    _executor.submit(_run, job_id, user_id, kind, payload, folder_id)
+    _executor.submit(db.belonging(_run), job_id, user_id, kind, payload, folder_id)
     return job_id
 
 
@@ -134,7 +134,7 @@ def _save(job_id: str, user_id: int, kind: str, payload, folder_id: int | None) 
 
 
 def _work(job_id: str, user_id: int, kind: str, payload, folder_id: int | None) -> None:
-    used = False
+    used, saved, recipe, image = False, False, {}, None
     if not db.execute("UPDATE jobs SET status = 'working', updated_at = ? WHERE id = ? AND status = 'queued'", (db.now(), job_id)).rowcount:
         return  # a backup was put back while it waited, or its account was deleted
     try:
@@ -162,7 +162,6 @@ def _work(job_id: str, user_id: int, kind: str, payload, folder_id: int | None) 
             _had_it(job_id, user_id, folder_id, existing, recipe, None)
             return
 
-        image = None
         try:
             if recipe.get("image_url"):
                 image = images.download(recipe["image_url"], referer=recipe.get("source_url") or None)
@@ -172,6 +171,7 @@ def _work(job_id: str, user_id: int, kind: str, payload, folder_id: int | None) 
                     raise ImportFailed("A backup was restored while this was importing. Try again.")
                 existing = _saved(user_id, recipe)
                 recipe_id = None if existing else store.insert_recipe(user_id, recipe, image)
+            saved = not existing
         except BaseException:
             videos.delete(recipe.get("video"))
             if image:
@@ -191,6 +191,12 @@ def _work(job_id: str, user_id: int, kind: str, payload, folder_id: int | None) 
             used = True
         # "Read without AI: today's AI limit is used up." and the like, shown on the import card
         _set(job_id, status="done", recipe_id=recipe_id, message=quota.notes())
+    except db.Restored:  # a backup was put back: this account, or this import, needn't be in it
+        if not saved:  # one that was saved before is in the undo copy, with its photo and video
+            for path in (videos.path(recipe["video"]) if recipe.get("video") else None, db.IMAGE_DIR / image if image else None):
+                if path is not None:
+                    path.unlink(missing_ok=True)
+        raise
     except ImportFailed as exc:
         _set(job_id, status="failed", message=str(exc))
     except Exception as exc:  # anything unexpected still ends the job cleanly

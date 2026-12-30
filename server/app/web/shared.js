@@ -28,7 +28,20 @@ export const remember = {
   get(key, otherwise) {
     try { return JSON.parse(localStorage.getItem(key)) ?? otherwise; } catch { return otherwise; }
   },
+  /** Whether it could: not when the browser has no room left, or keeps nothing (private browsing). */
   set(key, value) {
-    try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* private browsing */ }
+    try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; }
+  },
+  drop(key) {
+    try { localStorage.removeItem(key); return true; } catch { return false; }
   },
 };
+
+/** Something couldn't be done, with a message for the person. */
+export class Refused extends Error {
+  constructor(message, status, wait = 0) {
+    super(message);
+    this.status = status;
+    this.wait = wait; // how long the server said to wait, in ms
+  }
+}

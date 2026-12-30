@@ -19,7 +19,7 @@ const later = async (ms) => { now += ms; for (const timer of [...timers]) if (ti
 
 Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'test', language: 'en', onLine: true }, configurable: true }); // as on http, without locks between tabs
 
-const { sendTicks, tick, temporary, unsure, unsureRead, waiting, withTicks } = await import('../../app/web/kept.js');
+const { leave, sendTicks, tick, temporary, unkept, unsure, unsureRead, waiting, withTicks } = await import('../../app/web/kept.js');
 const waits = () => JSON.parse(saved.get('ticks') ?? '[]');
 const refuse = (status, wait) => Object.assign(new Error('no'), { status, wait });
 const rice = { id: 1, uid: 'aaa', name: 'rice', checked: false };
@@ -33,7 +33,9 @@ let answers = [refuse(0)];
 const sent = [];
 const api = { put: async (path, body) => { sent.push([path, body]); const next = answers.shift(); if (next) throw next; return { ok: true }; } };
 await tick(api, 7, rice, true);
-assert.deepEqual(waits().map(({ made, ...t }) => t), [waitingTick(rice)]);
+assert.deepEqual(waits().map(({ made, device, seq, ...t }) => t), [waitingTick(rice)]);
+const [{ device, seq }] = waits(); // which browser, and the number of the tick
+assert.ok(device.length === 24 && seq >= now);
 const seen = (item) => withTicks('/api/lists/7', { items: [item] }).items[0].checked;
 assert.equal(seen(rice), true);
 assert.equal(seen({ ...rice, uid: 'bbb', name: 'coffee' }), false, "not on the item that has rice's number now");
@@ -52,7 +54,8 @@ await later(31000);
 assert.equal(sent.length, 2, 'the server said a minute');
 await later(30000);
 assert.equal(sent.length, 3);
-assert.deepEqual(sent[2], ['/api/lists/7/items/1', { checked: true, uid: 'aaa', was: 'rice' }]);
+assert.deepEqual(sent[2], ['/api/lists/7/items/1', { checked: true, uid: 'aaa', was: 'rice', device, seq }]);
+assert.deepEqual(sent[0], sent[2], 'the same number each time');
 assert.equal(waiting.get(), 0);
 
 // one that is gone doesn't hold up the others, signed out keeps them all
@@ -131,6 +134,85 @@ assert.deepEqual([server.open.map((one) => one.checked), server.has.get(1), wait
 answers = [refuse(404)];
 await assert.rejects(tick(api, 7, rice, true));
 assert.equal(waits().length, 0);
+
+// an item of a copy from before 1.33 doesn't say which one it is for good: neither sent nor kept
+sent.length = 0;
+await assert.rejects(tick(api, 7, { id: 1, name: 'rice', checked: false }, true), /Tick this again/);
+assert.deepEqual([sent.length, waits().length], [0, 0]);
+
+// a higher number for each newer one, also when the clock is put back
+now -= 86_400_000;
+await tick(api, 7, rice, true);
+await tick(api, 7, rice, false);
+const numbers = sent.map(([, body]) => body.seq);
+assert.ok(numbers[0] > seq && numbers[1] > numbers[0]);
+now += 86_400_000;
+
+// one that gave no answer and arrives after a newer one: the server knows which is newer
+{
+  const applied = [];
+  let latest = 0;
+  const arrives = (body) => { if (body.seq > latest) { latest = body.seq; applied.push(body.checked); } };
+  let slowOne;
+  const net = { put: async (path, body) => { if (!slowOne) { slowOne = body; throw refuse(0); } arrives(body); } };
+  await tick(net, 7, rice, true);
+  await tick(net, 7, rice, false);
+  arrives(slowOne);
+  assert.deepEqual([applied, waits().length], [[false], 0]);
+}
+
+// a browser that can't save ------------------------------------------------------------------------------------------------
+const { setItem, removeItem } = localStorage;
+const full = (key) => { if (key === 'ticks') throw new Error('storage full'); };
+const broken = () => { localStorage.setItem = (key, value) => { full(key); setItem(key, value); }; localStorage.removeItem = (key) => { full(key); removeItem(key); }; };
+const repaired = () => Object.assign(localStorage, { setItem, removeItem });
+const state = () => [waits().length, waiting.get(), unkept.get()];
+
+// with a connection it's sent, once, and that's it
+sent.length = 0;
+broken();
+await tick(api, 7, rice, true);
+assert.deepEqual([sent.map(([, body]) => body.checked), state()], [[true], [0, 0, false]]);
+
+// without one this page knows it, says that it has to stay open, and sends the last one when it can
+answers = [refuse(0), refuse(0)];
+await tick(api, 7, rice, true);
+assert.deepEqual([state(), seen(rice)], [[0, 1, true], true]);
+await tick(api, 7, rice, false);
+assert.deepEqual([state(), seen({ ...rice, checked: true })], [[0, 1, true], false]);
+sent.length = 0;
+await sendTicks(api);
+await sendTicks(api);
+assert.deepEqual([sent.map(([, body]) => body.checked), state()], [[false], [0, 0, false]]);
+
+// one that is saved, was sent and can't be taken away isn't sent again and again, nor shown
+repaired();
+answers = [refuse(0)];
+await tick(api, 7, rice, true);
+assert.deepEqual(state(), [1, 1, false]);
+broken();
+sent.length = 0;
+for (let i = 0; i < 3; i += 1) await sendTicks(api);
+await later(400000);
+assert.deepEqual([sent.length, state(), seen(rice)], [1, [1, 0, false], false]);
+// a newer one goes before what is still saved
+answers = [refuse(0)];
+await tick(api, 7, rice, false);
+assert.deepEqual([state(), seen({ ...rice, checked: true })], [[1, 1, true], false]);
+await tick(api, 7, tea, true);
+assert.deepEqual([sent.length, state()], [3, [1, 1, true]]);
+// it can save again: what waits is saved, and what is over goes
+repaired();
+answers = [refuse(0)];
+await sendTicks(api);
+assert.deepEqual([waits().map((t) => t.checked), state()], [[false], [1, 1, false]]);
+await sendTicks(api);
+assert.deepEqual(state(), [0, 0, false]);
+
+// signing out: another browser from then on, as far as the server can tell
+await leave();
+await tick(api, 7, rice, true);
+assert.ok(sent.at(-1)[1].device.length === 24 && sent.at(-1)[1].device !== device);
 assert.deepEqual([400, 404, 409, 429, 500, 503].map(temporary), [false, false, false, true, true, true]);
 console.log('Ticks reach the server once, and the right item.');
 process.exit(0);

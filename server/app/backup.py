@@ -594,12 +594,19 @@ def _with_secrets(copy: sqlite3.Connection, keep: dict, same: set[int]) -> list[
 
 def make_backup(kind: str = "manual") -> Path:
     """A consistent copy of the database, taken while the server keeps running, without any secrets."""
+    path = _copy(kind)
+    _to_cloud(path)
+    return path
+
+
+def _copy(kind: str) -> Path:
     with _backup_lock:
         path, tmp = _reserve(kind)  # only the server may read it: until it is scrubbed, keys and sign-ins are in it
         try:
             target = sqlite3.connect(tmp)
             try:
-                db.conn().backup(target)
+                with db.using():
+                    db.conn().backup(target)
                 _scrub(target)
             finally:
                 target.close()
@@ -610,7 +617,6 @@ def make_backup(kind: str = "manual") -> Path:
             raise
         _prune()
     log.info("Backed up the database (%s, %s)", path.name, cloud._gb(path.stat().st_size))
-    _to_cloud(path)
     return path
 
 
@@ -708,8 +714,8 @@ def restore(path: Path) -> list[str]:
 
 
 def _swap(source: sqlite3.Connection) -> None:
-    """[source] becomes the server's database. When anything goes wrong the server has the one it had, as it was: the undo copy
-    wouldn't do for that, it has no keys and nobody signed in."""
+    """[source] becomes the server's database, inside db.alone(). When anything goes wrong the server has the one it had, as it
+    was: the undo copy wouldn't do for that, it has no keys and nobody signed in."""
     before = temp_file(".db")  # only the server may read it, and it's gone when this is over
     try:
         with _backup_lock:
@@ -757,21 +763,11 @@ def _restore(path: Path) -> list[str]:
             if missing:
                 log.warning("A backup can't be restored: it has no %s", ", ".join(missing[:8]))
                 raise ImportProblem("That database isn't a Dishstash backup.")
-            keep = _current_secrets()
-            make_backup("before-restore")
-            # The keys are put in before it takes the database's place: a request in between would otherwise find none and
-            # make new ones, and every photo's address and every browser's timers would stop working.
-            same = _same_people(source, keep["people"], lasting)
-            reconnect = _with_secrets(source, keep, same)
-            # Instagram, TikTok and Facebook sign-ins are files that go by the account's uid, so they need nothing here
-            there, signed_in = {r[0] for r in source.execute("SELECT username FROM users")}, logins.owners()
-            reconnect += [person["display_name"] for number, person in keep["people"].items()
-                          if number not in same and person["uid"] in signed_in and person["username"] in there]
-            reconnect = list(dict.fromkeys(reconnect))
-            # what was numbered since the backup was made was seen by phones and browsers: those numbers aren't given again
-            for table, last in db.highest(db.conn()).items():
-                source.execute("INSERT INTO numbers (name, last) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET last = MAX(last, excluded.last)", (table, last))
-            _swap(source)
+            try:
+                with db.alone():
+                    undo, reconnect = _replace(source, lasting)
+            except TimeoutError as exc:
+                raise ImportProblem("The server is still saving something, so nothing was restored. Try again in a minute.") from exc
         finally:
             source.close()
     finally:
@@ -779,12 +775,41 @@ def _restore(path: Path) -> list[str]:
     log.warning("Restored the database from %s; everyone signs in again%s", path.name,
                 f"\nTheir own AI, storage or Instagram sign-in has to be connected again: {', '.join(reconnect)}" if reconnect else "")
     try:
-        logins.set_aside()
-        shopping.tidy_lists()  # one from an older version has the grocery lists as that wrote them
-        categories.start()  # and one from before categories has none
+        _to_cloud(undo)
+        categories.start()  # a backup from before categories has none
     except Exception:  # it is restored; the next start does the rest
         log.exception("Something after the restore went wrong")
     return reconnect
+
+
+def _replace(source: sqlite3.Connection, lasting: bool) -> tuple[Path, list[str]]:
+    """Everything that has to be of one moment, while nobody else can read or write: the undo copy, the keys, the numbers given
+    out, and the change itself. Returns the undo copy, and who has to connect their own AI or storage again."""
+    keep = _current_secrets()
+    undo = _copy("before-restore")
+    # The keys are put in before it takes the database's place, so there is no moment without them: photos' addresses and
+    # browsers' timers go by some.
+    same = _same_people(source, keep["people"], lasting)
+    reconnect = _with_secrets(source, keep, same)
+    # Instagram, TikTok and Facebook sign-ins are files that go by the account's uid, so they need nothing here
+    there, signed_in = {r[0] for r in source.execute("SELECT username FROM users")}, logins.owners()
+    reconnect += [person["display_name"] for number, person in keep["people"].items()
+                  if number not in same and person["uid"] in signed_in and person["username"] in there]
+    # what was numbered since the backup was made was seen by phones and browsers: those numbers aren't given again
+    for table, last in db.highest(db.conn()).items():
+        source.execute("INSERT INTO numbers (name, last) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET last = MAX(last, excluded.last)", (table, last))
+    logins.set_aside({r[0] for r in source.execute("SELECT uid FROM users")})
+    try:
+        _swap(source)
+    except BaseException:
+        logins.set_aside()
+        raise
+    db.replaced()
+    try:
+        shopping.tidy_lists()  # one from an older version has the grocery lists as that wrote them
+    except Exception:
+        log.exception("The grocery lists of the backup couldn't be tidied")
+    return undo, list(dict.fromkeys(reconnect))
 
 
 def save_upload(path: Path) -> Path:
@@ -806,27 +831,34 @@ def last_backup() -> str:
     return names[0] if names else ""
 
 
-def _nightly() -> None:
-    while True:
+def _automatic() -> bool:
+    return os.environ.get("DISHSTASH_AUTO_BACKUP", "true").lower() not in ("0", "false", "no", "off")
+
+
+def _hourly() -> None:
+    """What has to be done from time to time. The clearing up isn't part of the nightly backup, which can be switched off."""
+    for what in (cleanup_temp, logins.tidy, *([_back_up_tonight] if _automatic() else [])):
         try:
-            cleanup_temp()
-            logins.tidy()
-            now = datetime.now()
-            today = f"dishstash-{now:%Y-%m-%d}-"
-            if now.hour >= NIGHTLY_HOUR and not any(p.name.startswith(today) and p.name.endswith("-auto.db")
-                                                    for p in backup_dir().glob("dishstash-*.db")):
-                make_backup("auto")
-        except Exception:  # a failed night is logged and tried again next hour
-            log.exception("The nightly backup failed")
-        finally:
-            db.reset_connection()
+            db.belonging(what)()
+        except Exception:  # logged and tried again next hour, and the others still get their turn
+            log.exception("Something the server does every hour failed")
+
+
+def _back_up_tonight() -> None:
+    now = datetime.now()
+    today = f"dishstash-{now:%Y-%m-%d}-"
+    if now.hour >= NIGHTLY_HOUR and not any(p.name.startswith(today) and p.name.endswith("-auto.db") for p in backup_dir().glob("dishstash-*.db")):
+        make_backup("auto")
+
+
+def _every_hour() -> None:
+    while True:
+        _hourly()
         time.sleep(3600 - datetime.now().minute * 60 if datetime.now().minute else 3600)
 
 
-def start_nightly() -> None:
-    if os.environ.get("DISHSTASH_AUTO_BACKUP", "true").lower() in ("0", "false", "no", "off"):
-        return
-    threading.Thread(target=_nightly, daemon=True, name="nightly-backup").start()
+def start_hourly() -> None:
+    threading.Thread(target=_every_hour, daemon=True, name="hourly").start()
 
 
 def next_backup() -> str:

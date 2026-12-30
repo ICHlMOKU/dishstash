@@ -46,9 +46,66 @@ def test_a_tick_from_before_never_lands_on_another_item(cook):
     for checked in (True, False, True):
         assert cook.put(f"{cook.path}/items/{coffee['id']}", json={"checked": checked, "uid": coffee["uid"], "was": "coffee"}).status_code == 200
     assert cook.items()[0]["checked"]
-    cook.put(f"{cook.path}/items/{coffee['id']}", json={"name": "decaf", "checked": False})
+    assert cook.put(f"{cook.path}/items/{coffee['id']}", json={"uid": coffee["uid"], "name": "decaf", "checked": False}).status_code == 200
+    assert cook.items()[0]["name"] == "decaf"
     assert cook.put(f"{cook.path}/items/{coffee['id']}", json={"checked": True, "uid": coffee["uid"], "was": "coffee"}).status_code == 409
     assert not cook.items()[0]["checked"]
+
+
+@pytest.mark.parametrize("was", [None, "rice"])
+@pytest.mark.parametrize("uid,answer", [(None, 409), ("", 409), ("0" * 24, 404), ("its own", 200)])
+def test_only_a_tick_that_says_which_item_it_is_for_counts(cook, uid, answer, was):
+    """Without a uid it's an app from before 1.33: {"checked": true} is all that 1.32 sends, now or for a tick from last week."""
+    cook.post(f"{cook.path}/items", json={"text": "1 cup rice"})
+    rice = cook.items()[0]
+    db.execute("DELETE FROM grocery_items WHERE id = ?", (rice["id"],))
+    db.execute("INSERT INTO grocery_items (id, list_id, name, created_at) VALUES (?, ?, 'rice', ?)", (rice["id"], cook.list, db.now()))
+    now = cook.items()[0]
+    tick = {"checked": True, **({} if uid is None else {"uid": now["uid"] if uid == "its own" else uid}), **({"was": was} if was else {})}
+    said = cook.put(f"{cook.path}/items/{now['id']}", json=tick)
+    assert (said.status_code, cook.items()[0]["checked"]) == (answer, answer == 200)
+    if answer == 409:
+        assert "Update" in said.json()["detail"]
+    # changing something else about it needs none
+    assert cook.put(f"{cook.path}/items/{now['id']}", json={"amount": "3 cups"}).status_code == 200 and cook.items()[0]["amount"] == "3 cups"
+
+
+def test_a_tick_that_arrives_late_or_twice_changes_nothing(cook):
+    cook.post(f"{cook.path}/items", json={"text": "rice"})
+    cook.post(f"{cook.path}/items", json={"text": "tea"})
+    rice, tea = cook.items()
+    friend = auth.create_user(f"friend{time.monotonic_ns()}", "long-enough", "Friend")
+    db.execute("INSERT INTO grocery_members (list_id, user_id, joined_at) VALUES (?, ?, ?)", (cook.list, friend, db.now()))
+    theirs = TestClient(cook.app, headers={"Authorization": f"Bearer {auth.create_session(friend)}"})
+
+    def tick(who, item, checked, seq, device="phone", **more):
+        said = who.put(f"{cook.path}/items/{item['id']}", json={"checked": checked, "uid": item["uid"], "device": device, "seq": seq, **more})
+        assert said.status_code == 200
+        return next(i["checked"] for i in cook.items() if i["id"] == item["id"]), said.json().get("newer", False)
+
+    assert tick(cook, rice, False, 12) == (False, False)
+    assert tick(cook, rice, True, 11) == (False, True)  # sent before it, and arrives after it
+    assert tick(cook, tea, True, 11) == (True, False)  # each item by itself
+    assert tick(cook, rice, True, 13) == (True, False)
+    # someone else shops too: between two people, and two phones, the last one to arrive counts
+    assert tick(theirs, rice, False, 5) == (False, False)
+    assert tick(cook, rice, True, 13) == (False, True)  # tried again, since the first answer got lost: theirs stays
+    assert tick(cook, rice, True, 2, device="browser") == (True, False)
+    # what else is in it still counts, and a late one that was for another name isn't an error
+    assert tick(cook, rice, False, 13, name="brown rice") == (True, True) and "brown rice" in [i["name"] for i in cook.items()]
+    assert tick(cook, rice, False, 13, was="rice") == (True, True)
+    # one that is refused isn't counted as the last
+    assert cook.put(f"{cook.path}/items/{rice['id']}", json={"checked": False, "uid": rice["uid"], "device": "phone", "seq": 20, "was": "rice"}).status_code == 409
+    assert tick(cook, rice, False, 14) == (False, False)
+    # a version before 1.35 has no numbers
+    assert cook.put(f"{cook.path}/items/{rice['id']}", json={"checked": True, "uid": rice["uid"]}).status_code == 200
+    assert db.one("SELECT COUNT(*) AS n FROM ticks WHERE item = ?", (rice["uid"],))["n"] == 3
+    cook.delete(f"{cook.path}/items/{rice['id']}")
+    assert not db.one("SELECT 1 FROM ticks WHERE item = ?", (rice["uid"],))
+    for wrong in ({"seq": 0}, {"seq": 2**70}, {"device": "x" * 65, "seq": 1}):
+        assert cook.put(f"{cook.path}/items/{tea['id']}", json={"checked": True, "uid": tea["uid"], "device": "phone", **wrong}).status_code == 422
+    db.execute("DELETE FROM users WHERE id = ?", (friend,))
+    assert not db.one("SELECT 1 FROM ticks WHERE user_id = ?", (friend,))
 
 
 def together(*calls):
@@ -92,7 +149,7 @@ def test_a_tick_and_a_new_amount_at_once_both_stay(cook):
         cook.post(f"{cook.path}/clear", json={"which": "all"})
         cook.post(f"{cook.path}/items", json={"text": "2 lemons"})
         item, user = cook.items()[0], {"id": cook.id}
-        together(lambda: groceries.update_item(cook.list, item["id"], groceries.ItemUpdate(checked=True), user),
+        together(lambda: groceries.update_item(cook.list, item["id"], groceries.ItemUpdate(checked=True, uid=item["uid"]), user),
                  lambda: groceries.update_item(cook.list, item["id"], groceries.ItemUpdate(amount=f"{turn} kg", name="limes"), user))
         after = cook.items()[0]
         assert (after["checked"], after["amount"], after["name"]) == (True, f"{turn} kg", "limes")
@@ -117,7 +174,7 @@ def test_every_change_of_a_list_is_seen_also_in_one_moment(cook, monkeypatch):
 
     version()
     for change in (lambda: cook.post(f"{cook.path}/items", json={"text": "salt"}), lambda: cook.post(f"{cook.path}/items", json={"text": "tea"}),
-                   lambda: cook.put(f"{cook.path}/items/{cook.items()[0]['id']}", json={"checked": True}),
+                   lambda: cook.put(f"{cook.path}/items/{cook.items()[0]['id']}", json={"checked": True, "uid": cook.items()[0]["uid"]}),
                    lambda: cook.put(f"{cook.path}/items/{cook.items()[1]['id']}", json={"amount": "2 boxes"}),
                    lambda: cook.put(cook.path, json={"name": "Saturday"}), lambda: cook.post(f"{cook.path}/recipes", json={"recipe_id": recipe}),
                    lambda: db.execute("UPDATE recipes SET image = 'better.jpg' WHERE id = ?", (recipe,)), lambda: cook.post(f"{cook.path}/clear", json={"which": "checked"})):

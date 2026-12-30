@@ -263,7 +263,7 @@ def test_grocery_list_merging_and_categories(clients):
     assert by_name["garlic"]["category"] == "Fruit & veg"
     assert by_name["paper towels"]["category"] == "Household"
     item = by_name["garlic"]
-    owner.put(f"/api/lists/{list_id}/items/{item['id']}", json={"checked": True})
+    owner.put(f"/api/lists/{list_id}/items/{item['id']}", json={"checked": True, "uid": item["uid"]})
     owner.post(f"/api/lists/{list_id}/clear", json={"which": "checked"})
     names = [i["name"] for i in owner.get(f"/api/lists/{list_id}").json()["items"]]
     assert "garlic" not in names

@@ -62,6 +62,11 @@ The phone keeps its last 1,000 lines. The server writes its log to `/data/logs/d
 | Instagram, TikTok, YouTube or Facebook stop working | Keep `UPDATE_YTDLP` on and restart the container: the downloader updates on every start. |
 | Hands-free doesn't react | Settings → Logs → This phone shows what it heard. Turn the volume down a little so its voice doesn't cover yours ([Hands-free](Cook#hands-free)). |
 | "Restoring didn't work, so nothing was changed" | Everything is as it was. Settings → Logs says why; often the disk is full or the backup file is damaged. Try another backup. |
+| "The server is still saving something, so nothing was restored" | Something big was being saved, such as an import of many recipes. Wait a minute and restore again. |
+| "A backup is being restored on the server" | It takes a few seconds. Try again then; you may have to sign in again. |
+| "This version of the app is too old to tick things off" | Update the app on that phone; ticking needs version 1.33 or newer. |
+| "Update your Dishstash server to tick things off" | The app is newer than the server. Update the Dishstash container. |
+| "Keep this page open until you're back online" on a grocery list | The browser has no room left, or keeps nothing (a private window). Your ticks are sent when the connection is back, as long as the page stays open. |
 | "A backup was restored while this was importing" | Save the link again. |
 | "Tick these again if you have them" on a grocery list | You ticked those without a connection in an older version, and it isn't certain which item they were for. Tick them again, then tap **OK**. |
 | Hands-free reads with a robot voice | No AI with a voice answered: switch on ChatGPT or Google Gemini in Smart import. The server's log says why one failed. |

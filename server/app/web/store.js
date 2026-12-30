@@ -1,10 +1,10 @@
 // What the whole page shares: who is signed in, where you are, messages, and talking to the server.
 import { useEffect, useState } from './lib.js';
-import { remember, shared } from './shared.js';
+import { Refused, remember, shared } from './shared.js';
 import { browser, log, system } from './log.js';
 import { answer, keep, leave, offline, sendTicks, waiting, wipe, withTicks } from './kept.js';
 
-export { shared, remember };
+export { shared, remember, Refused };
 
 export const session = shared(null); // {setup_needed, user, ai_enabled, settings}
 export const place = shared(location.pathname + location.search);
@@ -14,14 +14,6 @@ export const recipesChanged = shared(0);
 export const units = shared('asWritten');
 
 const DEVICE = `${browser} on ${system}`;
-
-export class Refused extends Error {
-  constructor(message, status, wait = 0) {
-    super(message);
-    this.status = status;
-    this.wait = wait; // how long the server said to wait, in ms
-  }
-}
 
 const words = { POST: 'Sent', PUT: 'Changed', DELETE: 'Removed' };
 

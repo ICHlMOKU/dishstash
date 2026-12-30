@@ -157,6 +157,7 @@ def _ask(lines: list, language: str, title: str, foods: list[str]) -> list:
 _writers = ThreadPoolExecutor(max_workers=2, thread_name_prefix="subtitles")
 _jobs: dict[tuple[str, str, int], dict] = {}
 _jobs_lock = threading.Lock()
+db.on_replaced(_jobs.clear)
 
 
 def _set(key: tuple, status: str, message: str = "") -> None:
@@ -200,7 +201,7 @@ def start(recipe, language: str, user_id: int, refund=lambda: None) -> None:
         return
     # listening takes the whole processor, so it waits its turn behind the other videos; translating doesn't
     line = _writers if said_in(recipe["video"]) is not None else moments._line
-    line.submit(_make, dict(recipe), language, user_id, key, asked, refund, logbook.current_task())
+    line.submit(db.belonging(_make), dict(recipe), language, user_id, key, asked, refund, logbook.current_task())
 
 
 def _listen(video: str) -> None:
@@ -254,6 +255,9 @@ def _make(recipe: dict, language: str, user_id: int, key: tuple, asked: tuple, r
         log.warning("No subtitles for %s: %s", where, exc)
         refund()
         _set(key, "failed", str(exc))
+    except db.Restored as exc:
+        _set(key, "failed", str(exc))
+        raise
     except Exception as exc:  # a bug must not leave the player waiting forever
         log.exception("Subtitles for %s failed", where)
         refund()

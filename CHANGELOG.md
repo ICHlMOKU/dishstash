@@ -3,6 +3,26 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.35.0] - 2026-12-31
+
+A third audit, of 1.34: five more things put right. Update the server first, then the app on every phone.
+
+### Fixed
+- **Saving something while a backup is restored** can't get lost any more. What was saved just before is in the undo copy. Anything
+  sent during the restore waits for a moment or is told to try again, and never says it was saved when it wasn't. Work that was
+  still going on for the old data stops.
+- **Grocery ticks that arrive late or twice** change nothing. Every tick has a number now, so on a bad connection an old one can't
+  undo your newer one. When two people tick the same thing, the last tick to arrive counts.
+- **Ticks from very old apps** could land on another item with the same number. The server only takes a tick that says exactly which
+  item it's for.
+- **A browser with no room left to save** could lose a grocery tick, or send the same one over and over. It's sent once now, and the
+  page tells you to keep it open when a tick is waiting that it can't save.
+- **Sign-ins kept for undoing a restore** go after two weeks, as promised. Another restore started the two weeks again, and with
+  nightly backups switched off they never went.
+
+### Good to know
+- **An app from before 1.33 can't tick grocery items any more** and asks to be updated. Everything else in it still works.
+
 ## [1.34.0] - 2026-12-31
 
 A second audit, of 1.33. Most of it had one cause: a deleted recipe, list item or account left its number free, and the next new
