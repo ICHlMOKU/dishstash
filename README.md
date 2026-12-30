@@ -72,6 +72,7 @@
 | 📅 **Plan my week** | Say what you feel like ("light on Monday, eating out Friday"), pick a diet or a time limit, and the week is filled from your own recipes, with dishes that share ingredients so you buy less. Swap what you don't like, then send the whole week to a grocery list. |
 | 🌙 **The evening before** | "Tonight, for tomorrow: soak the beans." The plan shows what has to be soaked, marinated or thawed, and a reminder comes in the evening, at your time. |
 | 🎬 **See a step in the video** | A **See it** button on the steps plays just that bit of the saved video, over and over, also while you cook. |
+| 💬 **Subtitles in your language** | A video in German, Italian or Korean? Tap **Subtitles** and read what's said in any of 18 languages, in time with the video. |
 | 💸 **Make it cheaper** | The AI suggests cheaper ingredient swaps; switch each on or off and apply. |
 | 🔗 **Share a recipe** | A link anyone can open; people with Dishstash can save it. |
 | 👥 **People and limits** | Add family and friends. Per person: AI uses per day, storage, and whether they can use your AI. Anyone can use their own AI keys instead. |
@@ -221,4 +222,4 @@ The parts made by others (the credits above, and the open-source libraries and p
 <sub>Made with ❤️ and saffron by <a href="https://github.com/ICHlMOKU">Armin (ICHlMOKU)</a></sub>
 </div>
 
-<!-- gone through for 1.31.1 -->
+<!-- gone through for 1.32.0 -->

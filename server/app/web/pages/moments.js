@@ -3,6 +3,7 @@ import { html, useEffect, useRef, useState } from '../lib.js';
 import { Button, Dialog, Words } from '../ui.js';
 import { api, attempt, say } from '../store.js';
 import { offline } from '../kept.js';
+import { Subtitles } from './subtitles.js';
 
 /** Which steps are found in the video, and looking for them when nobody did yet. */
 export function useMoments(recipe, change, ai) {
@@ -30,7 +31,7 @@ export function useMoments(recipe, change, ai) {
   return { working, start: open && ai ? start : null };
 }
 
-export function StepVideo({ video, moment, number, text, onClose }) {
+export function StepVideo({ recipe, video, moment, number, text, onClose }) {
   const player = useRef();
   const [whole, setWhole] = useState(false);
   const [broken, setBroken] = useState(false);
@@ -49,7 +50,7 @@ export function StepVideo({ video, moment, number, text, onClose }) {
     return () => { v.removeEventListener('timeupdate', again); v.removeEventListener('ended', ended); };
   }, []);
   return html`<${Dialog} title=${`Step ${number}`} onClose=${onClose} actions=${!whole && !broken && html`<${Button} onClick=${() => { setWhole(true); player.current.controls = true; }}>Play on from here</${Button}>`}>
-    ${broken ? html`<p>This browser can't play this video.</p>` : html`<video class="step-video" ref=${player} src=${video} playsinline preload="auto" controls=${whole} onClick=${() => { if (whole) return; const v = player.current; v.paused ? v.play() : v.pause(); }} onError=${() => setBroken(true)} />`}
+    ${broken ? html`<p>This browser can't play this video.</p>` : html`<video class="step-video" ref=${player} src=${video} playsinline preload="auto" controls=${whole} onClick=${() => { if (whole) return; const v = player.current; v.paused ? v.play() : v.pause(); }} onError=${() => setBroken(true)} /><${Subtitles} recipe=${recipe} player=${player} />`}
     <${Words} as="p" class="step-video-text">${text}</${Words}></${Dialog}>`;
 }
 

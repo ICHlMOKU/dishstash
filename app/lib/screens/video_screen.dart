@@ -3,13 +3,17 @@ import 'package:video_player/video_player.dart';
 
 import '../api/models.dart';
 import '../native.dart';
+import '../state/app_state.dart';
 import '../util/format.dart';
+import '../widgets/common.dart';
+import '../widgets/subtitles.dart';
 
 /// Plays a saved post's video full screen: tap to pause or play, drag the bar to jump, close to go back.
 /// With a [moment], only that bit plays, again and again, with the step it shows underneath.
 class VideoScreen extends StatefulWidget {
-  const VideoScreen({super.key, required this.url, this.moment, this.title = '', this.text = ''});
+  const VideoScreen({super.key, required this.recipeId, required this.url, this.moment, this.title = '', this.text = ''});
 
+  final int recipeId;
   final String url;
   final Moment? moment;
 
@@ -23,6 +27,7 @@ class VideoScreen extends StatefulWidget {
 
 class _VideoScreenState extends State<VideoScreen> {
   late final VideoPlayerController _video = VideoPlayerController.networkUrl(Uri.parse(widget.url));
+  late final SubtitleTrack _subtitles = SubtitleTrack(AppScope.read(context).api, widget.recipeId);
   String? _error;
 
   /// The bit that repeats, until "Play on from here".
@@ -33,6 +38,8 @@ class _VideoScreenState extends State<VideoScreen> {
   void initState() {
     super.initState();
     _video.addListener(_changed);
+    _subtitles.addListener(_told);
+    _subtitles.open();
     Native.keepScreenOn(true);
     _video.initialize().then((_) async {
       if (!mounted) return;
@@ -44,6 +51,16 @@ class _VideoScreenState extends State<VideoScreen> {
     }).catchError((Object error) {
       if (mounted) setState(() => _error = "The video couldn't be played. Check that your server is reachable.");
     });
+  }
+
+  void _told() {
+    if (!mounted) return;
+    final why = _subtitles.message;
+    if (why.isNotEmpty) {
+      _subtitles.message = '';
+      showMessage(context, why);
+    }
+    setState(() {});
   }
 
   void _changed() {
@@ -62,6 +79,7 @@ class _VideoScreenState extends State<VideoScreen> {
 
   @override
   void dispose() {
+    _subtitles.dispose();
     _video.removeListener(_changed);
     _video.dispose();
     Native.keepScreenOn(false);
@@ -120,14 +138,17 @@ class _VideoScreenState extends State<VideoScreen> {
                 left: 60,
                 child: Text(widget.title, style: Theme.of(context).textTheme.titleLarge?.copyWith(color: Colors.white, shadows: _shade)),
               ),
-            if (_only != null)
-              Positioned(
-                left: 20,
-                right: 20,
-                bottom: 20,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
+            if (ready && _subtitles.available) Positioned(top: 8, right: 12, child: SubtitleButton(track: _subtitles)),
+            Positioned(
+              left: 16,
+              right: 16,
+              bottom: 16,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (ready) IgnorePointer(child: SubtitleWords(track: _subtitles, position: _video.value.position)),
+                  if (_only != null) ...[
                     Text(
                       widget.text,
                       maxLines: 5,
@@ -143,21 +164,16 @@ class _VideoScreenState extends State<VideoScreen> {
                         child: const Text('Play on from here'),
                       ),
                     ],
-                  ],
-                ),
+                  ] else if (ready)
+                    VideoProgressIndicator(
+                      _video,
+                      allowScrubbing: true,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      colors: const VideoProgressColors(playedColor: Color(0xFFE39B12), bufferedColor: Colors.white38, backgroundColor: Colors.white12),
+                    ),
+                ],
               ),
-            if (ready && _only == null)
-              Positioned(
-                left: 16,
-                right: 16,
-                bottom: 16,
-                child: VideoProgressIndicator(
-                  _video,
-                  allowScrubbing: true,
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  colors: const VideoProgressColors(playedColor: Color(0xFFE39B12), bufferedColor: Colors.white38, backgroundColor: Colors.white12),
-                ),
-              ),
+            ),
           ],
         ),
       ),

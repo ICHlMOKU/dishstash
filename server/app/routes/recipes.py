@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from fastapi import APIRouter, Body, Depends, File, HTTPException, Request, Response, UploadFile
 from pydantic import BaseModel, Field
 
-from .. import ai, ai_providers, auth, categories, cloud, db, diets, fridge, helper, images, moments, nutrition, pantry, quota, speech, store, translate, videos
+from .. import ai, ai_providers, auth, categories, cloud, db, diets, fridge, helper, images, moments, nutrition, pantry, quota, speech, store, subtitles, translate, videos
 from .share import public_base
 
 router = APIRouter(prefix="/api")
@@ -547,6 +547,39 @@ def find_moments(recipe_id: int, user=Depends(auth.current_user)):
 def moments_status(recipe_id: int, user=Depends(auth.current_user)):
     row = store.get_visible_recipe(recipe_id, user["id"])
     return {**moments.status(recipe_id), "moments": moments.shown(row)}
+
+
+def _with_video(recipe_id: int, user: dict, language: str):
+    if language != subtitles.SPOKEN and language not in translate.LANGUAGES:
+        raise HTTPException(400, "Dishstash can't make subtitles in that language yet.")
+    return store.get_visible_recipe(recipe_id, user["id"])
+
+
+@router.post("/recipes/{recipe_id}/subtitles")
+def make_subtitles(recipe_id: int, body: Into, user=Depends(auth.current_user)):
+    """Start making subtitles for the recipe's video, as spoken or in another language (one AI use); the player then asks for
+    the state. Subtitles that are there already come at once."""
+    row = _with_video(recipe_id, user, body.language)
+    if not row["video"]:
+        raise HTTPException(400, "This recipe has no video.")
+    now = subtitles.state(row["video"], body.language, user["id"])
+    if now["status"] in ("working", "done") or now["message"] == subtitles.SILENT:
+        return now
+    if body.language in (subtitles.SPOKEN, now["spoken_in"]):
+        subtitles.start(row, body.language, user["id"], private=False)
+    else:
+        with ai_providers.acting_for(user["id"]):
+            if not ai.configured():
+                raise HTTPException(503, ai_providers.missing_message())
+        with _one_ai_use(user, "Making subtitles") as refund:
+            subtitles.start(row, body.language, user["id"], private=ai_providers.source_of(user["id"]) == "own", refund=refund)
+    return subtitles.state(row["video"], body.language, user["id"])
+
+
+@router.get("/recipes/{recipe_id}/subtitles")
+def subtitles_state(recipe_id: int, language: str = subtitles.SPOKEN, user=Depends(auth.current_user)):
+    row = _with_video(recipe_id, user, language)
+    return subtitles.state(row["video"] or "", language, user["id"])
 
 
 class Asked(BaseModel):

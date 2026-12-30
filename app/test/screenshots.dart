@@ -1,5 +1,6 @@
 // Draws the app's main screens with sample recipes and saves them as pictures in build/screenshots.
 // Not part of the normal test run. Run with: flutter test test/screenshots.dart
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -31,6 +32,7 @@ import 'package:dishstash/util/kept.dart';
 import 'package:dishstash/util/network_check.dart';
 import 'package:dishstash/util/units.dart';
 import 'package:dishstash/widgets/common.dart';
+import 'package:dishstash/widgets/subtitles.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -404,6 +406,9 @@ final _aloud = <String>[];
 /// The fake server can't be reached.
 bool _down = false;
 
+/// The subtitles in the fake server's video: not asked for, being made, there.
+int _subtitled = 0;
+
 /// Every request the fake server answered, as 'GET /api/lists/1'.
 final _asked = <String>[];
 
@@ -541,6 +546,20 @@ http.Client _fakeServer() {
     } else if (path.endsWith('/ask')) {
       _questions.add(jsonDecode(request.body) as Map<String, dynamic>);
       body = {'answer': 'Yes. Use the same amount of thick yogurt, and stir it in with the pan off the heat so it stays smooth. It will taste a little tangier.'};
+    } else if (path == '/api/recipes/1/subtitles') {
+      final asked = request.method == 'POST' ? (jsonDecode(request.body) as Map)['language'] : request.url.queryParameters['language'];
+      if (request.method == 'POST' && asked == 'en') _subtitled = 1;
+      final done = asked == 'en' && request.method == 'GET' && _subtitled == 1;
+      if (done) _subtitled = 2;
+      final silent = asked == 'ja';
+      body = {
+        'language': asked, 'spoken_in': _subtitled == 0 ? null : 'de', 'ready': [if (_subtitled == 2) 'en', if (_subtitled > 0) 'spoken'],
+        'status': silent ? 'failed' : done || (asked == 'en' && _subtitled == 2) ? 'done' : asked == 'en' && _subtitled == 1 ? 'working' : 'idle',
+        'message': silent ? 'Nobody speaks in this video, so there are no subtitles.' : '',
+        'lines': asked == 'en' && _subtitled == 2
+            ? [{'from': 0.5, 'to': 3, 'text': 'Pat the salmon dry, so it turns golden in the pan.'}, {'from': 3.2, 'to': 6, 'text': 'Now the garlic, and only then the cream.'}]
+            : null,
+      };
     } else if (path == '/api/recipes/9/moments') {
       if (request.method == 'POST') _looking = true;
       final done = _looking && request.method == 'GET';
@@ -865,6 +884,69 @@ void main() {
     await _settle(tester);
     expect(find.text('See it 0:03'), findsOneWidget);
     expect(find.text('Find each step in the video'), findsNothing);
+    await _finish(tester, state);
+  });
+
+  testWidgets('subtitles: asked for once, shown in time with the video, and there by themselves the next time', (tester) async {
+    await _prepare(tester);
+    final state = _state();
+    final at = ValueNotifier(const Duration(seconds: 4));
+    Future<SubtitleTrack> open() async {
+      final track = SubtitleTrack(state.api, 1);
+      await tester.pumpWidget(_app(
+        state,
+        Scaffold(
+          backgroundColor: Colors.black,
+          body: SafeArea(
+            child: ListenableBuilder(
+              listenable: Listenable.merge([track, at]),
+              builder: (context, _) => Stack(
+                children: [
+                  Positioned.fill(child: Image(image: MemoryImage(_pictures['$_server/images/1.jpg']!), fit: BoxFit.cover)),
+                  if (track.available) Positioned(top: 8, right: 12, child: SubtitleButton(track: track)),
+                  Positioned(left: 16, right: 16, bottom: 48, child: SubtitleWords(track: track, position: at.value)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ));
+      unawaited(track.open());
+      await _settle(tester);
+      return track;
+    }
+
+    var track = await open();
+    expect(find.text('Subtitles'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('subtitles')));
+    await _settle(tester);
+    await tester.tap(find.text('English'));
+    await _settle(tester);
+    expect(find.textContaining('Translating what is said'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
+    await _settle(tester);
+    await _shoot(tester, '04p_subtitles');
+    expect(find.text('Now the garlic, and only then the cream.'), findsOneWidget);
+    expect(find.text('English'), findsOneWidget, reason: 'the button says which are on');
+    at.value = const Duration(milliseconds: 3100);
+    await tester.pump();
+    expect(find.textContaining('the garlic'), findsNothing, reason: 'nobody says anything now');
+    // closed and opened again: they come without asking for them
+    track.dispose();
+    track = await open();
+    at.value = const Duration(seconds: 1);
+    await tester.pump();
+    expect(find.textContaining('Pat the salmon dry'), findsOneWidget);
+    // a language that doesn't work out: off again, and why
+    unawaited(track.pick('ja'));
+    await _settle(tester);
+    expect(track.language, isNull);
+    expect(track.message, contains('Nobody speaks'));
+    unawaited(track.pick(null));
+    await _settle(tester);
+    expect(_asked.where((asked) => asked == 'POST /api/recipes/1/subtitles'), hasLength(2));
+    await tester.pumpWidget(const SizedBox());
+    track.dispose();
     await _finish(tester, state);
   });
 

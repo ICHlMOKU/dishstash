@@ -79,6 +79,8 @@ The post's video is saved on your server and plays at the top of the recipe. Wit
 
 What's said is written the way you'd write it: a food said as a joke or heard wrong gets its real name, so "wash your sister sauce" becomes Worcestershire sauce. Amounts that were said or shown quickly can still be wrong, so check them once.
 
+A video in another language can have [subtitles](Cook#subtitles) in yours.
+
 **Did it work?** The admin sees how each recipe was read, step by step, in Settings → [Logs](Logs-and-troubleshooting).
 
 ## Instagram, TikTok and Facebook sign-in

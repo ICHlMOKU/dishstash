@@ -84,6 +84,7 @@ def delete(name: str | None) -> None:
     if name and "/" not in name and ".." not in name:
         path(name).unlink(missing_ok=True)
         cloud.remove("videos", name)
+        db.execute("DELETE FROM video_subtitles WHERE video = ?", (name,))  # what was said in it goes with it
 
 
 def _new_name(ext: str = "mp4") -> str:

@@ -40,6 +40,20 @@ Recipes you save now get this by themselves, a minute or so after they're saved.
 
 It needs an [AI](Smart-import). One that can look at pictures (ChatGPT, Gemini, Claude, or a vision model in Ollama) finds the most; it also uses what is said in the video. Finding the steps of an older recipe is one AI use.
 
+### Subtitles
+
+<p>
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/04p_subtitles.png" width="40%" alt="A video with subtitles in English">
+</p>
+
+A recipe video in a language you don't speak? Play it, tap **Subtitles** and pick your language: what is said appears under the picture, in time with the video. It works for the whole video and for **See it** on a step, in the app and on the web page.
+
+- **Languages:** the same 18 as **Translate**, or **As spoken**, for watching without sound. Change it or switch it off at any time, also while the video plays.
+- **The first time takes a while.** The server listens to the video (recipes saved from this version on with **Read videos** switched on were listened to already), then the AI translates. You can watch meanwhile. After that they're kept, and open at once.
+- The language you picked comes by itself with the next video, if that one has it already. A new one is only made when you ask.
+- **What it needs:** an [AI](Smart-import), and one AI use per video and language. **As spoken** needs neither.
+- **Only what is said is translated.** Words written in the picture stay as they are, and a video with only music has no subtitles. The server can mishear a word, above all with loud music.
+
 ### Ask while you cook
 
 <p>

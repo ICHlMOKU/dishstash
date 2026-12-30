@@ -174,6 +174,20 @@ CREATE TABLE IF NOT EXISTS recipe_translations (
     created_at TEXT NOT NULL,
     PRIMARY KEY (recipe_id, language)
 );
+-- what is said in a saved video, with its times (subtitles.py): "spoken", and the languages it was put into. user_id is 0
+-- for everyone who has the video, or the person whose own AI wrote them
+CREATE TABLE IF NOT EXISTS video_subtitles (
+    video TEXT NOT NULL,
+    language TEXT NOT NULL,
+    user_id INTEGER NOT NULL DEFAULT 0,
+    lines TEXT NOT NULL,
+    spoken_in TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (video, language, user_id)
+);
+CREATE TRIGGER IF NOT EXISTS subtitles_of_a_person AFTER DELETE ON users BEGIN
+    DELETE FROM video_subtitles WHERE user_id = OLD.id AND user_id <> 0;
+END;
 -- timers of the web page, for a message to a browser that's closed when they're over (push.py)
 CREATE TABLE IF NOT EXISTS push_timers (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

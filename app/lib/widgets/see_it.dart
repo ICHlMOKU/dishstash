@@ -48,6 +48,7 @@ class SeeIt extends StatelessWidget {
         onOpen?.call();
         Navigator.of(context).push(MaterialPageRoute<void>(
           builder: (_) => VideoScreen(
+            recipeId: recipe.id,
             url: AppScope.read(context).api.imageUrl(recipe.video),
             moment: moment,
             title: 'Step ${step + 1}',

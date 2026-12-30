@@ -3,6 +3,20 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.32.0] - 2026-12-31
+
+Subtitles for your recipe videos, in your language. Update the server and the app together.
+
+### Added
+- **Subtitles.** Play a recipe's video, tap **Subtitles** and pick a language: what is said appears under the picture, in time with the
+  video. In any of 18 languages, or as spoken, for watching without sound. Also when you look at one step with **See it**, and on
+  the web page.
+- They are made once, by your server and your AI, and then kept. The language you picked comes by itself with the next video that
+  has it.
+
+### Changed
+- What the server heard in a video is kept, so finding the steps in it later doesn't listen to it again.
+
 ## [1.31.1] - 2026-12-30
 
 The guide caught up with the last few versions, in the app, on the web page and in the wiki.

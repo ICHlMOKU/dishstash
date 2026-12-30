@@ -157,9 +157,12 @@ class _Local:
 
 
 def work_out(title: str, steps: list[str], video: str) -> list[dict | None]:
+    from . import subtitles
     from .importers import social
 
     said, taken = social.heard(video), screen.taken(video)  # kept from the import a moment ago, when it was one
+    if said is None:
+        said = subtitles.said_in(video)  # or from any time before
     if said is None or taken is None:
         with _Local(video) as file:
             if said is None:

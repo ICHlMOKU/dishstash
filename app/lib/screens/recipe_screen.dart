@@ -388,7 +388,7 @@ class _RecipeScreenState extends State<RecipeScreen> {
                     ? null
                     : () {
                         if (!canPlay(context)) return;
-                        Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => VideoScreen(url: state.api.imageUrl(recipe.video))));
+                        Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => VideoScreen(recipeId: recipe.id, url: state.api.imageUrl(recipe.video))));
                       },
               ),
             ),

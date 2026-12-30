@@ -636,6 +636,8 @@ def heard(name: str) -> list[tuple[float, float, str]] | None:
 
 def transcribe(media: Path) -> str:
     """Write down what is said in a saved video. Returns '' on any problem."""
+    from .. import subtitles
+
     started = time.monotonic()
     try:
         model = _get_whisper()
@@ -649,6 +651,10 @@ def transcribe(media: Path) -> str:
     except Exception as exc:
         log.warning("Couldn't transcribe %s: %s", media.name, exc)
         return ""
+    try:
+        subtitles.heard(media.name, said, str(getattr(info, "language", "") or ""))
+    except Exception as exc:  # the recipe is read all the same
+        log.warning("Couldn't keep what was said in %s for its subtitles: %s", media.name, exc)
     log.info("Video speech: %s characters, language %s\n%.0f s of video listened to in %.1f s", len(text),
              getattr(info, "language", "?"), getattr(info, "duration", 0) or 0, time.monotonic() - started)
     return text.strip()

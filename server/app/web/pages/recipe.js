@@ -10,6 +10,7 @@ import { startTimer } from './timers.js';
 import { NutritionCard, useNutrition } from './nutrition.js';
 import { stayedOff } from './pantry.js';
 import { SeeIt, StepVideo, useMoments } from './moments.js';
+import { Subtitles } from './subtitles.js';
 
 const SLOTS = ['Breakfast', 'Lunch', 'Dinner', 'Snack'];
 const cooking = new Map(); // recipe → how much of it is being cooked, kept while you look around
@@ -30,9 +31,10 @@ export function Servings({ recipe, factor, onChange }) {
 function Hero({ recipe }) {
   const [playing, setPlaying] = useState(false);
   const [broken, setBroken] = useState(false);
+  const player = useRef();
   useEffect(() => { setPlaying(false); setBroken(false); }, [recipe.id]);
   if (playing && !broken) {
-    return html`<div class="hero playing"><video src=${recipe.video} poster=${recipe.image ?? ''} controls autoplay playsinline onError=${() => setBroken(true)} /></div>`;
+    return html`<div class="hero-video"><div class="hero playing"><video ref=${player} src=${recipe.video} poster=${recipe.image ?? ''} controls autoplay playsinline onError=${() => setBroken(true)} /></div><${Subtitles} recipe=${recipe.id} player=${player} /></div>`;
   }
   return html`<div class="hero"><${Photo} src=${recipe.image} eager />
     ${recipe.video && !broken && html`<button type="button" class="play" aria-label="Play the video" onClick=${() => setPlaying(true)}><${Icon} name="play" size=${30} /></button>`}
@@ -125,7 +127,7 @@ export function Recipe({ id }) {
         ${recipe.folders.length > 0 && html`<div class="in-folders"><h2>In your folders</h2><div class="pills">${recipe.folders.map((folder) => html`<a class="pill" href=${`/folders/${folder.id}`}><${Icon} name="folder" size=${17} /><span>${folder.name}</span></a>`)}</div></div>`}
         ${!recipe.can_edit && html`<p class="hint">This is ${recipe.owner_name}'s recipe. Save a copy to change it.</p>`}</section>
     </div>
-    ${seeing != null && html`<${StepVideo} video=${original.video} moment=${original.step_moments[seeing]} number=${seeing + 1} text=${showStep(recipe.steps[seeing].text, { factor, units: measure })} onClose=${() => setSeeing(null)} />`}
+    ${seeing != null && html`<${StepVideo} recipe=${original.id} video=${original.video} moment=${original.step_moments[seeing]} number=${seeing + 1} text=${showStep(recipe.steps[seeing].text, { factor, units: measure })} onClose=${() => setSeeing(null)} />`}
     ${open === 'folders' && html`<${Folders} recipe=${original} onClose=${close} onChange=${load} />`}
     ${open === 'plan' && html`<${PlanIt} recipe=${original} onClose=${close} />`}
     ${open === 'note' && html`<${Note} note=${recipe.my_note} onSave=${(note) => mark({ note })} onClose=${close} />`}
