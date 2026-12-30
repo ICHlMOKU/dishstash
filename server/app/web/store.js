@@ -105,7 +105,7 @@ async function get(path) {
 export const api = {
   get,
   post: (path, body = {}) => ask('POST', path, body),
-  put: (path, body = {}) => ask('PUT', path, body),
+  put: (path, body = {}, how) => ask('PUT', path, body, how),
   delete: (path) => ask('DELETE', path),
 };
 

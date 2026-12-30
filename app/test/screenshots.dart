@@ -1369,6 +1369,13 @@ void main() {
     await tester.tap(find.descendant(of: find.byKey(const ValueKey('ticks-unsure')), matching: find.text('OK')));
     await _settle(tester);
     expect(find.byKey(const ValueKey('ticks-unsure')), findsNothing);
+    state.kept.unkept.value = true; // the phone is full
+    await _settle(tester);
+    expect(find.text("Keep the app open until you're back online."), findsOneWidget);
+    await _shoot(tester, '20_offline_unkept');
+    state.kept.unkept.value = false;
+    await _settle(tester);
+    expect(find.byKey(const ValueKey('ticks-unkept')), findsNothing);
     Kept.now = DateTime.now;
     await _finish(tester, state);
   });

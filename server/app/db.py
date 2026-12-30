@@ -302,11 +302,13 @@ def using():
 @contextmanager
 def alone(patience: float = 30.0):
     """Nobody else uses the database meanwhile. What is going on is finished first; when that takes longer than [patience]
-    this is a TimeoutError, and everything goes on as it was."""
+    this is a TimeoutError, and everything goes on as it was. Work that was begun with another database is refused, as in
+    using(): a second restore that waited for the first was asked for by somebody who is signed out by now."""
     global _alone
     assert not getattr(_local, "using", 0)
     with _gate:
-        if _alone is not None:
+        began = _since.get()
+        if _alone is not None or (began is not None and began[0] != _times):
             raise Restored()
         _alone = threading.get_ident()
         if not _gate.wait_for(lambda: _busy == 0, patience):

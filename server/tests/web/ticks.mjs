@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 
 const saved = new Map();
-globalThis.localStorage = { getItem: (key) => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, String(value)), removeItem: (key) => saved.delete(key) };
+globalThis.localStorage = { get length() { return saved.size; }, key: (i) => [...saved.keys()][i] ?? null, getItem: (key) => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, String(value)), removeItem: (key) => saved.delete(key) };
 globalThis.addEventListener ??= () => {};
 globalThis.document ??= { addEventListener() {}, documentElement: {}, hidden: false };
 globalThis.matchMedia ??= () => ({ matches: false, addEventListener() {} });
@@ -20,12 +20,15 @@ const later = async (ms) => { now += ms; for (const timer of [...timers]) if (ti
 Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'test', language: 'en', onLine: true }, configurable: true }); // as on http, without locks between tabs
 
 const { leave, sendTicks, tick, temporary, unkept, unsure, unsureRead, waiting, withTicks } = await import('../../app/web/kept.js');
-const waits = () => JSON.parse(saved.get('ticks') ?? '[]');
+const mine = () => [...saved.keys()].filter((key) => key.startsWith('tick:'));
+const waits = () => [...JSON.parse(saved.get('ticks') ?? '[]'), ...mine().sort().map((key) => JSON.parse(saved.get(key))).sort((a, b) => a.seq - b.seq)]; // in the browser
 const refuse = (status, wait) => Object.assign(new Error('no'), { status, wait });
 const rice = { id: 1, uid: 'aaa', name: 'rice', checked: false };
 const tea = { id: 2, uid: 'bbb', name: 'tea', checked: false };
 const put = (...ticks) => saved.set('ticks', JSON.stringify(ticks));
-const waitingTick = (item, checked = true) => ({ list: 7, item: item.id, uid: item.uid, was: item.name, checked });
+let made = 0;
+/** As 1.34 kept them: all in one list, and without a number. */
+const waitingTick = (item, checked = true) => ({ list: 7, item: item.id, uid: item.uid, was: item.name, checked, made: `${now - 1000 + (made += 1)}-0.5` });
 const quiet = () => new Promise((done) => setImmediate(done));
 
 // made without a connection: kept with what it was for
@@ -33,7 +36,7 @@ let answers = [refuse(0)];
 const sent = [];
 const api = { put: async (path, body) => { sent.push([path, body]); const next = answers.shift(); if (next) throw next; return { ok: true }; } };
 await tick(api, 7, rice, true);
-assert.deepEqual(waits().map(({ made, device, seq, ...t }) => t), [waitingTick(rice)]);
+assert.deepEqual(waits().map(({ made, device, seq, ...t }) => t), [{ list: 7, item: 1, uid: 'aaa', was: 'rice', checked: true }]);
 const [{ device, seq }] = waits(); // which browser, and the number of the tick
 assert.ok(device.length === 24 && seq >= now);
 const seen = (item) => withTicks('/api/lists/7', { items: [item] }).items[0].checked;
@@ -68,10 +71,10 @@ await sendTicks(api);
 assert.equal(waits().length, 0);
 
 // from a version that didn't keep which item it was: never guessed, the person is told
-put({ list: 7, item: 1, checked: true }, { list: 7, item: 2, was: 'tea', checked: true }, waitingTick(rice));
+put({ list: 7, item: 9, checked: true }, { list: 7, item: 2, was: 'tea', checked: true }, waitingTick(rice));
 sent.length = 0;
 await sendTicks(api);
-assert.deepEqual([sent.length, waits().length, unsure.get()], [1, 0, ['something on a list', 'tea']]);
+assert.deepEqual([sent.length, waits().length, unsure.get()], [1, 0, ['tea', 'something on a list']]);
 assert.deepEqual(JSON.parse(saved.get('ticks-unsure')), unsure.get(), 'also after the page is closed');
 unsureRead();
 assert.deepEqual([unsure.get(), saved.get('ticks-unsure')], [[], '[]']);
@@ -163,7 +166,7 @@ now += 86_400_000;
 
 // a browser that can't save ------------------------------------------------------------------------------------------------
 const { setItem, removeItem } = localStorage;
-const full = (key) => { if (key === 'ticks') throw new Error('storage full'); };
+const full = (key) => { if (/^tick(s$|:)/.test(key)) throw new Error('storage full'); };
 const broken = () => { localStorage.setItem = (key, value) => { full(key); setItem(key, value); }; localStorage.removeItem = (key) => { full(key); removeItem(key); }; };
 const repaired = () => Object.assign(localStorage, { setItem, removeItem });
 const state = () => [waits().length, waiting.get(), unkept.get()];
@@ -209,8 +212,123 @@ assert.deepEqual([waits().map((t) => t.checked), state()], [[false], [1, 1, fals
 await sendTicks(api);
 assert.deepEqual(state(), [0, 0, false]);
 
+// the page opened again, and two tabs ------------------------------------------------------------------------------------------
+let pages = 0;
+/** What another tab, or the page after a reload, has: all of it new, over the same storage. */
+const page = () => import(`../../app/web/kept.js?${(pages += 1)}`);
+/** The server's rule (routes/groceries.py), for one person. */
+const shop = () => {
+  const has = new Map();
+  const latest = new Map();
+  const arrived = [];
+  return { has, arrived, put: async (path, body) => {
+    const item = Number(path.split('/').at(-1));
+    const by = latest.get(item) ?? latest.set(item, new Map()).get(item);
+    arrived.push([item, body.checked]);
+    if (body.old && [...by].some(([other, number]) => other !== body.device && number >= body.seq)) return { ok: true, newer: true };
+    if (body.seq <= (by.get(body.device) ?? 0)) return { ok: true, newer: true };
+    by.set(body.device, body.seq);
+    has.set(item, body.checked);
+    return { ok: true };
+  } };
+};
+const nowhere = { put: async () => { throw refuse(0); } };
+const nothing = () => { throw new Error('no room'); };
+
+// a tick of 1.34 is sent once after the update
+saved.clear();
+put(waitingTick(rice), waitingTick(tea));
+let store = shop();
+await (await page()).sendTicks(store);
+await (await page()).sendTicks(store);
+assert.deepEqual([store.arrived, waits(), saved.has('ticks')], [[[1, true], [2, true]], [], false]);
+
+// a browser that can't take it away, and the page opened again after every step: it never passes for the newest. Also when the
+// browser can't save anything at all, and for one of 1.33, that doesn't say when it was made
+for (const cant of [full, nothing]) {
+  for (const from of [waitingTick(rice), { ...waitingTick(rice), made: undefined }]) {
+    saved.clear();
+    put(from);
+    store = shop();
+    Object.assign(localStorage, { setItem: (key, value) => { cant(key); setItem(key, value); }, removeItem: (key) => { cant(key); removeItem(key); } });
+    await (await page()).sendTicks(store);
+    assert.equal(store.has.get(1), true);
+    await (await page()).tick(store, 7, rice, false);
+    await (await page()).sendTicks(store);
+    assert.equal(store.has.get(1), false);
+    repaired();
+    for (let i = 0; i < 2; i += 1) await (await page()).sendTicks(store);
+    assert.deepEqual([store.has.get(1), waits()], [false, []]);
+  }
+}
+// the same for one that has a number, of which the server never heard
+saved.clear();
+await (await page()).tick(nowhere, 7, rice, true);
+store = shop();
+saved.delete('device');
+Object.assign(localStorage, { setItem: nothing, removeItem: nothing });
+await (await page()).tick(store, 7, rice, false);
+repaired();
+await (await page()).sendTicks(store);
+assert.deepEqual([store.has.get(1), waits()], [false, []]);
+
+/** [one] in a tab, while another tab does [other] at every possible moment: before the first time the one reads or writes what
+ * the browser keeps, before the second, and so on. */
+async function atEveryMoment(before, one, other, after) {
+  let moments = 0;
+  for (let at = 1; ; at += 1) {
+    saved.clear();
+    await before();
+    const [a, b] = [await page(), await page()];
+    const real = { getItem: localStorage.getItem, setItem, removeItem };
+    let count = 0;
+    let meanwhile;
+    for (const [name, call] of Object.entries(real)) localStorage[name] = (...what) => {
+      count += 1;
+      if (count === at) { Object.assign(localStorage, real); meanwhile = other(b); }
+      return call(...what);
+    };
+    await one(a);
+    Object.assign(localStorage, real);
+    if (!meanwhile) break;
+    await meanwhile;
+    moments += 1;
+    await after(at);
+  }
+  assert.ok(moments > 5);
+}
+const names = () => waits().map((t) => `${t.was} ${t.checked}`).sort();
+
+await atEveryMoment(() => {}, (a) => a.tick(nowhere, 7, rice, true), (b) => b.tick(nowhere, 7, tea, true), async (at) => {
+  assert.deepEqual(names(), ['rice true', 'tea true'], `two different ones, at ${at}`);
+  store = shop();
+  await (await page()).sendTicks(store);
+  assert.deepEqual([[...store.has].sort(), waits()], [[[1, true], [2, true]], []]);
+});
+await atEveryMoment(() => {}, (a) => a.tick(nowhere, 7, rice, true), (b) => b.tick(nowhere, 7, rice, false), async (at) => {
+  const best = waits().at(-1); // the highest number, whichever tab that was
+  store = shop();
+  await (await page()).sendTicks(store);
+  assert.deepEqual([store.arrived, waits()], [[[1, best.checked]], []], `the same one, at ${at}`);
+});
+for (const from134 of [false, true]) {
+  const before = async () => (from134 ? put(waitingTick(rice), waitingTick(tea)) : (await page()).tick(nowhere, 7, rice, true));
+  await atEveryMoment(before, (a) => { store = shop(); return a.sendTicks(store); }, (b) => b.tick(nowhere, 7, rice, false), async (at) => {
+    if (store.has.get(1) !== false) assert.ok(names().includes('rice false'), `a new one while an old one is done, at ${at}`);
+    await (await page()).sendTicks(store);
+    assert.deepEqual([store.has.get(1), store.has.get(2), waits()], [false, from134 ? true : undefined, []]);
+  });
+}
+// two tabs that both send what waits: it counts once
+await atEveryMoment(() => put(waitingTick(rice), waitingTick(tea)), (a) => { store = shop(); return a.sendTicks(store); }, (b) => b.sendTicks(store), async () => {
+  assert.deepEqual([[...store.has].sort(), waits()], [[[1, true], [2, true]], []]);
+});
+
 // signing out: another browser from then on, as far as the server can tell
+saved.clear();
+await tick(nowhere, 7, tea, true);
 await leave();
+assert.deepEqual([...saved.keys()].filter((key) => /tick|device/.test(key)), []);
 await tick(api, 7, rice, true);
 assert.ok(sent.at(-1)[1].device.length === 24 && sent.at(-1)[1].device !== device);
 assert.deepEqual([400, 404, 409, 429, 500, 503].map(temporary), [false, false, false, true, true, true]);

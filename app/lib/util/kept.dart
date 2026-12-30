@@ -179,7 +179,7 @@ class Kept {
 
   // ticks ------------------------------------------------------------------------------------------------------------
 
-  /// A tick, kept here until the server has it: also when the app is closed or the connection goes in the middle of sending it.
+  /// A tick, kept here until the server has it, and on the phone's disk by the time this returns: also when the app is closed or the connection goes in the middle of sending it.
   /// The last one for an item counts. [uid] says which item it was, as its number can have gone to another one by the time it's
   /// sent, and [name] what it was called.
   Map<String, dynamic> tick(int list, int item, bool checked, {String uid = '', String name = ''}) {
@@ -190,7 +190,8 @@ class Kept {
     final kept = _answers['/api/lists/$list'];
     if (kept is Map) _putTicksOn('/api/lists/$list', kept);
     waiting.value = _ticks.length;
-    _save('ticks');
+    _saveTicks();
+    if (offline.value) _tellUnkept();
     _save('answers');
     return made;
   }
@@ -201,13 +202,18 @@ class Kept {
   /// Which phone this is and a number that only goes up, for every tick: the server leaves an older one alone when it arrives after
   /// a newer one, or twice. The time is part of the number, so it goes up even when the app is closed before it's saved.
   Map<String, dynamic> _numbered(Map<String, dynamic> tick) {
+    _seq = max(_seq + 1, now().millisecondsSinceEpoch);
+    return tick..addAll({'device': _thisDevice(), 'seq': _seq});
+  }
+
+  /// When it couldn't be saved, what is still waiting tells.
+  String _thisDevice() {
+    if (_device.isEmpty) _device = _ticks.map((t) => '${t['device'] ?? ''}').firstWhere((name) => name.isNotEmpty, orElse: () => '');
     if (_device.isEmpty) {
       final random = Random.secure();
       _device = [for (var i = 0; i < 12; i++) random.nextInt(256).toRadixString(16).padLeft(2, '0')].join();
     }
-    _seq = max(_seq + 1, now().millisecondsSinceEpoch);
-    _save('device');
-    return tick..addAll({'device': _device, 'seq': _seq});
+    return _device;
   }
 
   /// Whether this is the item that was ticked, not another one with its number.
@@ -239,7 +245,7 @@ class Kept {
 
   void unsureRead() {
     unsure.value = const [];
-    _save('unsure');
+    _saveTicks();
   }
 
   final Map<int, Future<void>> _turns = {};
@@ -275,8 +281,9 @@ class Kept {
           _notBefore = null;
           _ticks.remove(t); // this one, not a newer one for the same item
           waiting.value = _ticks.length;
-          _save('ticks');
+          _saveTicks();
         }
+        _tellUnkept();
         return went;
       });
 
@@ -286,13 +293,10 @@ class Kept {
     if (_sending || _ticks.isEmpty || (_notBefore?.isAfter(now()) ?? false)) return;
     _sending = true;
     _again?.cancel();
+    if (!_ticksSaved) _saveTicks(); // perhaps there's room by now
     var sent = 0;
     try {
       _setAsideUnsure();
-      for (final old in _ticks.where((t) => t['seq'] == null)) {
-        _numbered(old); // from 1.34
-        _save('ticks');
-      }
       while (_ticks.isNotEmpty) {
         final went = await deliver(_ticks.first, send);
         if (went == TickSent.noConnection || went == TickSent.later) break;
@@ -313,8 +317,7 @@ class Kept {
     waiting.value = _ticks.length;
     unsure.value = {...unsure.value, for (final t in old) _nameOf(t)}.toList();
     AppLog.info("${old.length} tick${old.length == 1 ? '' : 's'} from before the update weren't sent", details: unsure.value.join(', '));
-    _save('ticks');
-    _save('unsure');
+    _saveTicks();
   }
 
   String _nameOf(Map t) {
@@ -339,19 +342,67 @@ class Kept {
       }
     }
 
-    final answers = await read('answers'), recipes = await read('recipes'), ticks = await read('ticks'), asked = await read('unsure'), device = await read('device');
+    final answers = await read('answers'), recipes = await read('recipes'), ticks = await read('ticks');
     if (answers is Map) _answers = Map<String, dynamic>.from(answers);
     if (recipes is Map && recipes['recipes'] is Map && recipes['tags'] is Map) {
       _recipes = Map<String, dynamic>.from(recipes['recipes'] as Map);
       _tags = Map<String, dynamic>.from(recipes['tags'] as Map);
     }
+    if (ticks is Map) {
+      _takeTicks(ticks['ticks'], ticks['unsure'], ticks);
+    } else if (ticks is List) {
+      // until 1.35 these were three files
+      _takeTicks(ticks, await read('unsure'), await read('device'));
+      // One from before 1.35 has no number. It gets the time this file was written, the same one until the file is written anew: so
+      // it can never pass for newer than what was ticked since. The server is told that it's such an old one.
+      if (_ticks.any((t) => t['seq'] == null)) {
+        final written = (await _file('ticks')!.lastModified()).millisecondsSinceEpoch;
+        for (final t in _ticks.where((t) => t['seq'] == null)) {
+          t.addAll({'device': _thisDevice(), 'seq': max(1, written), 'old': true});
+        }
+      }
+      _saveTicks();
+    }
+    waiting.value = _ticks.length;
+  }
+
+  void _takeTicks(Object? ticks, Object? names, Object? device) {
     if (ticks is List) _ticks = ticks.whereType<Map>().map((t) => Map<String, dynamic>.from(t)).toList();
-    if (asked is List) unsure.value = [for (final name in asked) '$name'];
+    if (names is List) unsure.value = [for (final name in names) '$name'];
     if (device is Map) {
       _device = '${device['device'] ?? ''}';
       _seq = (device['seq'] as num?)?.toInt() ?? 0;
     }
-    waiting.value = _ticks.length;
+  }
+
+  /// Set when the phone wouldn't say where files can go.
+  bool nowhere = false;
+  bool _ticksSaved = true;
+
+  /// Ticks are waiting that go when the app is closed, because they couldn't be saved.
+  final ValueNotifier<bool> unkept = ValueNotifier(false);
+
+  void _tellUnkept() => unkept.value = _ticks.isNotEmpty && !_ticksSaved;
+
+  /// Everything about ticks, in one small file, now: a phone can stop the app at any moment, and a tick that shows as ticked has to be
+  /// there the next time. Written beside and swapped in, so one that dies half way keeps the old file.
+  void _saveTicks() {
+    final file = _file('ticks');
+    if (file == null) {
+      _ticksSaved = !nowhere;
+    } else {
+      try {
+        file.parent.createSync(recursive: true);
+        File('${file.path}.new')
+          ..writeAsStringSync(jsonEncode({'device': _device, 'seq': _seq, 'ticks': _ticks, 'unsure': unsure.value}), flush: true)
+          ..renameSync(file.path);
+        _ticksSaved = true;
+      } on FileSystemException catch (e) {
+        if (_ticksSaved) AppLog.warning("Grocery ticks couldn't be saved on this phone: ${e.message}", details: e.osError?.message ?? '');
+        _ticksSaved = false;
+      }
+    }
+    if (_ticksSaved) unkept.value = false;
   }
 
   void _save(String name) {
@@ -372,10 +423,7 @@ class Kept {
       if (file == null || now != times) return;
       final data = switch (name) {
         'answers' => _answers,
-        'recipes' => {'recipes': _recipes, 'tags': _tags},
-        'unsure' => unsure.value,
-        'device' => {'device': _device, 'seq': _seq},
-        _ => _ticks,
+        _ => {'recipes': _recipes, 'tags': _tags},
       };
       try {
         await file.parent.create(recursive: true);
@@ -406,6 +454,8 @@ class Kept {
     _failedAt = null;
     waiting.value = 0;
     unsure.value = const [];
+    unkept.value = false;
+    _ticksSaved = true;
     offline.value = false;
     times++;
     await _writing; // what is being written now is finished first, or it would come back after the wipe

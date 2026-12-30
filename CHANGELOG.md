@@ -3,6 +3,19 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.36.0] - 2026-12-31
+
+A fourth audit, of 1.35: five more things put right. Update the server first, then the app on every phone.
+
+### Fixed
+- **Two restores at once:** when the first is done, the second is refused, because whoever asked for it is signed out by then.
+  Before, it silently replaced the first one.
+- **Undoing a restore that fails** leaves the two weeks for kept sign-ins as they were. Before, they started again.
+- **An old grocery tick in a browser that couldn't save** can't come back as the newest one after the page is opened again.
+- **Two tabs of the web page** can't lose each other's grocery ticks. Each tick is saved by itself now.
+- **Ticking without a connection on the phone** is saved at once. Before, a tick could be lost when the app was stopped within
+  half a second. When the phone is too full to save it, the list tells you to keep the app open.
+
 ## [1.35.0] - 2026-12-31
 
 A third audit, of 1.34: five more things put right. Update the server first, then the app on every phone.

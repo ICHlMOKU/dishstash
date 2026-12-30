@@ -363,8 +363,23 @@ class _GroceriesTabState extends State<GroceriesTab> with WidgetsBindingObserver
               ),
             ),
             ValueListenableBuilder(
+              valueListenable: AppScope.of(context).kept.unkept,
+              builder: (context, unkept, _) => !unkept
+                  ? const SizedBox.shrink()
+                  : const _Notice(
+                      key: ValueKey('ticks-unkept'),
+                      title: "Keep the app open until you're back online.",
+                      text: "This phone couldn't save what you ticked, so it would be lost. It may be full."),
+            ),
+            ValueListenableBuilder(
               valueListenable: AppScope.of(context).kept.unsure,
-              builder: (context, names, _) => names.isEmpty ? const SizedBox.shrink() : _Unsure(names: names, onRead: AppScope.read(context).kept.unsureRead),
+              builder: (context, names, _) => names.isEmpty
+                  ? const SizedBox.shrink()
+                  : _Notice(
+                      key: const ValueKey('ticks-unsure'),
+                      title: 'Tick these again if you have them: ${names.join(', ')}.',
+                      text: 'You ticked them without a connection, before Dishstash was updated.',
+                      onRead: AppScope.read(context).kept.unsureRead),
             ),
             Expanded(child: _body(theme, list)),
           ],
@@ -611,27 +626,29 @@ class _SectionLabel extends StatelessWidget {
   }
 }
 
-/// Ticks from before an update that can't be matched for sure: the person looks at them again.
-class _Unsure extends StatelessWidget {
-  const _Unsure({required this.names, required this.onRead});
+/// Something about ticks the person has to know.
+class _Notice extends StatelessWidget {
+  const _Notice({super.key, required this.title, required this.text, this.onRead});
 
-  final List<String> names;
-  final VoidCallback onRead;
+  final String title;
+  final String text;
+
+  /// Null: it goes by itself.
+  final VoidCallback? onRead;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Container(
-      key: const ValueKey('ticks-unsure'),
       margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-      padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
+      padding: EdgeInsets.fromLTRB(16, 12, 8, onRead == null ? 12 : 4),
       decoration: BoxDecoration(color: theme.colorScheme.surfaceContainerHigh, borderRadius: BorderRadius.circular(16)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Tick these again if you have them: ${names.join(', ')}.', style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700)),
-          Text('You ticked them without a connection, before Dishstash was updated.', style: theme.textTheme.bodySmall),
-          Align(alignment: Alignment.centerRight, child: TextButton(onPressed: onRead, child: const Text('OK'))),
+          Text(title, style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700)),
+          Text(text, style: theme.textTheme.bodySmall),
+          if (onRead != null) Align(alignment: Alignment.centerRight, child: TextButton(onPressed: onRead, child: const Text('OK'))),
         ],
       ),
     );

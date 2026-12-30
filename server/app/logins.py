@@ -92,18 +92,29 @@ def _note_absent(place: Path, since: float) -> None:
     db.private_file(place / ABSENT).write_text(str(since))
 
 
-def set_aside(here: set[str] | None = None) -> None:
-    """At a restore: the sign-ins of accounts that aren't among [here]. Nobody can use them, and they stay two weeks for when the
-    restore is undone. That counts from the first restore without the account, whatever is restored later, and is over when
-    the account is back."""
-    here = _uids() if here is None else here
-    for place in folder().iterdir():
-        if not place.is_dir():
-            continue
-        if place.name in here:
+@contextmanager
+def set_aside(here: set[str]):
+    """Around a restore: the sign-ins of accounts that won't be there any more, as only those of [here] will. Nobody can use them,
+    and they stay two weeks for when the restore is undone. That counts from the first restore without the account, whatever is
+    restored later. When the restore fails every date is what it was. An account that is back loses its date only when the
+    restore is over; tidy() does the same when the server stops half way."""
+    new = []
+    try:
+        for place in folder().iterdir():
+            if place.is_dir() and place.name not in here and _absent_since(place) is None:
+                new.append(place)  # first: also when writing it goes wrong half way
+                _note_absent(place, time.time())
+        yield
+    except BaseException:
+        for place in new:
             (place / ABSENT).unlink(missing_ok=True)
-        elif _absent_since(place) is None:
-            _note_absent(place, time.time())
+        raise
+    for place in folder().iterdir():
+        try:
+            if place.name in here and place.is_dir():
+                (place / ABSENT).unlink(missing_ok=True)
+        except OSError:  # the restore is done, and tidy() comes by every hour
+            log.warning("Couldn't take the date off the sign-ins of an account that is back")
 
 
 def _uids() -> set[str]:

@@ -102,6 +102,8 @@ class AppState extends ChangeNotifier {
       PhotoStore.directory = Directory('$folder/photos');
       await kept.load();
       unawaited(PhotoStore.tidy());
+    } else {
+      kept.nowhere = true;
     }
     if (server != null && token != null) {
       try {
@@ -148,7 +150,7 @@ class AppState extends ChangeNotifier {
   Future<TickSent> _sendTick(Map<String, dynamic> tick, {required bool late}) async {
     if (!signedIn) return TickSent.noConnection;
     try {
-      await api.put('/api/lists/${tick['list']}/items/${tick['item']}', {'checked': tick['checked'], for (final key in ['uid', 'device', 'seq', if (late) 'was']) key: ?tick[key]});
+      await api.put('/api/lists/${tick['list']}/items/${tick['item']}', {'checked': tick['checked'], for (final key in ['uid', 'device', 'seq', 'old', if (late) 'was']) key: ?tick[key]});
       return TickSent.done;
     } on ApiException catch (e) {
       if (e.unreachable || e.status == 401) return TickSent.noConnection;

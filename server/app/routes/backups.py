@@ -16,7 +16,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel
 
-from .. import auth, backup
+from .. import auth, backup, db
 from ..webpage import V
 from .share import simple_page
 
@@ -198,8 +198,8 @@ def restore_upload(token: str, request: Request, file: UploadFile = File(...)):
         saved = backup.save_upload(path)
         try:
             reconnect = backup.restore(saved)
-        except backup.ImportProblem:
-            saved.unlink(missing_ok=True)  # not one to pick again
+        except (backup.ImportProblem, db.Restored):  # not one to pick again, or it has to be sent again anyway
+            saved.unlink(missing_ok=True)
             raise
     except backup.ImportProblem as exc:
         log.warning("Restoring an uploaded backup failed: %s", exc)

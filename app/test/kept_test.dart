@@ -281,6 +281,97 @@ void main() {
     await folder.delete(recursive: true);
   });
 
+  group('on the disk', () {
+    late Directory folder;
+    setUp(() async => folder = await Directory.systemTemp.createTemp('kept'));
+    tearDown(() async => folder.delete(recursive: true));
+
+    /// The app is opened again, right now: whatever wasn't written yet is gone.
+    Future<Kept> again() async {
+      final kept = Kept()..directory = folder;
+      await kept.load();
+      return kept;
+    }
+
+    Future<List<Map<String, dynamic>>> waiting(Kept kept, [TickSent went = TickSent.noConnection]) async {
+      final seen = <Map<String, dynamic>>[];
+      await kept.sendTicks((tick) async {
+        seen.add(Map.of(tick));
+        return went;
+      });
+      return seen;
+    }
+
+    test('a tick is there when the app is stopped the moment after, with its number, and so is the one that took its place', () async {
+      final kept = await again();
+      final first = Map.of(kept.tick(1, 6, true, uid: 'bbb', name: 'Tea'));
+      expect(await waiting(await again()), [first]);
+      final second = Map.of(kept.tick(1, 6, false, uid: 'bbb', name: 'Tea'));
+      expect(second['seq'] as int, greaterThan(first['seq'] as int));
+      expect(await waiting(await again()), [second]);
+      // stopped in the middle of writing the next one
+      File('${folder.path}/ticks.json.new').writeAsStringSync('{"device": "x", "ti');
+      expect(await waiting(await again()), [second]);
+      // and once the server has it, it doesn't come back
+      expect(await waiting(kept, TickSent.done), [second]);
+      expect((await again()).waiting.value, 0);
+    });
+
+    test("a phone that can't save says so, sends it all the same, and saves it when it can", () async {
+      final kept = await again();
+      kept.tick(1, 5, true, uid: 'aaa', name: 'Milk');
+      final inTheWay = Directory('${folder.path}/ticks.json.new')..createSync();
+      kept.offline.value = true;
+      final tea = Map.of(kept.tick(1, 6, true, uid: 'bbb', name: 'Tea'));
+      final milk = Map.of(kept.tick(1, 5, false, uid: 'aaa', name: 'Milk'));
+      expect((kept.unkept.value, kept.waiting.value, (await again()).waiting.value), (true, 2, 1));
+      expect(await waiting(kept), [tea], reason: 'no connection yet');
+      inTheWay.deleteSync();
+      await waiting(kept);
+      expect(kept.unkept.value, isFalse);
+      final after = await again();
+      expect(await waiting(after, TickSent.done), [tea, milk]);
+      // with a connection nobody is told about a tick the server has by then
+      inTheWay.createSync();
+      kept.offline.value = false;
+      await waiting(kept, TickSent.done);
+      expect(await kept.deliver(kept.tick(1, 7, true, uid: 'ccc', name: 'Salt'), (_) async => TickSent.done), TickSent.done);
+      expect((kept.unkept.value, kept.waiting.value), (false, 0));
+      inTheWay.deleteSync();
+    });
+
+    test('one of 1.34 never passes for newer than what was ticked since, however often the app is opened', () async {
+      final file = File('${folder.path}/ticks.json')
+        ..writeAsStringSync('[{"list": 1, "item": 5, "checked": true, "uid": "aaa", "was": "Milk"}]')
+        ..setLastModifiedSync(DateTime.utc(2026, 12, 20));
+      final inTheWay = Directory('${folder.path}/ticks.json.new')..createSync();
+      final kept = await again();
+      final [old] = await waiting(kept, TickSent.done);
+      expect((old['seq'], old['old']), (DateTime.utc(2026, 12, 20).millisecondsSinceEpoch, true));
+      final newer = kept.tick(1, 5, false, uid: 'aaa', name: 'Milk');
+      expect(newer['old'], isNull);
+      expect((newer['device'], newer['seq'] as int > (old['seq'] as int)), (old['device'], true));
+      final [back] = await waiting(await again()); // the file is still what it was
+      expect((back['seq'], back['old']), (old['seq'], true));
+      inTheWay.deleteSync();
+      final [first] = await waiting(await again());
+      final [second] = await waiting(await again());
+      expect(second, first, reason: 'from now on it has its number in the file');
+      expect(jsonDecode(file.readAsStringSync()), isA<Map<String, dynamic>>());
+    });
+
+    test('the three files of 1.35 become one', () async {
+      File('${folder.path}/ticks.json').writeAsStringSync('[{"list": 1, "item": 5, "checked": true, "uid": "aaa", "was": "Milk", "device": "d", "seq": 7}]');
+      File('${folder.path}/device.json').writeAsStringSync('{"device": "d", "seq": 4000000000000}');
+      File('${folder.path}/unsure.json').writeAsStringSync('["Tea"]');
+      final kept = await again();
+      expect((kept.unsure.value.single, (await waiting(kept)).single['seq']), ('Tea', 7));
+      expect(kept.tick(1, 6, true, uid: 'bbb', name: 'Tea'), containsPair('seq', 4000000000001));
+      kept.unsureRead();
+      expect((await again()).unsure.value, isEmpty);
+    });
+  });
+
   test('only new and changed recipes are fetched, and deleted ones go', () {
     final kept = Kept();
     expect(kept.missing([{'id': 1, 'tag': 'a'}, {'id': 2, 'tag': 'b'}]), [1, 2]);

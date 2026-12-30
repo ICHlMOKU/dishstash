@@ -350,6 +350,58 @@ def test_a_failed_restore_sets_nobodys_sign_ins_aside(server, monkeypatch):
     assert place.exists()
 
 
+@pytest.mark.parametrize("fails", ["the swap", "writing the dates"])
+def test_an_undo_that_fails_leaves_every_date_as_it_was(server, monkeypatch, fails):
+    clock = Clock(monkeypatch)
+    empty = backup.make_backup("manual")
+    back = logins.path_for(person("back"), "instagram").parent
+    full = backup.make_backup("manual")
+    backup.restore(empty)
+    since = (back / logins.ABSENT).read_text()
+    stays = [logins.path_for(person(name), "instagram").parent for name in ("one", "two")]
+    clock.later(13)
+    note, noted = logins._note_absent, []
+
+    def half_way(place, when):
+        noted.append(place)
+        if len(noted) == 2:
+            (place / logins.ABSENT).write_text("")
+            raise OSError("no space left")
+        note(place, when)
+
+    with monkeypatch.context() as broken:
+        if fails == "the swap":
+            broken.setattr(backup, "_swap", lambda source: (_ for _ in ()).throw(backup.ImportProblem("no")))
+        else:
+            broken.setattr(logins, "_note_absent", half_way)
+        with pytest.raises((backup.ImportProblem, OSError)):
+            backup.restore(full)
+    assert (back / logins.ABSENT).read_text() == since and not any((place / logins.ABSENT).exists() for place in stays)
+    with monkeypatch.context() as stopped:  # the server stops after the restore, before the date is taken off
+        stopped.setattr(logins, "_absent_since", lambda place: 0.0)
+        backup.restore(full)
+    (back / logins.ABSENT).write_text(since)
+    clock.later(2)
+    backup._hourly()
+    assert back.exists() and not (back / logins.ABSENT).exists()  # it's there again, so it stays
+
+
+def test_a_date_goes_on_when_the_undo_failed(server, monkeypatch):
+    clock = Clock(monkeypatch)
+    empty = backup.make_backup("manual")
+    place = logins.path_for(person("later"), "instagram").parent
+    full = backup.make_backup("manual")
+    backup.restore(empty)
+    clock.later(13)
+    with monkeypatch.context() as broken:
+        broken.setattr(backup, "_swap", lambda source: (_ for _ in ()).throw(backup.ImportProblem("no")))
+        with pytest.raises(backup.ImportProblem):
+            backup.restore(full)
+    clock.later(2)
+    backup._hourly()
+    assert not place.exists()
+
+
 def test_what_1_34_set_aside_goes_by_the_time_it_gave_it(server, monkeypatch):
     clock = Clock(monkeypatch)
     for name, days in (("a" * 24, 15), ("b" * 24, 10)):
@@ -555,6 +607,59 @@ def test_the_one_who_restores_gets_an_answer(server, app_module):
     recipe("Gone")
     assert boss.post(f"/api/backups/{name}/restore").json() == {"ok": True, "reconnect": []}
     assert boss.get("/api/recipes").status_code == 401 and not db.all_rows("SELECT 1 FROM recipes")
+
+
+@pytest.mark.parametrize("way", ["picked", "a file"])
+@pytest.mark.parametrize("first_fails", [False, True])
+def test_a_second_restore_that_waited_for_the_first(server, app_module, monkeypatch, way, first_fails):
+    """Whoever asked for it is signed out by the first, and what it would undo isn't what was on their screen."""
+    empty = backup.make_backup("manual")
+    recipe("Only in the second")
+    full = backup.make_backup("manual")
+    one, two = client_of(app_module, 1), client_of(app_module, 1)
+    entered, queued = threading.Event(), threading.Event()
+    restore, inner, swap = backup.restore, backup._restore, backup._swap
+
+    def hold_the_first(path):
+        if path.name == empty.name:
+            entered.set()
+            assert queued.wait(10)
+        return inner(path)
+
+    def tell_of_the_second(path):
+        if path.name != empty.name:
+            queued.set()
+        return restore(path)
+
+    def once(source):
+        if first_fails and not source.execute("SELECT 1 FROM recipes").fetchone():
+            raise backup.ImportProblem("no")
+        swap(source)
+
+    monkeypatch.setattr(backup, "_restore", hold_the_first)
+    monkeypatch.setattr(backup, "restore", tell_of_the_second)
+    monkeypatch.setattr(backup, "_swap", once)
+    link = two.post("/api/backups/upload").json()["url"]
+
+    def second():
+        if way == "picked":
+            return two.post(f"/api/backups/{full.name}/restore")
+        return two.post(link, files={"file": ("dishstash.db", full.read_bytes())}, headers={"accept": "application/json"})
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(one.post, f"/api/backups/{empty.name}/restore")
+        assert entered.wait(10)
+        then = pool.submit(second)
+        first, then = first.result(timeout=20), then.result(timeout=20)
+    titles = [r["title"] for r in db.all_rows("SELECT title FROM recipes")]
+    kinds = [b["kind"] for b in backup.list_backups()]
+    if first_fails:  # nothing changed, so the second is as good as before
+        assert (first.status_code, then.status_code, titles) == (400, 200, ["Only in the second"])
+        return
+    assert (first.status_code, then.status_code, titles) == (200, 503, [])
+    assert then.headers["retry-after"] and kinds.count("before-restore") == 1 and "uploaded" not in kinds
+    assert client_of(app_module, 1).post(f"/api/backups/{full.name}/restore").status_code == 200  # signed in again
+    assert [r["title"] for r in db.all_rows("SELECT title FROM recipes")] == ["Only in the second"]
 
 
 class Waiting:

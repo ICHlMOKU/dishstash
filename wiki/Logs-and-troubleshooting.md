@@ -66,6 +66,7 @@ The phone keeps its last 1,000 lines. The server writes its log to `/data/logs/d
 | "A backup is being restored on the server" | It takes a few seconds. Try again then; you may have to sign in again. |
 | "This version of the app is too old to tick things off" | Update the app on that phone; ticking needs version 1.33 or newer. |
 | "Update your Dishstash server to tick things off" | The app is newer than the server. Update the Dishstash container. |
+| "Keep the app open until you're back online" on a grocery list | The phone couldn't save your ticks, most likely because it's full. They're sent when the connection is back, as long as the app stays open. Free some space. |
 | "Keep this page open until you're back online" on a grocery list | The browser has no room left, or keeps nothing (a private window). Your ticks are sent when the connection is back, as long as the page stays open. |
 | "A backup was restored while this was importing" | Save the link again. |
 | "Tick these again if you have them" on a grocery list | You ticked those without a connection in an older version, and it isn't certain which item they were for. Tick them again, then tap **OK**. |

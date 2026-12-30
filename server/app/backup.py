@@ -798,12 +798,8 @@ def _replace(source: sqlite3.Connection, lasting: bool) -> tuple[Path, list[str]
     # what was numbered since the backup was made was seen by phones and browsers: those numbers aren't given again
     for table, last in db.highest(db.conn()).items():
         source.execute("INSERT INTO numbers (name, last) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET last = MAX(last, excluded.last)", (table, last))
-    logins.set_aside({r[0] for r in source.execute("SELECT uid FROM users")})
-    try:
+    with logins.set_aside({r[0] for r in source.execute("SELECT uid FROM users")}):
         _swap(source)
-    except BaseException:
-        logins.set_aside()
-        raise
     db.replaced()
     try:
         shopping.tidy_lists()  # one from an older version has the grocery lists as that wrote them

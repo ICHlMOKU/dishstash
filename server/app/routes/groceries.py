@@ -36,6 +36,7 @@ class ItemUpdate(BaseModel):
     # which phone or browser ticked it and the number of the tick, which only goes up: a slow one can arrive after a newer one
     device: str | None = Field(None, max_length=64)
     seq: int | None = Field(None, ge=1, lt=2**53)
+    old: bool = False  # from a version that gave ticks no number: its number is about when it was made
     name: str | None = None
     amount: str | None = None
     category: str | None = None
@@ -344,6 +345,8 @@ def _newest(user_id: int, uid: str, body: ItemUpdate) -> bool:
     order; between two shoppers the one that arrives last counts. A version before 1.35 doesn't say."""
     if not body.device or body.seq is None:
         return True
+    if body.old and db.one("SELECT 1 FROM ticks WHERE user_id = ? AND item = ? AND seq >= ? AND device <> ?", (user_id, uid, body.seq, body.device)):
+        return False  # a browser that can't save has another name every time, so for these every tick of this person since counts
     return db.execute("INSERT INTO ticks (user_id, device, item, seq) VALUES (?, ?, ?, ?) ON CONFLICT(user_id, device, item) "
                       "DO UPDATE SET seq = excluded.seq WHERE excluded.seq > seq", (user_id, body.device, uid, body.seq)).rowcount > 0
 

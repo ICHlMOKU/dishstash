@@ -35,6 +35,10 @@ export const remember = {
   drop(key) {
     try { localStorage.removeItem(key); return true; } catch { return false; }
   },
+  /** Every key that begins with this. */
+  keys(start) {
+    try { return Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)).filter((key) => key?.startsWith(start)); } catch { return []; }
+  },
 };
 
 /** Something couldn't be done, with a message for the person. */
