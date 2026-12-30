@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:dishstash/api/api.dart';
 import 'package:dishstash/api/models.dart';
@@ -233,7 +234,7 @@ void main() {
     final (state, sent) = ticking([http.Response('{}', 503), http.Response('{}', 200), http.Response('{"detail": "That item was removed."}', 404)]);
     await state.kept.clear();
     final milk = GroceryItem(id: 5, uid: 'aaa', name: 'Milk', amount: '', category: 'Other', checked: true, recipeTitle: '');
-    expect(await state.tick(1, milk), TickSent.noConnection);
+    expect(await state.tick(1, milk), TickSent.noAnswer);
     expect(state.kept.waiting.value, 1);
     state.kept.reached();
     await state.sendTicks();
@@ -360,6 +361,29 @@ void main() {
       expect(jsonDecode(file.readAsStringSync()), isA<Map<String, dynamic>>());
     });
 
+    test('one made by a clock that was ahead: the next one is still above it, also after the app was opened again', () async {
+      for (final (restart, sentFirst, full) in [(false, true, false), (true, true, false), (true, false, false), (true, true, true), (true, false, true)]) {
+        File('${folder.path}/ticks.json')
+          ..writeAsStringSync('[{"list": 1, "item": 5, "checked": true, "uid": "aaa", "was": "Milk"}]')
+          ..setLastModifiedSync(time.add(const Duration(minutes: 1)));
+        final inTheWay = Directory('${folder.path}/ticks.json.new');
+        if (full) inTheWay.createSync();
+        var kept = await again();
+        if (sentFirst) await waiting(kept, TickSent.done);
+        if (restart) kept = await again();
+        final newer = kept.tick(1, 5, false, uid: 'aaa', name: 'Milk');
+        expect(newer['seq'] as int, greaterThan(time.add(const Duration(minutes: 1)).millisecondsSinceEpoch), reason: '$restart $sentFirst $full');
+        if (full) inTheWay.deleteSync();
+        File('${folder.path}/ticks.json').deleteSync();
+      }
+    });
+
+    test('days in which everything goes wrong at random end with what was picked last', () async {
+      for (var seed = 1; seed <= 1500; seed++) {
+        await _day(seed, folder, (to) => time = to);
+      }
+    }, timeout: const Timeout(Duration(minutes: 4)));
+
     test('the three files of 1.35 become one', () async {
       File('${folder.path}/ticks.json').writeAsStringSync('[{"list": 1, "item": 5, "checked": true, "uid": "aaa", "was": "Milk", "device": "d", "seq": 7}]');
       File('${folder.path}/device.json').writeAsStringSync('{"device": "d", "seq": 4000000000000}');
@@ -372,6 +396,50 @@ void main() {
     });
   });
 
+  test("one that never gets an answer doesn't hold up the others, and isn't asked for again and again", () async {
+    for (final how in [TickSent.noAnswer, TickSent.trouble]) {
+      final kept = Kept()
+        ..tick(1, 5, true, uid: 'aaa', name: 'Milk')
+        ..tick(1, 6, true, uid: 'bbb', name: 'Tea');
+      final sent = <Object?>[];
+      for (var i = 0; i < 10; i++) {
+        // as when something else is answered ten times
+        await kept.sendTicks((tick) async {
+          sent.add(tick['was']);
+          return tick['item'] == 5 ? how : TickSent.done;
+        });
+      }
+      expect((sent.where((name) => name == 'Tea').length, sent.length <= 3, kept.waiting.value), (1, true, 1), reason: '$how $sent');
+      kept.tick(1, 5, false, uid: 'aaa', name: 'Milk');
+      final last = <Object?>[];
+      await kept.sendTicks((tick) async {
+        last.add(tick['checked']);
+        return TickSent.done;
+      });
+      expect((last.single, kept.waiting.value), (false, 0), reason: 'a newer one took its place');
+      // when it's everything, it stops at the second
+      sent.clear();
+      for (var item = 1; item < 8; item++) {
+        kept.tick(1, item, true, uid: 'u$item', name: 'thing $item');
+      }
+      for (var i = 0; i < 10; i++) {
+        await kept.sendTicks((tick) async {
+          sent.add(tick['was']);
+          return TickSent.trouble;
+        });
+      }
+      expect(sent.length, 2);
+      await kept.clear();
+    }
+  });
+
+  test('what 1.34 left and was ticked on something else too: the person looks', () async {
+    final kept = Kept()..tick(1, 5, true, uid: 'aaa', name: 'Milk');
+    await kept.sendTicks((_) async => TickSent.unsure);
+    expect((kept.waiting.value, kept.unsure.value.single), (0, 'Milk'));
+    await kept.clear();
+  });
+
   test('only new and changed recipes are fetched, and deleted ones go', () {
     final kept = Kept();
     expect(kept.missing([{'id': 1, 'tag': 'a'}, {'id': 2, 'tag': 'b'}]), [1, 2]);
@@ -380,4 +448,149 @@ void main() {
     expect(kept.missing([{'id': 2, 'tag': 'b'}]), isEmpty);
     expect(kept.recipeCount, 1);
   });
+}
+
+/// A day of shopping in which everything goes wrong at random: no answer, an answer that gets lost, a tick that arrives much later, a
+/// server in trouble, a phone that is full, the app stopped and opened again, a clock that is put back. In the end, with all well
+/// again, the server has what was picked last, nothing waits, and it wasn't asked again and again. The web page has the
+/// same in server/tests/web/ticks_random.mjs.
+Future<void> _day(int seed, Directory folder, void Function(DateTime) setTime) async {
+  final roll = Random(seed);
+  bool chance(double p) => roll.nextDouble() < p;
+  T one<T>(List<T> list) => list[roll.nextInt(list.length)];
+  final story = <String>[];
+  for (final left in folder.listSync()) {
+    left.deleteSync(recursive: true);
+  }
+  var time = DateTime.utc(2026, 12, 1);
+  setTime(time);
+  void later(Duration by) => setTime(time = time.add(by));
+  // when it forgets how far it counted and its clock is put back too, nobody can tell what was later
+  final both = seed % 4 == 0, clocks = both || seed % 4 == 1, fills = both || !clocks;
+  final has = <int, bool>{}, latest = <String, int>{};
+  var asked = 0, well = false, bad = 0.5;
+
+  // the server's rule, as in routes/groceries.py
+  TickSent arrive(Map<String, dynamic> t) {
+    final item = t['item'] as int, seq = t['seq'] as int, key = '$item ${t['device']}';
+    if (seq <= (latest[key] ?? 0)) return TickSent.newer(latest[key]!, has[item] ?? false);
+    final others = [
+      for (final MapEntry(key: name, value: n) in latest.entries)
+        if (name.startsWith('$item ') && name != key) n,
+    ];
+    if (t['old'] == true && others.contains(seq)) return TickSent.done;
+    if (t['old'] == true && others.isNotEmpty && (has[item] ?? false) != t['checked']) return TickSent.unsure;
+    latest[key] = seq;
+    has[item] = t['checked'] as bool;
+    return TickSent.done;
+  }
+
+  final underWay = <Map<String, dynamic>>[];
+  Future<TickSent> send(Map<String, dynamic> tick) async {
+    asked++;
+    final t = Map.of(tick);
+    await Future<void>.value();
+    if (well || !chance(bad)) return arrive(t);
+    final how = one(['lost', 'lost', 'answer lost', 'late', 'late', 'trouble', 'busy']);
+    story.add('  ${t['item']} ${t['checked']} #${t['seq']}: $how');
+    if (how == 'answer lost') arrive(t);
+    if (how == 'late') underWay.add(t);
+    return switch (how) {
+      'trouble' => TickSent.trouble,
+      'busy' => const TickSent.later(Duration(seconds: 20)),
+      _ => TickSent.noAnswer,
+    };
+  }
+
+  final wanted = <int, ({bool checked, bool unsaved})>{}, given = <int>{};
+  if (chance(0.3)) {
+    final left = [1, 2, 3].where((_) => chance(0.6)).toList();
+    final ahead = clocks ? one(const [Duration.zero, Duration(minutes: 1), Duration(hours: 1)]) : const Duration(seconds: -5);
+    File('${folder.path}/ticks.json')
+      ..writeAsStringSync(jsonEncode([
+        for (final item in left) {'list': 7, 'item': item, 'uid': 'uid$item', 'was': 'thing $item', 'checked': true},
+      ]))
+      ..setLastModifiedSync(time.add(ahead));
+    story.add('1.34 left $left, clock ahead $ahead');
+    for (final item in left) {
+      wanted[item] = (checked: true, unsaved: false);
+    }
+  }
+  final inTheWay = Directory('${folder.path}/ticks.json.new');
+  Future<Kept> open() async {
+    final kept = Kept()..directory = folder;
+    await kept.load();
+    return kept;
+  }
+
+  // the app is stopped: what is on the disk stays as it is
+  Future<void> stop(Kept kept) async {
+    kept.directory = null;
+    await kept.clear();
+  }
+
+  var kept = await open();
+  for (var step = 0; step < 30; step++) {
+    later(Duration(milliseconds: 1 + roll.nextInt(3000)));
+    final what = roll.nextDouble();
+    if (what < 0.45) {
+      final item = one([1, 2, 3]);
+      final checked = chance(0.5), full = inTheWay.existsSync();
+      story.add('picks $item $checked${full ? ' (full)' : ''}');
+      final going = kept.deliver(kept.tick(7, item, checked, uid: 'uid$item', name: 'thing $item'), send);
+      wanted[item] = (checked: checked, unsaved: full);
+      given.remove(item);
+      if (chance(0.7)) await going; // or something else happens meanwhile
+    } else if (what < 0.65) {
+      later(one(const [Duration.zero, Duration(seconds: 16), Duration(minutes: 2), Duration(minutes: 10)]));
+      await kept.sendTicks(send);
+    } else if (what < 0.75 && underWay.isNotEmpty) {
+      arrive(underWay.removeAt(roll.nextInt(underWay.length)));
+    } else if (what < 0.86) {
+      story.add('stopped');
+      await stop(kept);
+      for (final MapEntry(key: item, value: pick) in wanted.entries) {
+        if (pick.unsaved) given.add(item); // it said to keep the app open
+      }
+      kept = await open();
+    } else if (what < 0.93 && fills) {
+      if (inTheWay.existsSync()) {
+        story.add('room again');
+        inTheWay.deleteSync();
+        await kept.sendTicks(send);
+        final saved = await open();
+        final there = saved.waiting.value;
+        await stop(saved);
+        if (there == kept.waiting.value) wanted.updateAll((_, pick) => (checked: pick.checked, unsaved: false));
+      } else {
+        story.add('full');
+        inTheWay.createSync();
+      }
+    } else if (clocks) {
+      story.add('clock put back');
+      later(one(const [Duration(minutes: -1), Duration(days: -1)]));
+    }
+    if (chance(0.1)) bad = one([0, 0.5, 1]);
+  }
+  // all is well again
+  well = true;
+  if (inTheWay.existsSync()) inTheWay.deleteSync();
+  for (var i = 0; i < 8; i++) {
+    await kept.sendTicks(send);
+    later(const Duration(minutes: 6));
+  }
+  final look = kept.unsure.value.toSet();
+  await stop(kept);
+  kept = await open();
+  await kept.sendTicks(send);
+  while (underWay.isNotEmpty) {
+    arrive(underWay.removeAt(roll.nextInt(underWay.length)));
+  }
+  final wrong = [
+    if (!both)
+      for (final MapEntry(key: item, value: pick) in wanted.entries)
+        if (!given.contains(item) && (has[item] ?? false) != pick.checked && !look.contains('thing $item')) '$item should be ${pick.checked}',
+  ];
+  expect((wrong.join(', '), kept.waiting.value, asked < 150), ('', 0, true), reason: 'day $seed, asked $asked\n${story.join('\n')}');
+  await stop(kept);
 }
