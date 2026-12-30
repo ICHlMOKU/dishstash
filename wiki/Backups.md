@@ -33,7 +33,8 @@ Settings → **Backups**.
 - **With cloud storage connected for the server** ([Storage](Storage)), each copy goes there too (in `backups/`, counted toward your limit), so a dead disk loses nothing.
 - **Back up now** makes a copy straight away.
 - Tap a backup to **Restore** it (the server goes back to how it was then; what changed since is lost, and the state before is backed up first, so you can undo it) or to **Download** it to the phone. After a restore **everyone signs in again**, and the server keeps the AI keys, storage secret and storage sign-ins it has now.
-- **People's own keys and sign-ins** (their own AI keys, their Google Drive, Dropbox or OneDrive, Instagram, TikTok and Facebook) stay with them after a restore. Who is only in the backup, or was removed since, connects theirs again; the message after the restore says who. With a backup from before 1.33 that is also anyone who changed their password since it was made.
+- **People's own keys and sign-ins** (their own AI keys, their Google Drive, Dropbox or OneDrive, Instagram, TikTok and Facebook) stay with them after a restore. Who is only in the backup, or was removed since, connects theirs again; the message after the restore says who. With a backup from before 1.33 that is also anyone who changed their password since it was made. The Instagram, TikTok and Facebook sign-ins of someone who isn't in the backup are kept for two weeks, so undoing the restore brings them back.
+- **If a restore fails, nothing changes:** the server goes back to how it was, sign-ins and keys included, and says so. Settings → Logs says why.
 - **Restore from a file**: pick a backup you downloaded (`dishstash-….db`). Everything on the server is replaced by it.
 
 Photos and videos are files, not part of these backups: keep them in cloud storage, or keep the server's data folder (and `/videos`) on a disk that is backed up. Backups are also in the server's data folder, under `backups/`.

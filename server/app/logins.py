@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import contextvars
 import logging
+import os
 import shutil
+import time
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -32,10 +34,17 @@ def folder() -> Path:
     return path
 
 
+def _place(user_id: int) -> Path:
+    """An account's own folder, named after its uid. Its number wouldn't do: in a backup that is put back, that can be somebody
+    else, and then these files would be theirs. This way they need no moving, whatever happens to the database."""
+    row = db.one("SELECT uid FROM users WHERE id = ?", (user_id,))
+    return folder() / (row["uid"] if row is not None else "nobody")
+
+
 def path_for(user_id: int, platform: str) -> Path:
     if platform not in PLATFORMS:
         raise ValueError(platform)
-    return folder() / str(int(user_id)) / f"{platform}_cookies.txt"
+    return _place(user_id) / f"{platform}_cookies.txt"
 
 
 def has(user_id: int, platform: str) -> bool:
@@ -44,6 +53,8 @@ def has(user_id: int, platform: str) -> bool:
 
 def save(user_id: int, platform: str, text: str) -> None:
     path = path_for(user_id, platform)
+    if path.parent.name == "nobody":
+        raise ValueError("that account is gone")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.parent.chmod(0o700)
     db.private_file(path).write_text(text, encoding="utf-8")  # a live sign-in: only the server may read it
@@ -53,19 +64,34 @@ def forget(user_id: int, platform: str) -> None:
     path_for(user_id, platform).unlink(missing_ok=True)
 
 
-def forget_all(user_id: int) -> None:
-    shutil.rmtree(folder() / str(int(user_id)), ignore_errors=True)
+def forget_all(uid: str) -> None:
+    """After an account was deleted: its uid, as there is no one to look it up for any more."""
+    if uid:
+        shutil.rmtree(folder() / uid, ignore_errors=True)
 
 
-def keep_only(user_ids: set[int]) -> list[int]:
-    """After a restore the same number can be somebody else: only the sign-ins of these people stay. Returns whose went."""
-    gone = []
+def owners() -> set[str]:
+    """The uids that have a sign-in here."""
+    return {place.name for place in folder().iterdir() if place.is_dir() and any(place.iterdir())}
+
+
+KEPT_DAYS = 14
+
+
+def set_aside() -> None:
+    """After a restore: the sign-ins of accounts that aren't in the backup. Nobody can use them, and they stay two weeks for
+    when the restore is undone."""
+    here = {row["uid"] for row in db.all_rows("SELECT uid FROM users")}
+    for uid in owners() - here:
+        os.utime(folder() / uid)
+
+
+def tidy() -> None:
+    here = {row["uid"] for row in db.all_rows("SELECT uid FROM users")}
     for place in folder().iterdir():
-        if place.is_dir() and place.name.isdigit() and int(place.name) not in user_ids:
-            if any(place.iterdir()):
-                gone.append(int(place.name))
+        if place.is_dir() and place.name not in here and time.time() - place.stat().st_mtime > KEPT_DAYS * 86400:
             shutil.rmtree(place, ignore_errors=True)
-    return gone
+            log.info("Deleted the sign-ins of an account that is gone")
 
 
 def shared() -> bool:
@@ -115,7 +141,17 @@ def used_shared() -> tuple:
 
 
 def migrate() -> None:
-    """Before sign-ins were per person there was one file per site: it was the admin's, so it becomes theirs."""
+    """At start: the files of older versions go where they are now. Before sign-ins were per person there was one file per site: it
+    was the admin's, so it becomes theirs."""
+    for place in folder().iterdir():  # until 1.33 the folders had the account's number
+        if place.is_dir() and place.name.isdigit() and len(place.name) < 20:
+            row = db.one("SELECT uid FROM users WHERE id = ?", (int(place.name),))
+            if row is None:
+                shutil.rmtree(place, ignore_errors=True)
+            elif not (folder() / row["uid"]).exists():
+                place.rename(folder() / row["uid"])
+            else:
+                shutil.rmtree(place, ignore_errors=True)
     admin = _admin_id()
     for platform in PLATFORMS:
         old = db.DATA_DIR / f"{platform}_cookies.txt"

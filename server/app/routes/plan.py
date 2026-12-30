@@ -96,7 +96,7 @@ def add_entry(body: PlanBody, user=Depends(auth.current_user)):
     elif not body.note.strip():
         raise HTTPException(400, "Pick a recipe or type a meal.")
     cursor = db.execute(
-        "INSERT INTO meal_plan (user_id, day, slot, recipe_id, note, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+        f"INSERT INTO meal_plan (id, user_id, day, slot, recipe_id, note, created_at) VALUES ({db.next_id('meal_plan')}, ?, ?, ?, ?, ?, ?)",
         (user["id"], _day(body.day), _slot(body.slot), body.recipe_id or None, body.note.strip()[:200], db.now()),
     )
     return {"id": cursor.lastrowid}
@@ -161,7 +161,7 @@ def add_many(body: ManyBody, user=Depends(auth.current_user)):
         store.get_visible_recipe(meal.recipe_id, user["id"])
         rows.append((user["id"], _day(meal.day), _slot(meal.slot), meal.recipe_id, "", db.now()))
     with db.transaction():
-        ids = [db.execute("INSERT INTO meal_plan (user_id, day, slot, recipe_id, note, created_at) VALUES (?, ?, ?, ?, ?, ?)", row).lastrowid for row in rows]
+        ids = [db.execute(f"INSERT INTO meal_plan (id, user_id, day, slot, recipe_id, note, created_at) VALUES ({db.next_id('meal_plan')}, ?, ?, ?, ?, ?, ?)", row).lastrowid for row in rows]
     return {"ids": ids}
 
 

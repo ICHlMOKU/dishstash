@@ -677,7 +677,7 @@ def test_an_ai_that_fails_later_costs_nothing(two, monkeypatch):
             assert quota.ai_used_today(mina.id) == 0, address
     # and what somebody else already started isn't paid for twice
     given = []
-    monkeypatch.setitem(nutrition._jobs, recipe, {"status": "working", "message": ""})
+    monkeypatch.setitem(nutrition._jobs, nutrition._uid(recipe), {"status": "working", "message": ""})
     nutrition.start(recipe, {}, mina.id, lambda: given.append(1))
     assert given == [1]
 

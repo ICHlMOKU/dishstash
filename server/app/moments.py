@@ -209,33 +209,41 @@ def shown(row) -> list[dict | None] | None:
 # --- in the background, one video at a time: listening takes the whole processor ----------------------------------
 
 _line = ThreadPoolExecutor(max_workers=1, thread_name_prefix="moments")
-_jobs: dict[int, dict] = {}
+_jobs: dict[str, dict] = {}  # by the recipe's uid
 _jobs_lock = threading.Lock()
 
 
-def status(recipe_id: int) -> dict:
-    with _jobs_lock:
-        return dict(_jobs.get(recipe_id) or {"status": "idle", "message": ""})
+def _uid(recipe_id: int) -> str:
+    row = db.one("SELECT uid FROM recipes WHERE id = ?", (recipe_id,))
+    return row["uid"] if row is not None else ""
 
 
-def start(recipe_id: int, user_id: int, refund=lambda: None) -> dict:
-    """[refund] is called when nothing comes of it, or somebody else's is already on its way."""
+def status(recipe_id: int, uid: str | None = None) -> dict:
+    uid = uid or _uid(recipe_id)
     with _jobs_lock:
-        going = dict(_jobs.get(recipe_id) or {})
+        return dict(_jobs.get(uid) or {"status": "idle", "message": ""})
+
+
+def start(recipe_id: int, user_id: int, refund=lambda: None, asked: tuple | None = None, uid: str | None = None) -> dict:
+    """[refund] is called when nothing comes of it, or somebody else's is already on its way. [asked] and [uid]: with whose AI, and
+    for which recipe exactly; what is under its number when the work's turn comes can be another one."""
+    uid, asked = uid or _uid(recipe_id), asked or ai_providers.asked_by(user_id)
+    with _jobs_lock:
+        going = dict(_jobs.get(uid) or {})
         if going.get("status") != "working":
-            _jobs[recipe_id] = {"status": "working", "message": ""}
+            _jobs[uid] = {"status": "working", "message": ""}
     if going.get("status") == "working":
         refund()
         return going
-    _line.submit(_run_for, logbook.current_task(), recipe_id, user_id, refund, ai_providers.asked_by(user_id))
-    return status(recipe_id)
+    _line.submit(_run_for, logbook.current_task(), recipe_id, user_id, refund, asked, uid)
+    return status(recipe_id, uid)
 
 
-def _done(recipe_id: int, state: str, message: str = "") -> None:
+def _done(uid: str, state: str, message: str = "") -> None:
     with _jobs_lock:
         for old in [key for key, job in _jobs.items() if job["status"] != "working"][:-200]:
             del _jobs[old]  # only the last ones are asked about
-        _jobs[recipe_id] = {"status": state, "message": message}
+        _jobs[uid] = {"status": state, "message": message}
 
 
 def _run_for(task: str, *what) -> None:
@@ -243,33 +251,34 @@ def _run_for(task: str, *what) -> None:
         _run(*what)
 
 
-def _run(recipe_id: int, user_id: int, refund=lambda: None, asked: tuple | None = None) -> None:
+def _run(recipe_id: int, user_id: int, refund=lambda: None, asked: tuple | None = None, uid: str | None = None) -> None:
     from . import subtitles
 
-    began, row = time.monotonic(), None
+    began, row, uid = time.monotonic(), None, uid or _uid(recipe_id)
     try:
-        row = db.one("SELECT title, video, steps FROM recipes WHERE id = ?", (recipe_id,))
+        row = db.one("SELECT title, video, steps FROM recipes WHERE id = ? AND uid = ?", (recipe_id, uid))
         steps = [step["text"] for step in json.loads(row["steps"] or "[]")] if row else []
         if not row or not row["video"] or not steps:
             refund()
-            _done(recipe_id, "failed", "This recipe has no video or no steps.")
+            _done(uid, "failed", "This recipe has no video or no steps.")
             return
         with ai_providers.acting_for(user_id, asked):
             moments = work_out(row["title"], steps, row["video"])
-        db.execute("UPDATE recipes SET step_moments = ? WHERE id = ? AND video = ?",
-                   (json.dumps({"video": row["video"], "steps": steps, "moments": moments}), recipe_id, row["video"]))
+        if not db.execute("UPDATE recipes SET step_moments = ? WHERE id = ? AND uid = ? AND video = ?",
+                          (json.dumps({"video": row["video"], "steps": steps, "moments": moments}), recipe_id, uid, row["video"])).rowcount:
+            raise ai.AIUnavailable("The recipe or its video was deleted meanwhile.")
         count = sum(1 for moment in moments if moment)
         log.info("Found %s of %s steps in the video of \"%s\" (recipe %s) in %.1f s\n%s", count, len(steps), row["title"], recipe_id,
                  time.monotonic() - began, " · ".join(f"{i}: {m['at']:.0f} s" if m else f"{i}: not shown" for i, m in enumerate(moments, 1)))
-        _done(recipe_id, "done", "" if count else "The steps couldn't be found in this video.")
+        _done(uid, "done", "" if count else "The steps couldn't be found in this video.")
     except ai.AIUnavailable as exc:
         log.warning("The steps of recipe %s weren't found in its video: %s", recipe_id, exc)
         refund()
-        _done(recipe_id, "failed", str(exc))
+        _done(uid, "failed", str(exc))
     except Exception as exc:  # a bug must not leave the app waiting forever
         log.exception("Finding the steps of recipe %s in its video failed", recipe_id)
         refund()
-        _done(recipe_id, "failed", f"Couldn't look through the video ({exc.__class__.__name__}).")
+        _done(uid, "failed", f"Couldn't look through the video ({exc.__class__.__name__}).")
     finally:
         if row is not None and row["video"]:
             subtitles.forget_if_gone(row["video"])

@@ -139,23 +139,31 @@ def editing(user: dict):
     return _use(None if user["is_admin"] else user["id"], False)
 
 
+def _person(user_id: int) -> tuple[str, str, bool]:
+    """Who it is, whose AIs they use and whether they may use the server's, all read at one moment."""
+    row = db.one("SELECT uid, is_admin, ai_source, ai_allowed FROM users WHERE id = ?", (user_id,))
+    if row is None:
+        return "", "server", True
+    own = not row["is_admin"] and row["ai_source"] == "own"
+    return row["uid"], "own" if own else "server", bool(row["is_admin"] or row["ai_allowed"])
+
+
 def asked_by(user_id: int) -> tuple[str, str]:
-    """Who asks, and with whose AI, for work that waits its turn: acting_for() checks it's still so when its turn comes."""
-    row = db.one("SELECT uid FROM users WHERE id = ?", (user_id,))
-    return (row["uid"] if row is not None else "", source_of(user_id))
+    """Who asks, and with whose AI. What is decided by it (who may see the answer) and the work itself both go by this one
+    reading: hand it to acting_for() when the work begins."""
+    return _person(user_id)[:2]
 
 
 def acting_for(user_id: int | None, asked: tuple[str, str] | None = None):
     """While working for this person: their own AIs, the server's, or none when the admin turned it off for them. It stays
-    the same for all of the work, whatever is switched meanwhile. With [asked], work is refused when they switched to other
-    AIs before it began: who may see what comes of it was decided by whose AI it was going to be."""
+    the same for all of the work, whatever is switched meanwhile; own_keys() says which it is. With [asked], work is refused
+    when that isn't who and what it was asked with."""
     if user_id is None:
         return _use(None, False)
-    if asked is not None and asked_by(user_id) != asked:
+    uid, source, may = _person(user_id)
+    if asked is not None and (uid, source) != asked:
         raise AIUnavailable("The AI settings were changed meanwhile. Try again.")
-    if source_of(user_id) == "own":
-        return _use(user_id, False)
-    return _use(None, not allowed(user_id))
+    return _use(user_id, False) if source == "own" else _use(None, not may)
 
 
 def blocked() -> bool:

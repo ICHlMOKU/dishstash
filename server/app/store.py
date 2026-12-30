@@ -244,9 +244,9 @@ def insert_recipe(user_id: int, data: dict, image: str | None = None) -> int:
     if kind not in categories.NAMES or how not in ("you", "title", "guess"):
         kind, how = categories.work_out(values["title"], json.loads(values["ingredients"]), kind)
     cursor = db.execute(
-        "INSERT INTO recipes (owner_id, title, description, image, video, source_url, source_kind, author, servings, "
+        "INSERT INTO recipes (id, owner_id, title, description, image, video, source_url, source_kind, author, servings, "
         "yields_text, prep_minutes, cook_minutes, total_minutes, ingredients, steps, nutrition, notes, category, category_from, diets, diets_from, diets_ai, created_at, updated_at) "
-        "VALUES (:owner, :title, :description, :image, :video, :source_url, :source_kind, :author, :servings, :yields_text, "
+        f"VALUES ({db.next_id('recipes')}, :owner, :title, :description, :image, :video, :source_url, :source_kind, :author, :servings, :yields_text, "
         ":prep_minutes, :cook_minutes, :total_minutes, :ingredients, :steps, :nutrition, :notes, :category, :category_from, :diets, :diets_from, :diets_ai, :stamp, :stamp)",
         {**values, "owner": user_id, "image": image, "video": video, "stamp": stamp,
          "category": kind, "category_from": how,

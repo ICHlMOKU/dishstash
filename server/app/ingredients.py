@@ -322,10 +322,11 @@ def to_grocery(text: str, factor: float | Fraction = 1) -> GroceryLine:
 
 
 def merge_amounts(existing_amount: str, new: GroceryLine) -> str | None:
-    """Add a new amount onto an existing grocery amount when the units match."""
-    if new.quantity is None:
-        return existing_amount if existing_amount else None
-    if not existing_amount:
+    """Add a new amount onto an existing grocery amount when the units match. "" when neither says how much. None when they
+    can't be one: another unit, or only one of them says how much. Then "1 cup" would look like enough for both."""
+    if not existing_amount and not new.amount:
+        return ""
+    if not existing_amount or new.quantity is None:
         return None
     current = parse_ingredient(existing_amount + " x")
     if current.low is None or current.unit != new.unit:

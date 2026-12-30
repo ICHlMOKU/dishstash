@@ -9,6 +9,7 @@ import '../state/app_state.dart';
 import '../theme.dart';
 import '../util/foreground.dart';
 import '../util/format.dart';
+import '../util/kept.dart';
 import '../widgets/common.dart';
 import '../widgets/pantry_sheet.dart';
 import '../widgets/people_sheet.dart';
@@ -112,7 +113,7 @@ class _GroceriesTabState extends State<GroceriesTab> with WidgetsBindingObserver
       if (!mounted || id != _listId) return;
       if (quiet && ticked != _ticked) return; // something was ticked meanwhile: this is older than what's on the screen
       final detail = GroceryListDetail.fromJson(Map<String, dynamic>.from(data as Map));
-      if (quiet && _list != null && _list!.id == detail.id && _list!.updatedAt == detail.updatedAt) return;
+      if (quiet && _list != null && _list!.id == detail.id && _list!.version == detail.version) return;
       setState(() {
         _list = detail;
         _error = null;
@@ -146,28 +147,15 @@ class _GroceriesTabState extends State<GroceriesTab> with WidgetsBindingObserver
 
   Future<void> _toggle(GroceryItem item) async {
     final state = AppScope.read(context);
-    final api = state.api;
     final list = _listId;
+    if (list == null) return;
     _ticked++;
     setState(() => item.checked = !item.checked);
-    if (list != null && state.kept.offline.value) {
-      state.kept.tick(list, item.id, item.checked, uid: item.uid, name: item.name); // sent when the server is back
-      return;
-    }
-    if (list != null) state.kept.ticked(list, item.id);
-    try {
-      await api.put('/api/lists/$list/items/${item.id}', {'checked': item.checked, 'uid': item.uid});
-      _ticked++;
-      await _refresh(quiet: true);
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      if (e.unreachable && list != null) {
-        state.kept.tick(list, item.id, item.checked, uid: item.uid, name: item.name);
-        return;
-      }
-      setState(() => item.checked = !item.checked);
-      showError(context, e);
-    }
+    final went = await state.tick(list, item);
+    _ticked++;
+    if (!mounted) return;
+    if (went == TickSent.gone) showMessage(context, '${item.name} was changed or removed meanwhile.');
+    if (went == TickSent.done || went == TickSent.gone) await _refresh(quiet: went == TickSent.done);
   }
 
   Future<void> _delete(GroceryItem item) async {
@@ -360,6 +348,10 @@ class _GroceriesTabState extends State<GroceriesTab> with WidgetsBindingObserver
                   suffix: IconButton(icon: const Icon(Icons.arrow_upward), tooltip: 'Add', onPressed: _addItem),
                 ),
               ),
+            ),
+            ValueListenableBuilder(
+              valueListenable: AppScope.of(context).kept.unsure,
+              builder: (context, names, _) => names.isEmpty ? const SizedBox.shrink() : _Unsure(names: names, onRead: AppScope.read(context).kept.unsureRead),
             ),
             Expanded(child: _body(theme, list)),
           ],
@@ -602,6 +594,33 @@ class _SectionLabel extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 18, 12, 4),
       child: Text('$text  ·  $count', style: theme.textTheme.titleMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+    );
+  }
+}
+
+/// Ticks from before an update that can't be matched for sure: the person looks at them again.
+class _Unsure extends StatelessWidget {
+  const _Unsure({required this.names, required this.onRead});
+
+  final List<String> names;
+  final VoidCallback onRead;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      key: const ValueKey('ticks-unsure'),
+      margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+      padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
+      decoration: BoxDecoration(color: theme.colorScheme.surfaceContainerHigh, borderRadius: BorderRadius.circular(16)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Tick these again if you have them: ${names.join(', ')}.', style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700)),
+          Text('You ticked them without a connection, before Dishstash was updated.', style: theme.textTheme.bodySmall),
+          Align(alignment: Alignment.centerRight, child: TextButton(onPressed: onRead, child: const Text('OK'))),
+        ],
+      ),
     );
   }
 }

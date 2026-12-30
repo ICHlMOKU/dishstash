@@ -155,8 +155,9 @@ def delete_user(user_id: int, user=Depends(auth.admin_user)):
         cloud.release_store(f"user:{user_id}")
     except cloud.CloudError as exc:
         raise HTTPException(503, str(exc)) from exc
+    gone = db.one("SELECT uid FROM users WHERE id = ?", (user_id,))
     db.execute("DELETE FROM users WHERE id = ?", (user_id,))
-    logins.forget_all(user_id)
+    logins.forget_all(gone["uid"] if gone else "")
     removed = 0
     for row in files:
         if row["image"] and not db.one("SELECT 1 FROM recipes WHERE image = ?", (row["image"],)):

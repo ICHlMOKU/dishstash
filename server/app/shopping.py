@@ -205,17 +205,30 @@ def dishes_of(item, title: str | None = None) -> list[dict]:
     return [{"id": None, "title": t} for t in said.split(", ") if t]
 
 
+def sure(dishes: list[dict], since: str) -> list[dict]:
+    """Dishes of before 1.33 say only the recipe's number, which could be given to another recipe after the first was deleted.
+    When the recipe with that number is older than the thing on the list ([since]), it's the one that was meant and gets its
+    uid here. Otherwise nobody knows: then the dish keeps its name, and its number means nothing any more."""
+    unsure = {int(d["id"]) for d in dishes if d["id"] and not d.get("uid")}
+    if not unsure:
+        return dishes
+    uids = {row["id"]: row["uid"] for row in db.all_rows(
+        f"SELECT id, uid FROM recipes WHERE id IN ({','.join(map(str, unsure))}) AND created_at < ?", (since,))}
+    return [d if d.get("uid") or not d["id"] else {"id": d["id"], "title": d["title"], "uid": uids[d["id"]]} if d["id"] in uids
+            else {"id": None, "title": d["title"]} for d in dishes]
+
+
 def same_dish(one: dict, other: dict) -> bool:
-    """A recipe's number is given to another one after it was deleted; its uid isn't. Dishes of before 1.33 have none."""
-    if one["id"] and other["id"]:
-        return one["id"] == other["id"] and (not one.get("uid") or not other.get("uid") or one["uid"] == other["uid"])
+    """For dishes that sure() has seen."""
+    if one.get("uid") or other.get("uid"):
+        return one.get("uid") == other.get("uid")
     return one["title"] == other["title"]
 
 
 def with_dish(dishes: list[dict], recipe_id: int | None, title: str, uid: str = "") -> list[dict]:
     """All of them, however many: the page's filter for a dish goes by this."""
-    new = {"id": recipe_id, "title": title[:300], **({"uid": uid} if uid else {})}
-    if not title or any(d["id"] == recipe_id and same_dish(d, new) if recipe_id else d["title"] == title for d in dishes):
+    new = {"id": recipe_id if uid else None, "title": title[:300], **({"uid": uid} if uid else {})}
+    if not title or any(same_dish(d, new) for d in dishes):
         return dishes
     return [*dishes, new]
 
@@ -245,16 +258,16 @@ def tidy_lists() -> None:
                 continue  # the first time made all of them plain, so somebody wrote this since
             read = parse_ingredient(f"{row['amount']} x") if row["amount"] else None
             new = to_buy(GroceryLine(row["name"], row["amount"], read.unit if read else None, read.low if read else None))
-            dishes = dishes_of(row, row["now_title"])
+            dishes = sure(dishes_of(row, row["now_title"]), row["created_at"])
             place = aisle(new.name) if new.name != row["name"] or row["category"] == "Other" else row["category"]
             same = there.setdefault((row["list_id"], _key(new.name) or new.name.lower()), [])
             for first in same:
                 total = merge_amounts(first["amount"], new)
-                if total is None and (first["amount"] or new.amount):
+                if total is None:
                     continue
                 for dish in dishes:
                     first["dishes"] = with_dish(first["dishes"], dish["id"], dish["title"], dish.get("uid", ""))
-                first["amount"] = total if total is not None else ""
+                first["amount"] = total
                 first["name"] = min(first["name"], new.name, key=lambda name: (len(name), name))
                 first["category"] = place if first["category"] == "Other" else first["category"]
                 db.execute("DELETE FROM grocery_items WHERE id = ?", (row["id"],))

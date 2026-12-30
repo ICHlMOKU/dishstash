@@ -57,7 +57,7 @@ def create_user(username: str, password: str, display_name: str, is_admin: bool 
         raise HTTPException(409, "That username is taken.")
     try:
         cursor = db.execute(
-            "INSERT INTO users (username, display_name, password_hash, is_admin, created_at) VALUES (?, ?, ?, ?, ?)",
+            f"INSERT INTO users (id, username, display_name, password_hash, is_admin, created_at) VALUES ({db.next_id('users')}, ?, ?, ?, ?, ?)",
             (username, (display_name or username).strip()[:60] or username, hash_password(password), int(is_admin), db.now()),
         )
     except sqlite3.IntegrityError as exc:  # someone else was a moment quicker

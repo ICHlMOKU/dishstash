@@ -2,7 +2,7 @@
 import { html, useEffect, useRef, useState } from '../lib.js';
 import { Button, Confirm, copyText, Dialog, Empty, Field, Icon, IconButton, Menu, PageHead, Photo, Problem, Spinner } from '../ui.js';
 import { api, attempt, remember, say, session, useData } from '../store.js';
-import { offline, tick as tickItem } from '../kept.js';
+import { offline, tick as tickItem, unsure, unsureRead } from '../kept.js';
 import { count } from '../logic/text.js';
 import { NameWindow } from './folders.js';
 import { PantryWindow } from './pantry.js';
@@ -26,6 +26,7 @@ function List({ id, lists, pick }) {
   const [editing, setEditing] = useState(null);
   const [dish, setDish] = useState(null); // the dish the list is narrowed down to
   const box = useRef();
+  const again = unsure.use();
   const sending = useRef(0); // ticks on their way: what the server says meanwhile is older
   useEffect(() => {
     const again = () => { if (!document.hidden && !sending.current && !offline.get()) load(); };
@@ -77,6 +78,7 @@ function List({ id, lists, pick }) {
       <${Menu} items=${[{ icon: 'plus', label: 'New list', run: () => setOpen('new') }, { icon: 'copy', label: 'Copy as text', run: copy }, { icon: 'house', label: 'Always at home', run: () => setOpen('pantry') }, owner && { icon: 'pencil', label: 'Rename', run: () => setOpen('rename') }, null,
         { icon: 'trash-2', label: 'Empty the list', danger: true, run: () => setOpen('empty') }, owner ? lists.data.length > 1 && { icon: 'x', label: 'Delete this list', danger: true, run: () => setOpen('delete') } : { icon: 'log-out', label: 'Leave this list', danger: true, run: () => setOpen('leave') }]} /></${PageHead}>
     <form class="add-row big" onSubmit=${add}><${Icon} name="plus" size=${21} /><input ref=${box} value=${text} onInput=${(event) => setText(event.target.value)} placeholder="Add an item, like 2 lemons" aria-label="Add an item" enterkeyhint="done" /><${Button} kind="main" type="submit" disabled=${!text.trim()}>Add</${Button}></form>
+    ${again.length > 0 && html`<div class="again" role="status"><p><strong>Tick these again if you have them: ${again.join(', ')}.</strong> You ticked them without a connection, before Dishstash was updated.</p><${Button} small onClick=${unsureRead}>OK</${Button}></div>`}
     ${!list.items.length && html`<${Empty} icon="shopping-basket" title="Your list is empty">Add things here, or open a recipe and add its ingredients. They're sorted by aisle.</${Empty}>`}
     ${dishes.length > 0 && html`<section class="dishes"><h2>Shopping for</h2><div>${dishes.map((one, n) => { const todo = list.items.filter((item) => !item.checked && item.dishes.includes(n)).length;
       return html`<button type="button" key=${keyOf(one)} class=${n === place ? 'on' : ''} aria-pressed=${n === place ? 'true' : 'false'} onClick=${() => setDish(n === place ? null : keyOf(one))}><${Photo} src=${one.image} /><span><strong><bdi>${one.title}</bdi></strong><small>${todo ? `${todo} to buy` : 'All in the basket'}</small></span></button>`; })}</div></section>`}

@@ -120,6 +120,12 @@ _pending_lock = threading.Lock()
 PENDING_SECONDS = 20 * 60
 
 
+def forget_pending() -> None:
+    """Sign-ins that were begun before a backup was put back: who had that number can be somebody else now."""
+    with _pending_lock:
+        _pending.clear()
+
+
 def start(service: str, store: str, user_id: int, web: bool = False) -> str:
     """The address of the service's sign-in page for one account; the answer comes back to CALLBACK."""
     if service not in SERVICES:

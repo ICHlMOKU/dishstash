@@ -209,7 +209,7 @@ final _list = {
   'id': 1,
   'name': 'Groceries',
   'role': 'owner',
-  'updated_at': '2026-12-17T05:00:00Z',
+  'version': 'a',
   'members': [
     {'id': 1, 'display_name': 'Sam', 'username': 'sam', 'is_owner': true},
     {'id': 2, 'display_name': 'Alex', 'username': 'alex', 'is_owner': false},
@@ -1362,6 +1362,13 @@ void main() {
     expect(find.byKey(const ValueKey('offline-bar')), findsNothing);
     expect(state.kept.waiting.value, 0);
     expect(_asked.where((r) => r.startsWith('PUT /api/lists/1/items/')), hasLength(1));
+    state.kept.unsure.value = ['milk', 'tea']; // ticks of an older version that don't say which item they were for
+    await _settle(tester);
+    expect(find.text('Tick these again if you have them: milk, tea.'), findsOneWidget);
+    await _shoot(tester, '20_offline_unsure');
+    await tester.tap(find.descendant(of: find.byKey(const ValueKey('ticks-unsure')), matching: find.text('OK')));
+    await _settle(tester);
+    expect(find.byKey(const ValueKey('ticks-unsure')), findsNothing);
     Kept.now = DateTime.now;
     await _finish(tester, state);
   });

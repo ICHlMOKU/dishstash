@@ -3,6 +3,7 @@
 import json
 import threading
 import time
+from datetime import datetime
 
 import pytest
 from fastapi import HTTPException
@@ -32,8 +33,12 @@ def test_a_tick_from_before_never_lands_on_another_item(cook):
     db.execute("INSERT INTO grocery_items (id, list_id, name, created_at) VALUES (?, ?, 'coffee', ?)", (rice["id"], cook.list, db.now()))
     tick = {"checked": True, "uid": rice["uid"], "was": "rice"}
     assert cook.put(f"{cook.path}/items/{rice['id']}", json=tick).status_code == 404
-    # a tick of an older app version, which only knows what it was called
+    # a tick of an older app version only knows what it was called: that doesn't say which one it was, also when it's called the same
     assert cook.put(f"{cook.path}/items/{rice['id']}", json={"checked": True, "was": "rice"}).status_code == 409
+    db.execute("UPDATE grocery_items SET name = 'rice', amount = '2 cups' WHERE id = ?", (rice["id"],))
+    assert cook.put(f"{cook.path}/items/{rice['id']}", json={"checked": True, "was": "rice"}).status_code == 409
+    assert not cook.items()[0]["checked"]
+    db.execute("UPDATE grocery_items SET name = 'coffee' WHERE id = ?", (rice["id"],))
     assert cook.delete(f"{cook.path}/items/{rice['id']}?uid={rice['uid']}").status_code == 200
     coffee = cook.items()[0]
     assert (coffee["name"], coffee["checked"]) == ("coffee", False) and coffee["uid"] not in ("", rice["uid"])
@@ -93,12 +98,32 @@ def test_a_tick_and_a_new_amount_at_once_both_stay(cook):
         assert (after["checked"], after["amount"], after["name"]) == (True, f"{turn} kg", "limes")
 
 
-def test_a_list_changed_twice_in_a_second_says_so_twice(cook, monkeypatch):
-    seen = set()
-    for text in ("salt", "pepper", "oil"):
-        seen.add(cook.post(f"{cook.path}/items", json={"text": text}).json()["updated_at"])
-        time.sleep(0.003)
-    assert len(seen) == 3
+class Still(datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return cls(2026, 12, 31, 3, 0, 0, 0, tz)
+
+
+def test_every_change_of_a_list_is_seen_also_in_one_moment(cook, monkeypatch):
+    monkeypatch.setattr(store, "datetime", Still)
+    monkeypatch.setattr(db, "now", lambda: "2026-12-31T03:00:00Z")
+    recipe = dish(cook, "Pilaf", "1 cup rice", image="pilaf.jpg")
+    seen = []
+
+    def version():
+        shown = cook.get(cook.path).json()
+        assert cook.get(cook.path).json()["version"] == shown["version"]  # asked again, nothing changed
+        seen.append(shown["version"])
+
+    version()
+    for change in (lambda: cook.post(f"{cook.path}/items", json={"text": "salt"}), lambda: cook.post(f"{cook.path}/items", json={"text": "tea"}),
+                   lambda: cook.put(f"{cook.path}/items/{cook.items()[0]['id']}", json={"checked": True}),
+                   lambda: cook.put(f"{cook.path}/items/{cook.items()[1]['id']}", json={"amount": "2 boxes"}),
+                   lambda: cook.put(cook.path, json={"name": "Saturday"}), lambda: cook.post(f"{cook.path}/recipes", json={"recipe_id": recipe}),
+                   lambda: db.execute("UPDATE recipes SET image = 'better.jpg' WHERE id = ?", (recipe,)), lambda: cook.post(f"{cook.path}/clear", json={"which": "checked"})):
+        change()
+        version()
+    assert len(set(seen)) == len(seen) == 9
 
 
 def test_every_change_of_a_recipe_reaches_the_phones_copy(cook, monkeypatch):
@@ -157,7 +182,7 @@ def test_a_new_dish_has_its_photo_on_an_old_item_too(cook, app_module):
 
 def test_dishes_put_on_by_an_older_version_go_by_their_time(cook):
     recipe = dish(cook, "Pilaf", image="pilaf.jpg")
-    for made, there in (("2100-01-01T00:00:00Z", True), ("2020-01-01T00:00:00Z", False)):
+    for made, there in (("2100-01-01T00:00:00Z", True), ("2020-01-01T00:00:00Z", False), (db.one("SELECT created_at FROM recipes WHERE id = ?", (recipe,))["created_at"], False)):
         db.execute("DELETE FROM grocery_items WHERE list_id = ?", (cook.list,))
         db.execute("INSERT INTO grocery_items (list_id, name, recipes, recipe_title, created_at) VALUES (?, 'rice', ?, 'Pilaf', ?)",
                    (cook.list, json.dumps([{"id": recipe, "title": "Pilaf"}]), made))
@@ -176,6 +201,51 @@ def test_a_list_for_more_than_forty_dishes_knows_them_all(cook):
     backup.import_file(cook.id, path)
     again = next(l["id"] for l in cook.get("/api/lists").json() if l["name"] == "Shop")
     assert [d["title"] for d in cook.get(f"/api/lists/{again}").json()["dishes"]] == [f"Dish {n}" for n in range(45)]
+
+
+def test_a_new_dish_isnt_taken_for_an_old_one_that_had_its_number(cook):
+    recipe = dish(cook, "New rice", "1 cup rice", image="new.jpg")
+    db.execute("INSERT INTO grocery_items (list_id, name, amount, category, recipe_title, recipes, created_at) VALUES (?, 'rice', '1 cup', 'Pantry', 'Old rice', ?, '2020-01-01T00:00:00Z')",
+               (cook.list, json.dumps([{"id": recipe, "title": "Old rice"}])))
+    assert cook.get(cook.path).json()["dishes"] == [{"id": None, "title": "Old rice", "image": None}]
+    cook.post(f"{cook.path}/recipes", json={"recipe_id": recipe})
+    shown = cook.get(cook.path).json()
+    assert [(d["id"], d["title"], bool(d["image"])) for d in shown["dishes"]] == [(None, "Old rice", False), (recipe, "New rice", True)]
+    assert [(i["amount"], i["dishes"]) for i in shown["items"]] == [("2 cups", [0, 1])]
+
+
+def test_an_old_link_to_a_recipe_that_is_still_there_is_that_recipe(cook):
+    recipe = dish(cook, "Pilaf", "1 cup rice", image="pilaf.jpg")
+    db.execute("INSERT INTO grocery_items (list_id, name, amount, category, recipe_id, recipe_title, created_at) VALUES (?, 'rice', '1 cup', 'Pantry', ?, 'Pilaf', '2100-01-01T00:00:00Z')",
+               (cook.list, recipe))
+    cook.post(f"{cook.path}/recipes", json={"recipe_id": recipe})
+    assert [(d["id"], d["title"], bool(d["image"])) for d in cook.get(cook.path).json()["dishes"]] == [(recipe, "Pilaf", True)]
+
+
+# how much, when not everyone says -----------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("rice", [("1 cup rice", "rice"), ("۱ پیمانه برنج", "برنج")])
+def test_a_dish_that_doesnt_say_how_much_keeps_its_own_line(cook, rice):
+    """"1 cup" for two dishes, one of which needs some more, would be too little; the same in either order."""
+    measured, bare = (dish(cook, f"Dish {n}", line) for n, line in enumerate(rice))
+    for order in ((measured, bare), (bare, measured), (bare, measured, bare, measured)):
+        cook.post(f"{cook.path}/clear", json={"which": "all"})
+        for recipe in order:
+            cook.post(f"{cook.path}/recipes", json={"recipe_id": recipe})
+        want = {("rice", "", "Dish 1"), ("rice", "1 cup" if len(order) == 2 else "2 cups", "Dish 0")}
+        assert {(i["name"], i["amount"], i["recipe_title"]) for i in cook.items()} == want and len(cook.items()) == 2
+
+
+@pytest.mark.parametrize("amounts", [["1 cup", ""], ["", "1 cup"], ["", "1 cup", "", "200 g", "2 cups"], ["200 g", "2 cups", "", "1 cup", ""]])
+def test_old_lists_are_tidied_without_guessing_amounts(cook, amounts):
+    for n, amount in enumerate(amounts):
+        db.execute("INSERT INTO grocery_items (list_id, name, amount, category, recipe_title, created_at) VALUES (?, ?, ?, 'Other', ?, ?)",
+                   (cook.list, ("rice", "برنج")[n % 2], amount, f"Dish {n}", db.now()))
+    for _ in range(2):
+        db.execute("DELETE FROM settings WHERE key = 'groceries_plain'")
+        shopping.tidy_lists()
+        assert {(i["name"], i["amount"]) for i in cook.items()} == {("rice", ""), ("rice", "1 cup")} if len(amounts) == 2 else {("rice", ""), ("rice", "3 cups"), ("rice", "200 g")}
+        assert len(cook.items()) == (2 if len(amounts) == 2 else 3)
 
 
 # lists of before names were made plain ------------------------------------------------------------------------------------

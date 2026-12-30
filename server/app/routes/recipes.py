@@ -297,7 +297,7 @@ def _translate_for(user_id: int, row, language: str) -> dict:
     with ai_providers.acting_for(user_id):
         if not ai.configured():
             raise ai.AIUnavailable(ai_providers.missing_message())
-        return translate.make(row, language, keep=not (row["owner_id"] != user_id and ai_providers.source_of(user_id) == "own"))
+        return translate.make(row, language, keep=row["owner_id"] == user_id or not ai_providers.own_keys())
 
 
 @router.post("/recipes/{recipe_id}/translate")
@@ -486,9 +486,13 @@ def apply_cheaper(recipe_id: int, body: ApplySwaps, user=Depends(auth.current_us
     return store.recipe_full(db.one("SELECT * FROM recipes WHERE id = ?", (recipe_id,)), user["id"])
 
 
-def _their_ai(user: dict, row) -> bool:
-    """Someone else's recipe and this person's own AI: what that says isn't kept with the recipe for everybody."""
-    return row["owner_id"] != user["id"] and ai_providers.source_of(user["id"]) == "own"
+def _asked(user: dict, row, refusal: str) -> tuple[str, str]:
+    """Who asks and with whose AI, which the work then has to go by. Someone else's recipe and this person's own AI is refused:
+    what that says isn't kept with the recipe for everybody."""
+    asked = ai_providers.asked_by(user["id"])
+    if row["owner_id"] != user["id"] and asked[1] == "own":
+        raise HTTPException(403, refusal)
+    return asked
 
 
 @router.post("/recipes/{recipe_id}/nutrition")
@@ -497,8 +501,7 @@ def start_nutrition(recipe_id: int, user=Depends(auth.current_user)):
     row = store.get_visible_recipe(recipe_id, user["id"])
     if row["nutrition_estimate"] and row["owner_id"] != user["id"]:  # the first time is for everyone; again is the owner's choice
         raise HTTPException(403, "Only the person who saved this recipe can work its nutrition out again.")
-    if _their_ai(user, row):
-        raise HTTPException(403, "This is someone else's recipe. Save a copy to work this out with your own AI.")
+    asked = _asked(user, row, "This is someone else's recipe. Save a copy to work this out with your own AI.")
     with ai_providers.acting_for(user["id"]):
         if not ai.configured():
             log.warning("Nutrition for %s: no AI. %s", user["display_name"], ai_providers.missing_message())
@@ -511,16 +514,16 @@ def start_nutrition(recipe_id: int, user=Depends(auth.current_user)):
     if not recipe["ingredients"]:
         raise HTTPException(400, "This recipe has no ingredients to work out nutrition from.")
     # one estimate is one AI use; asking again while it is still working isn't another
-    if nutrition.status(recipe_id).get("status") == "working":
-        return nutrition.status(recipe_id)
+    if nutrition.status(recipe_id, row["uid"]).get("status") == "working":
+        return nutrition.status(recipe_id, row["uid"])
     with _one_ai_use(user, "Nutrition") as refund:
-        return nutrition.start(recipe_id, recipe, user["id"], refund)
+        return nutrition.start(recipe_id, recipe, user["id"], refund, asked, row["uid"])
 
 
 @router.get("/recipes/{recipe_id}/nutrition")
 def nutrition_status(recipe_id: int, user=Depends(auth.current_user)):
     row = store.get_visible_recipe(recipe_id, user["id"])
-    state = nutrition.status(recipe_id)
+    state = nutrition.status(recipe_id, row["uid"])
     state["estimate"] = store._json(row["nutrition_estimate"], None)
     return state
 
@@ -533,21 +536,20 @@ def find_moments(recipe_id: int, user=Depends(auth.current_user)):
         raise HTTPException(400, "This recipe has no video or no steps.")
     if row["owner_id"] != user["id"] and moments.shown(row):
         raise HTTPException(403, "Only the person who saved this recipe can look through its video again.")
-    if _their_ai(user, row):
-        raise HTTPException(403, "This is someone else's recipe. Save a copy to look through its video with your own AI.")
+    asked = _asked(user, row, "This is someone else's recipe. Save a copy to look through its video with your own AI.")
     with ai_providers.acting_for(user["id"]):
         if not ai.configured():
             raise HTTPException(503, ai_providers.missing_message())
-    if moments.status(recipe_id).get("status") == "working":
-        return {**moments.status(recipe_id), "moments": moments.shown(row)}
+    if moments.status(recipe_id, row["uid"]).get("status") == "working":
+        return {**moments.status(recipe_id, row["uid"]), "moments": moments.shown(row)}
     with _one_ai_use(user, "Finding the steps in a video") as refund:
-        return {**moments.start(recipe_id, user["id"], refund), "moments": moments.shown(row)}
+        return {**moments.start(recipe_id, user["id"], refund, asked, row["uid"]), "moments": moments.shown(row)}
 
 
 @router.get("/recipes/{recipe_id}/moments")
 def moments_status(recipe_id: int, user=Depends(auth.current_user)):
     row = store.get_visible_recipe(recipe_id, user["id"])
-    return {**moments.status(recipe_id), "moments": moments.shown(row)}
+    return {**moments.status(recipe_id, row["uid"]), "moments": moments.shown(row)}
 
 
 def _with_video(recipe_id: int, user: dict, language: str):

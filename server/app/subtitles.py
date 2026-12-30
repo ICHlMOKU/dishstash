@@ -239,10 +239,14 @@ def _make(recipe: dict, language: str, user_id: int, key: tuple, asked: tuple, r
             else:
                 foods = [line["text"] for line in json.loads(recipe["ingredients"] or "[]")]
                 with ai_providers.acting_for(user_id, asked):
+                    # who sees them is decided by whose AI is at work here, not by a setting that can be another by now
+                    owner = user_id if ai_providers.own_keys() else 0
+                    if owner != key[2]:
+                        raise ai.AIUnavailable("The AI settings were changed meanwhile. Try again.")
                     told = _ask(lines, language, recipe["title"], foods)
                 if ai_providers.asked_by(user_id)[0] != asked[0]:
                     raise ai.AIUnavailable("The person who asked for them is gone.")
-                _keep(video, language, key[2], told, row["spoken_in"])
+                _keep(video, language, owner, told, row["spoken_in"])
                 log.info("Subtitles for %s in %s: %s lines, spoken in %s\n%.1f s%s", where, LANGUAGES[language], len(told), row["spoken_in"],
                          time.monotonic() - began, ", listening included" if listened else "")
             _set(key, "done")

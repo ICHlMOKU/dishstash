@@ -128,22 +128,37 @@ class AppState extends ChangeNotifier {
     unawaited(keepRecipes());
   }
 
-  /// Sends the grocery ticks made without a connection.
-  Future<void> sendTicks() => kept.sendTicks((tick) async {
-        if (!signedIn) return TickSent.noConnection;
-        try {
-          await api.put('/api/lists/${tick['list']}/items/${tick['item']}', {'checked': tick['checked'], 'uid': ?tick['uid'], 'was': ?tick['was']});
-          return TickSent.done;
-        } on ApiException catch (e) {
-          if (e.unreachable || e.status == 401) return TickSent.noConnection;
-          if (e.temporary) {
-            kept.pause = e.wait;
-            return TickSent.later;
-          }
-          AppLog.info("A tick made without a connection wasn't used: ${e.message}", details: '${tick['was'] ?? ''}');
-          return TickSent.done; // the item or list is gone, or is another by now: nothing left to tick
-        }
-      });
+  /// Sends the grocery ticks that wait.
+  Future<void> sendTicks() => kept.sendTicks((tick) => _sendTick(tick, late: true));
+
+  /// Ticks something on a list: on this phone at once, on the server now or as soon as it can be reached.
+  Future<TickSent> tick(int list, GroceryItem item) {
+    final made = kept.tick(list, item.id, item.checked, uid: item.uid, name: item.name);
+    if (kept.offline.value) return Future.value(TickSent.noConnection);
+    var first = true;
+    return kept.deliver(made, (tick) {
+      final late = !first;
+      first = false;
+      return _sendTick(tick, late: late);
+    });
+  }
+
+  /// [late]: some time after it was made, so what it was called then has to be what it's called now.
+  Future<TickSent> _sendTick(Map<String, dynamic> tick, {required bool late}) async {
+    if (!signedIn) return TickSent.noConnection;
+    try {
+      await api.put('/api/lists/${tick['list']}/items/${tick['item']}', {'checked': tick['checked'], 'uid': ?tick['uid'], if (late) 'was': ?tick['was']});
+      return TickSent.done;
+    } on ApiException catch (e) {
+      if (e.unreachable || e.status == 401) return TickSent.noConnection;
+      if (e.temporary) {
+        kept.pause = e.wait;
+        return TickSent.later;
+      }
+      AppLog.info("A tick wasn't used: ${e.message}", details: '${tick['was'] ?? ''}');
+      return TickSent.gone;
+    }
+  }
 
   bool _keeping = false;
   bool _serverKeeps = true;

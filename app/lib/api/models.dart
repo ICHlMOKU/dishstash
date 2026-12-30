@@ -564,7 +564,7 @@ class GroceryListDetail {
     required this.id,
     required this.name,
     required this.role,
-    required this.updatedAt,
+    required this.version,
     required this.members,
     required this.categories,
     required this.items,
@@ -575,7 +575,7 @@ class GroceryListDetail {
         id: _int(json['id']),
         name: _str(json['name']),
         role: _str(json['role']),
-        updatedAt: _str(json['updated_at']),
+        version: _str(json['version'] ?? json['updated_at']),
         members: _maps(json['members']).map(Person.fromJson).toList(),
         categories: (json['categories'] is List) ? (json['categories'] as List).map(_str).toList() : const [],
         items: _maps(json['items']).map(GroceryItem.fromJson).toList(),
@@ -585,7 +585,9 @@ class GroceryListDetail {
   final int id;
   final String name;
   final String role;
-  final String updatedAt;
+
+  /// Another one whenever anything on the list changed. From a server before 1.34 it's only the time.
+  final String version;
   final List<Person> members;
   final List<String> categories;
   final List<GroceryItem> items;

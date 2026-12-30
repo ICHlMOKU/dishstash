@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import logging
-
+import hashlib
 import json
+import logging
 import re
 from functools import lru_cache
 
@@ -88,7 +88,7 @@ def ensure_default_list(user_id: int) -> None:
     if not exists:
         stamp = db.now()
         db.execute(  # asked for twice at once, it's still one list
-            "INSERT INTO grocery_lists (owner_id, name, created_at, updated_at) SELECT :uid, 'Groceries', :now, :now WHERE NOT EXISTS "
+            f"INSERT INTO grocery_lists (id, owner_id, name, created_at, updated_at) SELECT {db.next_id('grocery_lists')}, :uid, 'Groceries', :now, :now WHERE NOT EXISTS "
             "(SELECT 1 FROM grocery_lists WHERE owner_id = :uid)",
             {"uid": user_id, "now": stamp},
         )
@@ -108,16 +108,16 @@ def add_item(list_id: int, user_id: int, text: str, recipe_id: int | None = None
         if _key(shopping.shop_name(item["name"])) != key:
             continue
         merged = merge_amounts(item["amount"], line)
-        if merged is not None or (not item["amount"] and not line.amount):
-            dishes = shopping.with_dish(shopping.dishes_of(item), recipe_id, recipe_title, recipe_uid)
+        if merged is not None:
+            dishes = shopping.with_dish(shopping.sure(shopping.dishes_of(item), item["created_at"]), recipe_id, recipe_title, recipe_uid)
             db.execute(
                 "UPDATE grocery_items SET amount = ?, recipe_title = ?, recipes = ? WHERE id = ?",
-                (merged if merged is not None else item["amount"], shopping.titles(dishes), json.dumps(dishes, ensure_ascii=False), item["id"]),
+                (merged, shopping.titles(dishes), json.dumps(dishes, ensure_ascii=False), item["id"]),
             )
             return
     db.execute(
-        "INSERT INTO grocery_items (list_id, name, amount, category, checked, recipe_id, recipe_title, recipes, added_by, created_at) "
-        "VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?)",
+        "INSERT INTO grocery_items (id, list_id, name, amount, category, checked, recipe_id, recipe_title, recipes, added_by, created_at) "
+        f"VALUES ({db.next_id('grocery_items')}, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)",
         (list_id, line.name[:200], line.amount[:60], category, recipe_id, recipe_title[:300],
          json.dumps(shopping.with_dish([], recipe_id, recipe_title, recipe_uid), ensure_ascii=False), user_id, db.now()),
     )
@@ -174,7 +174,7 @@ def lists(user=Depends(auth.current_user)):
 def create_list(body: ListBody, user=Depends(auth.current_user)):
     stamp = db.now()
     cursor = db.execute(
-        "INSERT INTO grocery_lists (owner_id, name, created_at, updated_at) VALUES (?, ?, ?, ?)",
+        f"INSERT INTO grocery_lists (id, owner_id, name, created_at, updated_at) VALUES ({db.next_id('grocery_lists')}, ?, ?, ?, ?)",
         (user["id"], _list_name(body.name), stamp, stamp),
     )
     return {"id": cursor.lastrowid}
@@ -185,30 +185,23 @@ def _dishes(items, user_id: int) -> tuple[list[dict], dict[int, list[int]]]:
     photo when this person can see the recipe."""
     dishes: list[dict] = []
     of_item: dict[int, list[int]] = {}
-    since: list[str] = []  # when something was first put on the list for it
     for item in items:
         places = of_item[item["id"]] = []
-        for dish in shopping.dishes_of(item):
+        for dish in shopping.sure(shopping.dishes_of(item), item["created_at"]):
             place = next((n for n, d in enumerate(dishes) if shopping.same_dish(d, dish)), None)
             if place is None:
                 place = len(dishes)
-                dishes.append({"id": None, "title": dish["title"], "uid": "", "image": None})
-                since.append(item["created_at"])
-            if dish["id"]:
-                dishes[place].update(id=dish["id"], uid=dish.get("uid") or dishes[place]["uid"])
-                since[place] = min(since[place], item["created_at"])
+                dishes.append({"id": dish["id"], "title": dish["title"], "uid": dish.get("uid", ""), "image": None})
             if place not in places:
                 places.append(place)
     numbers = {int(d["id"]) for d in dishes if d["id"]}
-    rows = db.all_rows(f"SELECT r.id, r.uid, r.image, r.created_at, {store.visible_recipe_sql()} AS mine FROM recipes r "
+    rows = db.all_rows(f"SELECT r.uid, r.image, {store.visible_recipe_sql()} AS mine FROM recipes r "
                        f"WHERE r.id IN ({','.join(map(str, numbers))})", {"uid": user_id}) if numbers else []
-    now = {row["id"]: row for row in rows}
-    for dish, first in zip(dishes, since):
-        row, uid = now.get(dish["id"]), dish.pop("uid")
-        # a deleted recipe's number can have gone to a newer one; without a uid (before 1.33) only the time tells
-        if row is None or not (row["uid"] == uid if uid else row["created_at"] <= first):
-            if uid:
-                dish["id"] = None
+    now = {row["uid"]: row for row in rows}
+    for dish in dishes:
+        row = now.get(dish.pop("uid"))
+        if row is None:  # deleted
+            dish["id"] = None
         elif row["mine"]:
             dish["image"] = store.image_url(row["image"])
     return dishes, of_item
@@ -231,7 +224,7 @@ def get_list(list_id: int, user=Depends(auth.current_user)):
     dishes, of_item = _dishes(items, user["id"])
     people = [{"id": row["owner_id"], "display_name": row["owner_name"], "username": row["owner_username"], "is_owner": True}]
     people += [{"id": m["id"], "display_name": m["display_name"], "username": m["username"], "is_owner": False} for m in members]
-    return {
+    shown = {
         "id": row["id"],
         "name": row["name"],
         "role": role,
@@ -254,6 +247,8 @@ def get_list(list_id: int, user=Depends(auth.current_user)):
             for i in items
         ],
     }
+    # changes whenever anything above does, which a time can't promise: two changes can be in one moment
+    return {**shown, "version": hashlib.sha256(json.dumps(shown, ensure_ascii=False).encode()).hexdigest()[:16]}
 
 
 @router.put("/lists/{list_id}")
@@ -327,7 +322,8 @@ def update_item(list_id: int, item_id: int, body: ItemUpdate, user=Depends(auth.
         changes["checked"] = int(body.checked)
     with db.transaction():
         item = _the_item(list_id, item_id, body.uid)
-        if body.was is not None and body.was != item["name"]:
+        if body.was is not None and (body.was != item["name"] or not body.uid):
+            # from before, and it is called something else by now, or nothing says it's the same one: a name alone doesn't
             raise HTTPException(409, "That item was changed meanwhile.")
         if changes:
             db.execute(f"UPDATE grocery_items SET {', '.join(f'{name} = ?' for name in changes)} WHERE id = ?", (*changes.values(), item["id"]))

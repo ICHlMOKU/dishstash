@@ -6,7 +6,7 @@
 
 ## Grocery lists
 
-The **Groceries** tab. Ingredients added from recipes are sorted into shop aisles and merged with what's already on the list (2 cups of rice plus 1 cup of rice is one row of 3 cups). Tap an item to tick it into the basket; **Remove ticked items** clears them; **Empty the list** removes everything. Make more lists with **New list** (a weekend shop, a party). Without a signal the list still opens and you can tick things off; the ticks are sent when you're back online ([more](Cook#without-internet)).
+The **Groceries** tab. Ingredients added from recipes are sorted into shop aisles and merged with what's already on the list (2 cups of rice plus 1 cup of rice is one row of 3 cups; a recipe that only says "rice" gets a row of its own, so you see that some more is needed). Tap an item to tick it into the basket; **Remove ticked items** clears them; **Empty the list** removes everything. Make more lists with **New list** (a weekend shop, a party). Without a signal the list still opens and you can tick things off; the ticks are sent when you're back online ([more](Cook#without-internet)).
 
 A recipe's words become what you'd look for in a shop: "2 cups cooked rice" goes on as **rice**, "freshly squeezed lemon juice" as **lemon juice**. Common foods in some other languages get their English name, so the same food from two recipes is one row; a food Dishstash doesn't know keeps its own words. What you type yourself stays as you typed it, and the pencil changes any name, amount or aisle.
 

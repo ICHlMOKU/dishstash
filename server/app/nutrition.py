@@ -285,66 +285,80 @@ def from_file(estimate) -> dict | None:
 # --- running it in the background, so a slow AI doesn't hold up the app's request ---------------------------
 
 _workers = ThreadPoolExecutor(max_workers=3, thread_name_prefix="nutrition")
-_jobs: dict[int, dict] = {}
+_jobs: dict[str, dict] = {}  # by the recipe's uid
 _jobs_lock = threading.Lock()
 
 
-def status(recipe_id: int) -> dict:
+def status(recipe_id: int, uid: str | None = None) -> dict:
+    uid = uid or _uid(recipe_id)
     with _jobs_lock:
-        return dict(_jobs.get(recipe_id) or {"status": "idle", "message": ""})
+        return dict(_jobs.get(uid) or {"status": "idle", "message": ""})
 
 
-def start(recipe_id: int, recipe: dict, user_id: int | None = None, refund=lambda: None) -> dict:
-    """[refund] is called when nothing comes of it, or somebody else's is already on its way."""
+def _uid(recipe_id: int) -> str:
+    row = db.one("SELECT uid FROM recipes WHERE id = ?", (recipe_id,))
+    return row["uid"] if row is not None else ""
+
+
+def start(recipe_id: int, recipe: dict, user_id: int | None = None, refund=lambda: None, asked: tuple | None = None, uid: str | None = None) -> dict:
+    """[refund] is called when nothing comes of it, or somebody else's is already on its way. [asked] and [uid]: with whose AI, and
+    for which recipe exactly; what is under its number when the work's turn comes can be another one."""
+    uid = uid or _uid(recipe_id)
+    if asked is None and user_id is not None:
+        asked = ai_providers.asked_by(user_id)
     with _jobs_lock:
-        going = dict(_jobs.get(recipe_id) or {})
+        going = dict(_jobs.get(uid) or {})
         if going.get("status") != "working":
-            _jobs[recipe_id] = {"status": "working", "message": ""}
+            _jobs[uid] = {"status": "working", "message": ""}
     if going.get("status") == "working":
         refund()
         return going
-    _workers.submit(_run_for, recipe_id, recipe, user_id, refund, None if user_id is None else ai_providers.asked_by(user_id))
-    return status(recipe_id)
+    _workers.submit(_run_for, recipe_id, recipe, user_id, refund, asked, uid)
+    return status(recipe_id, uid)
 
 
-def _run_for(recipe_id: int, recipe: dict, user_id: int | None, refund=lambda: None, asked: tuple | None = None) -> None:
+def _run_for(recipe_id: int, recipe: dict, user_id: int | None, refund, asked: tuple | None, uid: str) -> None:
     """Work it out with the AI of the person who asked (theirs or the server's)."""
     try:
         with ai_providers.acting_for(user_id, asked):
-            _run(recipe_id, recipe, refund)
+            _run(recipe_id, recipe, uid, refund)
     except ai.AIUnavailable as exc:
         log.warning("Nutrition for recipe %s wasn't worked out: %s", recipe_id, exc)
         refund()
-        _done(recipe_id, "failed", str(exc))
+        _done(uid, "failed", str(exc))
     except Exception as exc:  # the app is waiting for an answer, whatever went wrong
         log.exception("Nutrition for recipe %s failed", recipe_id)
         refund()
-        _done(recipe_id, "failed", f"Couldn't work out nutrition ({exc.__class__.__name__}).")
+        _done(uid, "failed", f"Couldn't work out nutrition ({exc.__class__.__name__}).")
     finally:
         db.reset_connection()
 
 
-def _done(recipe_id: int, state: str, message: str = "") -> None:
+def _done(uid: str, state: str, message: str = "") -> None:
     with _jobs_lock:
         for old in [key for key, job in _jobs.items() if job["status"] != "working"][:-200]:
             del _jobs[old]  # only the last ones are asked about
-        _jobs[recipe_id] = {"status": state, "message": message}
+        _jobs[uid] = {"status": state, "message": message}
 
 
-def _run(recipe_id: int, recipe: dict, refund=lambda: None) -> None:
+def _as_asked(recipe_id: int, uid: str, recipe: dict):
+    """The recipe, when it's still the one that was asked about, with the same ingredients and servings."""
+    row = db.one("SELECT ingredients, servings FROM recipes WHERE id = ? AND uid = ?", (recipe_id, uid))
+    same = row is not None and json.loads(row["ingredients"] or "[]") == recipe["ingredients"] and row["servings"] == recipe["servings"]
+    return row if same else None
+
+
+def _run(recipe_id: int, recipe: dict, uid: str, refund=lambda: None) -> None:
     started = time.monotonic()
-    try:
-        estimate = work_out(recipe)
-    except ai.AIUnavailable as exc:
-        log.warning("Nutrition for recipe %s failed: %s", recipe_id, exc)
+    estimate = work_out(recipe) if _as_asked(recipe_id, uid, recipe) is not None else None
+    kept = _as_asked(recipe_id, uid, recipe)
+    if estimate is None or kept is None or not db.execute(
+            "UPDATE recipes SET nutrition_estimate = ? WHERE id = ? AND uid = ? AND ingredients = ? AND servings IS ?",
+            (json.dumps(estimate), recipe_id, uid, kept["ingredients"], kept["servings"])).rowcount:
+        log.info("Nutrition for recipe %s isn't kept: the recipe was changed or deleted meanwhile", recipe_id)
         refund()
-        _done(recipe_id, "failed", str(exc))
+        _done(uid, "failed", "The recipe was changed meanwhile. Work it out again.")
         return
-    kept = db.one("SELECT ingredients, servings FROM recipes WHERE id = ?", (recipe_id,))
-    if kept is None or json.loads(kept["ingredients"] or "[]") != recipe["ingredients"] or kept["servings"] != recipe["servings"]:
-        _done(recipe_id, "failed", "The recipe was changed meanwhile. Work it out again.")
-        return
-    db.execute("UPDATE recipes SET nutrition_estimate = ? WHERE id = ? AND ingredients = ?", (json.dumps(estimate), recipe_id, kept["ingredients"]))
     diets.refresh(recipe_id)  # its carbs and protein tell keto and high protein better than the ingredients do
     each = estimate["per_serving"]
     left_out = [item["text"] for item in estimate["items"] if not item["food"]]
@@ -352,4 +366,4 @@ def _run(recipe_id: int, recipe: dict, refund=lambda: None) -> None:
              recipe_id, each["kcal"], estimate["matched"], estimate["total"],
              f"\"{recipe.get('title') or ''}\" · protein {each['protein']} g, carbs {each['carbs']} g, fat {each['fat']} g · "
              f"{time.monotonic() - started:.1f} s" + (f"\nnot matched: {', '.join(left_out)[:300]}" if left_out else ""))
-    _done(recipe_id, "done")
+    _done(uid, "done")

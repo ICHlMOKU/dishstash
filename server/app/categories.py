@@ -215,14 +215,14 @@ def ask(rows) -> int:
             continue
         if not 1 <= number <= len(rows):
             continue
-        recipe_id, changed = rows[number - 1]["id"], 0
+        recipe_id, uid, changed = rows[number - 1]["id"], rows[number - 1]["uid"], 0
         # only what is still unclear: the person may have picked meanwhile, or changed the ingredients
         if kind in NAMES:
-            changed += db.execute("UPDATE recipes SET category = ?, category_from = 'ai' WHERE id = ? AND category_from = 'guess'",
-                                  (kind, recipe_id)).rowcount
+            changed += db.execute("UPDATE recipes SET category = ?, category_from = 'ai' WHERE id = ? AND uid = ? AND category_from = 'guess'",
+                                  (kind, recipe_id, uid)).rowcount
         if isinstance(fits, list):
-            changed += db.execute("UPDATE recipes SET diets_ai = ? WHERE id = ? AND diets_from = 'unclear' AND ingredients = ?",
-                                  (json.dumps(diets.valid(fits)), recipe_id, rows[number - 1]["ingredients"])).rowcount
+            changed += db.execute("UPDATE recipes SET diets_ai = ? WHERE id = ? AND uid = ? AND diets_from = 'unclear' AND ingredients = ?",
+                                  (json.dumps(diets.valid(fits)), recipe_id, uid, rows[number - 1]["ingredients"])).rowcount
         diets.refresh(recipe_id)  # the kind of dish has a say in its diets too
         done += bool(changed)
     return done
@@ -256,7 +256,7 @@ def sort_saved() -> None:
 
 def ask_about(recipe_id: int) -> bool:
     """A recipe just saved that its title and ingredients left unclear: the AI has a look, when there is one."""
-    row = db.one(f"SELECT id, title, ingredients FROM recipes WHERE id = ? AND {_UNCLEAR}", (recipe_id,))
+    row = db.one(f"SELECT id, uid, title, ingredients FROM recipes WHERE id = ? AND {_UNCLEAR}", (recipe_id,))
     if row is None or not ai_providers.active() or not quota.ai_ok():
         return False
     try:
@@ -271,7 +271,7 @@ def _ask_for(user_id: int) -> None:
     last = 0  # each recipe is asked about once: one the AI leaves out isn't asked about again and again
     with ai_providers.acting_for(user_id):
         while ai_providers.active():
-            rows = db.all_rows(f"SELECT id, title, ingredients FROM recipes WHERE owner_id = ? AND id > ? AND {_UNCLEAR} "
+            rows = db.all_rows(f"SELECT id, uid, title, ingredients FROM recipes WHERE owner_id = ? AND id > ? AND {_UNCLEAR} "
                                "ORDER BY id LIMIT ?", (user_id, last, AT_ONCE))
             if not rows:
                 return

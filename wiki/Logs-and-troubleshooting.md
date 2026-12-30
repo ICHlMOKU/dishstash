@@ -61,6 +61,9 @@ The phone keeps its last 1,000 lines. The server writes its log to `/data/logs/d
 | Smart import says no AI answered | Settings → Smart import → **Test** on each card. A red card says why (wrong key, out of quota, Ollama not reachable). |
 | Instagram, TikTok, YouTube or Facebook stop working | Keep `UPDATE_YTDLP` on and restart the container: the downloader updates on every start. |
 | Hands-free doesn't react | Settings → Logs → This phone shows what it heard. Turn the volume down a little so its voice doesn't cover yours ([Hands-free](Cook#hands-free)). |
+| "Restoring didn't work, so nothing was changed" | Everything is as it was. Settings → Logs says why; often the disk is full or the backup file is damaged. Try another backup. |
+| "A backup was restored while this was importing" | Save the link again. |
+| "Tick these again if you have them" on a grocery list | You ticked those without a connection in an older version, and it isn't certain which item they were for. Tick them again, then tap **OK**. |
 | Hands-free reads with a robot voice | No AI with a voice answered: switch on ChatGPT or Google Gemini in Smart import. The server's log says why one failed. |
 | A timer doesn't ring | Allow notifications for Dishstash in the phone's settings. In a browser: Settings → This device; an iPhone needs Dishstash on the home screen. |
 | Videos fill the disk | Map `/videos` to a disk or share with room. |

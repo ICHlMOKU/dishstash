@@ -27,7 +27,7 @@ import zlib
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import categories, cloud, db, diets, images, limits, logins, media, nutrition, other_apps, pantry, quota, settings, shopping, store, videos
+from . import categories, cloud, db, diets, drives, images, limits, logins, media, nutrition, other_apps, pantry, quota, settings, shopping, store, videos
 
 log = logging.getLogger("dishstash.backup")
 
@@ -284,7 +284,7 @@ def _add_other(user_id: int, app: str, found, added: _Added) -> dict:
                 db.execute("INSERT INTO recipe_marks (user_id, recipe_id, favourite, note) VALUES (?, ?, 1, '')", (user_id, recipe_id))
             for name in dict.fromkeys(name[:80] for name in recipe.get("folders") or []):
                 if name.lower() not in folders:
-                    folders[name.lower()] = db.execute("INSERT INTO folders (owner_id, name, created_at) VALUES (?, ?, ?)", (user_id, name, db.now())).lastrowid
+                    folders[name.lower()] = db.execute(f"INSERT INTO folders (id, owner_id, name, created_at) VALUES ({db.next_id('folders')}, ?, ?, ?)", (user_id, name, db.now())).lastrowid
                     result["folders"] += 1
                 db.execute("INSERT OR IGNORE INTO folder_recipes (folder_id, recipe_id, added_by, added_at) VALUES (?, ?, ?, ?)",
                            (folders[name.lower()], recipe_id, user_id, db.now()))
@@ -430,7 +430,7 @@ def _import_file(user_id: int, path: Path) -> dict:
                     continue
                 row = db.one("SELECT id FROM folders WHERE owner_id = ? AND name = ?", (user_id, name))
                 if row is None:
-                    folder_id = db.execute("INSERT INTO folders (owner_id, name, created_at) VALUES (?, ?, ?)",
+                    folder_id = db.execute(f"INSERT INTO folders (id, owner_id, name, created_at) VALUES ({db.next_id('folders')}, ?, ?, ?)",
                                            (user_id, name, db.now())).lastrowid
                     result["folders"] += 1
                 else:
@@ -446,7 +446,7 @@ def _import_file(user_id: int, path: Path) -> dict:
                 row = db.one("SELECT id FROM grocery_lists WHERE owner_id = ? AND name = ?", (user_id, name))
                 stamp = db.now()
                 if row is None:
-                    list_id = db.execute("INSERT INTO grocery_lists (owner_id, name, created_at, updated_at) VALUES (?, ?, ?, ?)",
+                    list_id = db.execute(f"INSERT INTO grocery_lists (id, owner_id, name, created_at, updated_at) VALUES ({db.next_id('grocery_lists')}, ?, ?, ?, ?)",
                                          (user_id, name, stamp, stamp)).lastrowid
                     result["lists"] += 1
                 else:
@@ -460,8 +460,8 @@ def _import_file(user_id: int, path: Path) -> dict:
                         continue
                     there.add(key)
                     db.execute(
-                        "INSERT INTO grocery_items (list_id, name, amount, category, checked, recipe_title, recipes, added_by, created_at) "
-                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        "INSERT INTO grocery_items (id, list_id, name, amount, category, checked, recipe_title, recipes, added_by, created_at) "
+                        f"VALUES ({db.next_id('grocery_items')}, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         (list_id, key[0], key[1], str(item.get("category") or "Other")[:40], 1 if item.get("checked") else 0,
                          str(item.get("recipe_title") or "")[:300],
                          json.dumps([{"id": None, "title": dish[:300]} for dish in _list(item.get("dishes")) if isinstance(dish, str) and dish][:2000], ensure_ascii=False),
@@ -707,6 +707,39 @@ def restore(path: Path) -> list[str]:
         return _restore(path)
 
 
+def _swap(source: sqlite3.Connection) -> None:
+    """[source] becomes the server's database. When anything goes wrong the server has the one it had, as it was: the undo copy
+    wouldn't do for that, it has no keys and nobody signed in."""
+    before = temp_file(".db")  # only the server may read it, and it's gone when this is over
+    try:
+        with _backup_lock:
+            copy = sqlite3.connect(before)
+            try:
+                db.conn().backup(copy)
+                try:
+                    source.backup(db.conn())
+                    db.init()
+                except BaseException as exc:
+                    log.exception("Restoring failed; the server goes on with the database it had")
+                    db.reset_connection()
+                    copy.backup(db.conn())
+                    if isinstance(exc, Exception):
+                        raise ImportProblem("Restoring didn't work, so nothing was changed. Settings → Logs says why.") from exc
+                    raise
+                finally:
+                    media.forget_secret()
+            finally:
+                copy.close()
+    finally:
+        for left in (before, before.with_name(before.name + "-journal"), before.with_name(before.name + "-wal"), before.with_name(before.name + "-shm")):
+            left.unlink(missing_ok=True)
+    # work and links that go by numbers of the database that was here
+    with _links_lock:
+        for token in list(_links):
+            _forget_link(token)
+    drives.forget_pending()
+
+
 def _restore(path: Path) -> list[str]:
     check_database(path)
     ready = temp_file(".db")
@@ -730,24 +763,27 @@ def _restore(path: Path) -> list[str]:
             # make new ones, and every photo's address and every browser's timers would stop working.
             same = _same_people(source, keep["people"], lasting)
             reconnect = _with_secrets(source, keep, same)
-            # Instagram, TikTok and Facebook sign-ins are files under the account's number
-            there = {r[0] for r in source.execute("SELECT username FROM users")}
-            for number in logins.keep_only(same):
-                if number in keep["people"] and keep["people"][number]["username"] in there:
-                    reconnect.append(keep["people"][number]["display_name"])
+            # Instagram, TikTok and Facebook sign-ins are files that go by the account's uid, so they need nothing here
+            there, signed_in = {r[0] for r in source.execute("SELECT username FROM users")}, logins.owners()
+            reconnect += [person["display_name"] for number, person in keep["people"].items()
+                          if number not in same and person["uid"] in signed_in and person["username"] in there]
             reconnect = list(dict.fromkeys(reconnect))
-            with _backup_lock:
-                source.backup(db.conn())
-                db.init()
-                media.forget_secret()
+            # what was numbered since the backup was made was seen by phones and browsers: those numbers aren't given again
+            for table, last in db.highest(db.conn()).items():
+                source.execute("INSERT INTO numbers (name, last) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET last = MAX(last, excluded.last)", (table, last))
+            _swap(source)
         finally:
             source.close()
     finally:
         ready.unlink(missing_ok=True)
     log.warning("Restored the database from %s; everyone signs in again%s", path.name,
                 f"\nTheir own AI, storage or Instagram sign-in has to be connected again: {', '.join(reconnect)}" if reconnect else "")
-    shopping.tidy_lists()  # and one from an older version has the grocery lists as that wrote them
-    categories.start()  # a backup from before categories has none
+    try:
+        logins.set_aside()
+        shopping.tidy_lists()  # one from an older version has the grocery lists as that wrote them
+        categories.start()  # and one from before categories has none
+    except Exception:  # it is restored; the next start does the rest
+        log.exception("Something after the restore went wrong")
     return reconnect
 
 
@@ -774,6 +810,7 @@ def _nightly() -> None:
     while True:
         try:
             cleanup_temp()
+            logins.tidy()
             now = datetime.now()
             today = f"dishstash-{now:%Y-%m-%d}-"
             if now.hour >= NIGHTLY_HOUR and not any(p.name.startswith(today) and p.name.endswith("-auto.db")

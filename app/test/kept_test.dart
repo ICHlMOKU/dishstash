@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -161,7 +162,7 @@ void main() {
     await state.kept.clear();
   });
 
-  test("a tick doesn't show on another item that has its number now, and a newer one with a connection replaces it", () {
+  test("a tick doesn't show on another item that has its number now", () {
     final kept = Kept()..tick(1, 5, true, uid: 'aaa', name: 'Milk');
     bool ticked(Map<String, dynamic> item) {
       final data = {'items': [item]};
@@ -172,23 +173,75 @@ void main() {
     expect(ticked({'id': 5, 'uid': 'aaa', 'name': 'Milk', 'checked': false}), isTrue);
     expect(ticked({'id': 5, 'uid': 'bbb', 'name': 'Milk', 'checked': false}), isFalse);
     expect(ticked({'id': 5, 'uid': 'aaa', 'name': 'Oat milk', 'checked': false}), isFalse);
-    kept.ticked(1, 5);
-    expect(kept.waiting.value, 0);
   });
 
-  test('ticks of an older version get the name they were made for, or go when nobody knows it', () async {
+  test("ticks of an older version don't say which item they were for: never guessed, and the person is told", () async {
     final folder = await Directory.systemTemp.createTemp('kept');
-    File('${folder.path}/ticks.json').writeAsStringSync('[{"list": 1, "item": 5, "checked": true}, {"list": 1, "item": 9, "checked": true}]');
+    File('${folder.path}/ticks.json').writeAsStringSync('[{"list": 1, "item": 5, "checked": true}, {"list": 1, "item": 9, "checked": true}, '
+        '{"list": 1, "item": 7, "checked": true, "was": "Tea"}, {"list": 1, "item": 8, "checked": true, "was": "Salt", "uid": "ccc"}]');
     File('${folder.path}/answers.json').writeAsStringSync('{"/api/lists/1": {"id": 1, "items": [{"id": 5, "name": "Milk", "checked": true}]}}');
     final kept = Kept()..directory = folder;
     await kept.load();
-    final sent = <Map>[];
+    final sent = <Object?>[];
     await kept.sendTicks((tick) async {
-      sent.add(tick);
+      sent.add(tick['was']);
       return TickSent.done;
     });
-    expect(sent, [{'list': 1, 'item': 5, 'checked': true, 'was': 'Milk'}]);
+    expect(sent, ['Salt']);
+    expect(kept.unsure.value, ['Milk', 'something on a list', 'Tea']);
+    await Future<void>.delayed(const Duration(milliseconds: 900));
+    final after = Kept()..directory = folder;
+    await after.load();
+    expect((after.unsure.value.length, after.waiting.value), (3, 0));
+    after.unsureRead();
+    expect(after.unsure.value, isEmpty);
     await kept.clear();
+    await after.clear();
+  });
+
+  test('a server that takes its time ends with what was picked last, whatever was on its way', () async {
+    final kept = Kept();
+    final open = <(Map<String, dynamic>, Completer<TickSent>)>[];
+    Future<TickSent> send(Map<String, dynamic> tick) {
+      final answer = Completer<TickSent>();
+      open.add((tick, answer));
+      return answer.future;
+    }
+
+    Map<String, dynamic> pick(int item, bool checked) => kept.tick(1, item, checked, uid: 'uid $item', name: 'Thing $item');
+    Future<void> settle() => Future<void>.delayed(Duration.zero);
+    pick(1, true);
+    pick(2, true);
+    final replay = kept.sendTicks(send);
+    await settle();
+    final changed = kept.deliver(pick(2, false), send); // while the first one is on its way
+    final back = [for (final checked in [false, true, false]) kept.deliver(pick(1, checked), send)]; // and that one itself, three times
+    await settle();
+    expect([for (final (tick, _) in open) '${tick['item']} ${tick['checked']}'], ['1 true', '2 false']);
+    open[1].$2.complete(TickSent.done);
+    open[0].$2.complete(TickSent.done);
+    await settle();
+    await settle();
+    open[2].$2.complete(TickSent.done);
+    await Future.wait([replay, changed, ...back]);
+    expect([for (final (tick, _) in open) '${tick['item']} ${tick['checked']}'], ['1 true', '2 false', '1 false']);
+    expect(kept.waiting.value, 0);
+  });
+
+  test('a tick with a connection is kept until the server has it, and one for an item that is gone is said', () async {
+    final (state, sent) = ticking([http.Response('{}', 503), http.Response('{}', 200), http.Response('{"detail": "That item was removed."}', 404)]);
+    await state.kept.clear();
+    final milk = GroceryItem(id: 5, uid: 'aaa', name: 'Milk', amount: '', category: 'Other', checked: true, recipeTitle: '');
+    expect(await state.tick(1, milk), TickSent.noConnection);
+    expect(state.kept.waiting.value, 1);
+    state.kept.reached();
+    await state.sendTicks();
+    await Future<void>.delayed(Duration.zero);
+    expect(state.kept.waiting.value, 0);
+    expect(await state.tick(1, milk..checked = false), TickSent.gone);
+    expect(state.kept.waiting.value, 0);
+    expect(sent.map((one) => (one['checked'], one['was'])), [(true, null), (true, 'Milk'), (false, null)]);
+    await state.kept.clear();
   });
 
   test('only new and changed recipes are fetched, and deleted ones go', () {

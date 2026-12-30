@@ -135,8 +135,9 @@ def _save(job_id: str, user_id: int, kind: str, payload, folder_id: int | None) 
 
 def _work(job_id: str, user_id: int, kind: str, payload, folder_id: int | None) -> None:
     used = False
+    if not db.execute("UPDATE jobs SET status = 'working', updated_at = ? WHERE id = ? AND status = 'queued'", (db.now(), job_id)).rowcount:
+        return  # a backup was put back while it waited, or its account was deleted
     try:
-        _set(job_id, status="working")
         quota.begin_import(user_id)
         if kind == "url":
             existing = db.one(
@@ -166,10 +167,15 @@ def _work(job_id: str, user_id: int, kind: str, payload, folder_id: int | None) 
             if recipe.get("image_url"):
                 image = images.download(recipe["image_url"], referer=recipe.get("source_url") or None)
             with db.transaction():  # the same link shared twice, read at the same time, is one recipe
+                if db.one("SELECT 1 FROM jobs WHERE id = ? AND user_id = ? AND status = 'working'", (job_id, user_id)) is None:
+                    # a backup was put back meanwhile: this number can be somebody else's account in it
+                    raise ImportFailed("A backup was restored while this was importing. Try again.")
                 existing = _saved(user_id, recipe)
                 recipe_id = None if existing else store.insert_recipe(user_id, recipe, image)
         except BaseException:
             videos.delete(recipe.get("video"))
+            if image:
+                images.delete(image)
             raise
         if existing:
             _had_it(job_id, user_id, folder_id, existing, recipe, image)

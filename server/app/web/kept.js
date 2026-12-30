@@ -8,6 +8,10 @@ import { dayKey, startOfWeek } from './logic/text.js';
 export const offline = shared(false);
 export const waiting = shared(remember.get('ticks', []).length);
 export const copyCount = shared(0);
+/** What was ticked without a connection before an update, and couldn't be sent: those ticks don't say for sure which item they
+ * were for. Shown on the lists until it's been read. */
+export const unsure = shared(remember.get('ticks-unsure', []));
+export const unsureRead = () => { remember.set('ticks-unsure', []); unsure.set([]); };
 
 const KEEP = /^\/api\/(auth\/status|recipes|lists|lists\/\d+|folders|folders\/\d+|plan\?start=[\d-]+&days=7)$/;
 const RECIPE = /^\/api\/recipes\/(\d+)$/;
@@ -48,7 +52,7 @@ export function withTicks(path, data) {
 }
 
 /** Whether this is the item that was ticked, not another one that got its number since. */
-export const isIt = (tick, item) => item.id === tick.item && (!tick.uid || !item.uid || tick.uid === item.uid) && (tick.was === undefined || tick.was === item.name);
+export const isIt = (tick, item) => item.id === tick.item && (tick.uid ?? '') === (item.uid ?? '') && (tick.was === undefined || tick.was === item.name);
 
 /** Keeps what the server said, when it's something to keep. */
 export function keep(path, data) {
@@ -113,24 +117,60 @@ export async function sync(api) {
   }
 }
 
-/** A tick on a grocery list that reaches the server now, or later. */
-export async function tick(api, list, item, checked) {
-  if (ticks().some((t) => t.item === item.id)) saveTicks(ticks().filter((t) => t.item !== item.id)); // this one is newer
-  try {
-    await api.put(`/api/lists/${list}/items/${item.id}`, { checked, uid: item.uid });
-  } catch (problem) {
-    if (problem.status !== 0) throw problem;
-    saveTicks([...ticks().filter((t) => t.item !== item.id), { list, item: item.id, uid: item.uid, was: item.name, checked }]);
-  }
-}
-
 /** The server is there and may well do it when it's asked again: it's in trouble, or has too much to do. */
 export const temporary = (status) => [408, 425, 429].includes(status) || status >= 500;
+
+const turns = new Map();
+/** One after the other for each item, in all of the browser's tabs: two on their way at once could arrive the wrong way round. */
+function inTurn(item, run) {
+  if (globalThis.navigator?.locks) return navigator.locks.request(`dishstash-tick-${item}`, run);
+  const mine = (turns.get(item) ?? Promise.resolve()).then(run); // no locks on a home-network address without https
+  const over = mine.catch(() => {}).then(() => { if (turns.get(item) === over) turns.delete(item); });
+  turns.set(item, over);
+  return mine;
+}
+
+const same = (one, other) => one.item === other.item && one.uid === other.uid && one.checked === other.checked && one.made === other.made;
+const waits = (t) => ticks().some((other) => same(t, other));
+const settle = (t) => saveTicks(ticks().filter((other) => !same(t, other)));
+const now = new Set(); // ticks being sent right after they were made
+
+/** A tick on a grocery list. It's kept until the server has it: also when the page is closed or the connection goes in the middle
+ * of sending it. The last one for an item counts. */
+export async function tick(api, list, item, checked) {
+  const t = { list, item: item.id, uid: item.uid, was: item.name, checked, made: `${Date.now()}-${Math.random()}` };
+  now.add(t.made);
+  saveTicks([...ticks().filter((other) => other.item !== t.item), t]);
+  try {
+    await inTurn(t.item, async () => {
+      if (!waits(t)) return; // ticked again before it was its turn
+      try {
+        await api.put(`/api/lists/${t.list}/items/${t.item}`, { checked: t.checked, uid: t.uid });
+      } catch (problem) {
+        if (problem.status === 0 || problem.status === 401) return;
+        if (temporary(problem.status)) { later(api, problem.wait); return; }
+        settle(t); // the item is gone: the page says so
+        throw problem;
+      }
+      settle(t);
+    });
+  } finally {
+    now.delete(t.made);
+  }
+}
 
 let sending = false;
 let refusals = 0;
 let notBefore = 0;
 let again;
+function later(api, wait = 0) {
+  const pause = Math.max(Math.min(15000 * 2 ** refusals, 300000), wait);
+  refusals += 1;
+  notBefore = Date.now() + pause;
+  clearTimeout(again);
+  again = setTimeout(() => sendTicks(api), pause + 50);
+}
+
 /** Sends what waits, oldest first. What can't be sent now stays, and is tried again: when the connection is back or, when the
  * server is there but in trouble, after a pause that gets longer. */
 export async function sendTicks(api) {
@@ -139,50 +179,53 @@ export async function sendTicks(api) {
   clearTimeout(again);
   let sent = 0;
   try {
-    for (const t of await named(ticks())) {
-      try {
-        await api.put(`/api/lists/${t.list}/items/${t.item}`, { checked: t.checked, uid: t.uid, was: t.was });
-      } catch (problem) {
-        if (problem.status === 0 || problem.status === 401) break; // the rest wait for next time
-        if (temporary(problem.status)) {
-          const pause = Math.max(Math.min(15000 * 2 ** refusals, 300000), problem.wait ?? 0);
-          refusals += 1;
-          notBefore = Date.now() + pause;
-          again = setTimeout(() => sendTicks(api), pause + 50);
-          break;
+    await setAsideUnsure();
+    // looked up anew each time: another tab can have sent it, and what is ticked meanwhile is newer
+    for (let t = next(); t; t = next()) {
+      const went = await inTurn(t.item, async () => {
+        if (!waits(t)) return true;
+        try {
+          await api.put(`/api/lists/${t.list}/items/${t.item}`, { checked: t.checked, uid: t.uid, was: t.was });
+        } catch (problem) {
+          if (problem.status === 0 || problem.status === 401) return false; // the rest wait for next time
+          if (temporary(problem.status)) { later(api, problem.wait); return false; }
+          log.info("A tick wasn't used", { source: 'copy', details: `${t.was ?? ''}: ${problem.message}` }); // gone, or another by now
         }
-        log.info("A tick made without a connection wasn't used", { source: 'copy', details: `${t.was ?? ''}: ${problem.message}` }); // gone, or another by now
-      }
-      refusals = 0;
-      notBefore = 0;
-      // the same item may have been ticked again meanwhile: only this tick is dealt with
-      saveTicks(ticks().filter((other) => !(other.item === t.item && other.checked === t.checked)));
-      sent += 1;
+        refusals = 0;
+        notBefore = 0;
+        settle(t);
+        sent += 1;
+        return true;
+      });
+      if (!went) break;
     }
   } finally {
     sending = false;
   }
-  if (sent) log.info(`Sent ${sent} grocery tick${sent === 1 ? '' : 's'} made without a connection`, { source: 'copy' });
+  if (sent) log.info(`Sent ${sent} waiting grocery tick${sent === 1 ? '' : 's'}`, { source: 'copy' });
 }
+const next = () => ticks().find((t) => !now.has(t.made));
 
-/** Ticks of a version that kept only the item's number: the copy they were made on says what it was called. One that isn't on it
- * can't be told from another item any more, so it goes. */
-async function named(all) {
-  if (all.every((t) => t.uid || t.was !== undefined)) return all;
-  const next = [];
-  for (const t of all) {
-    if (t.uid || t.was !== undefined) { next.push(t); continue; }
-    const list = await work('answers', 'readonly', (store) => store.get(`/api/lists/${t.list}`));
-    const item = list?.items?.find((one) => one.id === t.item);
-    if (item) next.push({ ...t, was: item.name });
+/** A tick that doesn't say which item it was for (from a version before 1.33, or made on a copy from then) isn't guessed: the item
+ * with that number and even that name can be another one by now. The person is asked to look instead. */
+async function setAsideUnsure() {
+  const old = ticks().filter((t) => !t.uid && !now.has(t.made));
+  if (!old.length) return;
+  const names = [];
+  for (const t of old) {
+    const list = t.was === undefined && await work('answers', 'readonly', (store) => store.get(`/api/lists/${t.list}`));
+    names.push(t.was ?? (list?.items?.find((one) => one.id === t.item)?.name || 'something on a list'));
   }
-  saveTicks(next);
-  return next;
+  saveTicks(ticks().filter((t) => !old.some((one) => same(one, t))));
+  unsure.set([...new Set([...unsure.get(), ...names])]);
+  remember.set('ticks-unsure', unsure.get());
+  log.info(`${old.length} tick${old.length === 1 ? '' : 's'} from before the update weren't sent`, { source: 'copy', details: names.join(', ') });
 }
 
 /** The copy of the account in this browser goes. */
 export async function wipe() {
   saveTicks([]);
+  unsureRead();
   clearTimeout(again);
   refusals = 0;
   notBefore = 0;
@@ -193,7 +236,7 @@ export async function wipe() {
   if (window.caches) await caches.delete('dishstash-photos').catch(() => {});
 }
 
-const MINE = ['ticks', 'tags', 'list', 'at-home', 'week-ask', 'timers', 'log', 'whose'];
+const MINE = ['ticks', 'ticks-unsure', 'tags', 'list', 'at-home', 'week-ask', 'timers', 'log', 'whose'];
 
 /** Signing out, or someone else signing in: nothing of the account stays in this browser, and it gets no more messages
  * that were meant for them. */

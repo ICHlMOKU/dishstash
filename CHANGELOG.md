@@ -3,6 +3,30 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.34.0] - 2026-12-31
+
+A second audit, of 1.33. Most of it had one cause: a deleted recipe, list item or account left its number free, and the next new
+one got it. Numbers are now only ever given out once. Update the server and the app together.
+
+### Fixed
+- **Numbers are never used twice**, also not after restoring a backup. Work that was still under way for a deleted recipe can't end
+  up on a new one any more: nutrition, steps and categories check that it's still the same recipe, and otherwise the AI's
+  turn is given back.
+- **A restore that fails changes nothing.** The server goes back to exactly how it was, with everyone's keys and their Instagram,
+  TikTok and Facebook sign-ins. Before, those sign-ins could be deleted.
+- **Undoing a restore** also brings back the Instagram, TikTok and Facebook sign-ins of people who weren't in the backup, for two weeks.
+- **A recipe that was being imported during a restore** isn't saved for somebody else.
+- **Switching between your own AI and the server's** at the moment a job starts can't mix the two up any more.
+- **Grocery ticks arrive in the order you made them.** Without a connection, or with a slow one, an older tick could undo a newer one.
+- **An amount that isn't known isn't hidden:** "1 cup rice" from one recipe and "rice" from another are two rows, whichever was
+  added first. Before, one order gave a single row of 1 cup.
+- **Shopping for:** a new recipe isn't mistaken for a deleted one that was on the list.
+- **Shared lists:** every change shows up for the others, also two in the same instant and a new name or photo.
+
+### Good to know
+- Ticks made without a connection in a version before 1.33, and not sent yet, don't say for certain which item they were for. They
+  aren't guessed: the list shows their names once and asks you to tick them again.
+
 ## [1.33.0] - 2026-12-31
 
 An audit of 1.32: thirteen things put right, most of them in restoring backups and shared grocery lists. Update the server and the

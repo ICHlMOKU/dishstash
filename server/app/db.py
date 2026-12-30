@@ -17,6 +17,7 @@ VIDEO_DIR = Path(os.environ.get("DISHSTASH_VIDEOS") or DATA_DIR / "videos")
 DB_PATH = DATA_DIR / "dishstash.db"
 
 LASTING = ("users", "recipes", "grocery_items")  # these have a "uid" next to their number: see bring_up_to_date()
+NUMBERED = (*LASTING, "grocery_lists", "folders", "meal_plan")  # and none of these ever gives a number out twice: next_id()
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
@@ -190,6 +191,11 @@ CREATE TABLE IF NOT EXISTS video_subtitles (
 CREATE TRIGGER IF NOT EXISTS subtitles_of_a_person AFTER DELETE ON users BEGIN
     DELETE FROM video_subtitles WHERE user_id = OLD.id AND user_id <> 0;
 END;
+-- the highest number a table ever gave to something that was deleted since: next_id()
+CREATE TABLE IF NOT EXISTS numbers (
+    name TEXT PRIMARY KEY,
+    last INTEGER NOT NULL
+);
 -- timers of the web page, for a message to a browser that's closed when they're over (push.py)
 CREATE TABLE IF NOT EXISTS push_timers (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -366,8 +372,13 @@ def bring_up_to_date(c: sqlite3.Connection) -> None:
     # every recipe something on a list is for, as [{"id", "title"}]: two dishes can share the onions
     if "recipes" not in [row[1] for row in c.execute("PRAGMA table_info(grocery_items)")]:
         c.execute("ALTER TABLE grocery_items ADD COLUMN recipes TEXT NOT NULL DEFAULT ''")
-    # SQLite gives the number of something deleted to the next one, and a name can be taken again. What must never be mistaken for
-    # another (whose key a key is, which item a tick was for, which recipe a dish is) goes by this instead.
+    # SQLite by itself gives the number of something deleted to the next one. Whatever still knew the old one (a phone, work that
+    # waits its turn, a link) would then mean the new one, so the highest of the deleted ones is remembered.
+    for table in NUMBERED:
+        c.execute(f"CREATE TRIGGER IF NOT EXISTS {table}_numbers AFTER DELETE ON {table} BEGIN "
+                  f"INSERT INTO numbers (name, last) VALUES ('{table}', OLD.id) ON CONFLICT(name) DO UPDATE SET last = MAX(last, excluded.last); END")
+    # A backup that is put back can have other things under the same numbers. What must never be mistaken for another (whose key a
+    # key is, which item a tick was for, which recipe a dish is) goes by this besides.
     for table in LASTING:
         if "uid" not in [row[1] for row in c.execute(f"PRAGMA table_info({table})")]:
             c.execute(f"ALTER TABLE {table} ADD COLUMN uid TEXT NOT NULL DEFAULT ''")
@@ -385,6 +396,18 @@ def bring_up_to_date(c: sqlite3.Connection) -> None:
         "WHERE status IN ('queued','working')",
         (now(),),
     )
+
+
+def next_id(table: str) -> str:
+    """For an INSERT: a number nothing in this table has or had."""
+    assert table in NUMBERED
+    return (f"(SELECT 1 + MAX(COALESCE((SELECT last FROM numbers WHERE name = '{table}'), 0), "
+            f"COALESCE((SELECT MAX(id) FROM {table}), 0)))")
+
+
+def highest(c: sqlite3.Connection) -> dict[str, int]:
+    """The highest number each table has or ever had."""
+    return {table: c.execute(f"SELECT {next_id(table)}").fetchone()[0] - 1 for table in NUMBERED}
 
 
 def reset_connection() -> None:

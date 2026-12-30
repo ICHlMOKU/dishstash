@@ -138,7 +138,7 @@ def test_who_may_and_what_with(kitchen, app_module, monkeypatch):
     folder = k.client.post("/api/folders", json={"name": "Shared"}).json()["id"]
     k.client.post(f"/api/folders/{folder}/recipes", json={"recipe_id": k.recipe})
     db.execute("INSERT INTO folder_members (folder_id, user_id, joined_at) VALUES (?, ?, ?)", (folder, other_id, db.now()))
-    monkeypatch.setattr(ai_providers, "source_of", lambda user_id: "own" if user_id == other_id else "server")
+    db.execute("UPDATE users SET ai_source = 'own' WHERE id = ?", (other_id,))
     other.post(k.path, json={"language": "en"})
     assert finished(other, k.path, "en")["ready"] == ["en", "spoken"]
     mine = k.client.get(k.path, params={"language": "en"}).json()
@@ -305,3 +305,99 @@ def test_the_ai_that_finds_the_steps_knows_when_it_doesnt_get_all_of_the_talk(mo
     moments._ask("x", ["Boil."], talk[:10], [], 10.0)
     assert "more is said after this, up to 1000 s" in asked[0] and "more is said" not in asked[1]
     assert len(asked[0]) < moments.MOST_TALK + 3000
+
+
+def switching(monkeypatch, user, to):
+    """The person switches AIs the moment after the work has looked whose they use for the first time."""
+    one, looked = db.one, []
+
+    def look(sql, params=()):
+        row = one(sql, params)
+        if "ai_source" in sql and params == (user,) and not looked:
+            looked.append(1)
+            db.execute("UPDATE users SET ai_source = ? WHERE id = ?", (to, user))
+        return row
+
+    monkeypatch.setattr(db, "one", look)
+
+
+@pytest.mark.parametrize("before,after", [("server", "own"), ("own", "server")])
+def test_switching_ais_while_the_work_begins_never_shows_ones_own_to_the_others(kitchen, monkeypatch, before, after):
+    k = kitchen
+    db.execute("UPDATE users SET is_admin = 0, ai_source = ? WHERE id = ?", (before, k.user))
+    subtitles.heard(k.video, GERMAN, "de")
+    queue, with_own, given = Waiting(), [], []
+    monkeypatch.setattr(subtitles, "_writers", queue)
+    monkeypatch.setattr(quota, "give_back_ai", lambda *a: given.append(a))
+    chat = ai._chat
+    monkeypatch.setattr(ai, "_chat", lambda *a, **b: with_own.append(ai_providers.own_keys()) or chat(*a, **b))
+    k.client.post(k.path, json={"language": "en"})
+    switching(monkeypatch, k.user, after)
+    queue.go()
+    assert db.one("SELECT ai_source FROM users WHERE id = ?", (k.user,))["ai_source"] == after
+    kept = [row["user_id"] for row in db.all_rows("SELECT user_id FROM video_subtitles WHERE video = ? AND language = 'en'", (k.video,))]
+    # it goes on with the AI it was asked with, and only who may see that one's words does
+    assert with_own == [before == "own"] and kept == [k.user if before == "own" else 0] and not given
+
+
+def test_a_translation_of_someone_elses_recipe_by_ones_own_ai_is_never_kept_for_them(kitchen, monkeypatch):
+    from app.routes import recipes
+
+    k = kitchen
+    guest = auth.create_user(f"guest{time.monotonic_ns()}", "long-enough", "Guest")
+    db.execute("UPDATE users SET ai_source = 'own' WHERE id = ?", (guest,))
+    monkeypatch.setattr(ai, "_chat", lambda prompt, *a, **b: {"title": "T", "description": "", "notes": "", "lines": [
+        {"number": n, "text": "x"} for n in range(1, 4)]})
+    row = db.one("SELECT * FROM recipes WHERE id = ?", (k.recipe,))
+    switching(monkeypatch, guest, "server")
+    assert recipes._translate_for(guest, row, "fr")["title"] == "T"
+    assert not db.all_rows("SELECT 1 FROM recipe_translations WHERE recipe_id = ?", (k.recipe,))
+    db.execute("DELETE FROM users WHERE id = ?", (guest,))
+
+
+@pytest.mark.parametrize("foods", ["the same", "others"])
+def test_work_for_a_deleted_recipe_never_lands_on_the_one_with_its_number(kitchen, monkeypatch, foods):
+    """As it was before numbers were only given out once, and as it still can be after a restore."""
+    from app import nutrition
+
+    k = kitchen
+    queue, given, watched = Waiting(), [], []
+    monkeypatch.setattr(moments, "_line", queue)
+    monkeypatch.setattr(nutrition, "_workers", queue)
+    monkeypatch.setattr(quota, "give_back_ai", lambda *a: given.append(a))
+    monkeypatch.setattr(moments, "work_out", lambda title, steps, video: watched.append(title) or [{"at": 1, "to": 5}])
+    monkeypatch.setattr(nutrition, "work_out", lambda recipe: watched.append(recipe["title"]) or {
+        "per_serving": {"kcal": 1, "protein": 1, "carbs": 1, "fat": 1}, "items": [], "matched": 0, "total": 0})
+    path = f"/api/recipes/{k.recipe}"
+    assert [k.client.post(f"{path}/{what}").json()["status"] for what in ("moments", "nutrition")] == ["working"] * 2
+    db.execute("DELETE FROM recipes WHERE id = ?", (k.recipe,))
+    db.execute("DELETE FROM numbers WHERE name = 'recipes'")
+    food = ["400 g Mehl", "4 Eier"] if foods == "the same" else ["1 cake"]
+    second = store.insert_recipe(k.user, {"title": "Second", "video": f"second-{k.video}", "ingredients": food, "steps": ["Eat."]})
+    db.execute("UPDATE recipes SET id = ? WHERE id = ?", (k.recipe, second))
+    # the new one isn't kept waiting by the old one's work, and its own can be asked for
+    assert [k.client.get(f"{path}/{what}").json()["status"] for what in ("moments", "nutrition")] == ["idle"] * 2
+    assert [k.client.post(f"{path}/{what}").json()["status"] for what in ("moments", "nutrition")] == ["working"] * 2
+    queue.jobs.append(queue.jobs.pop(0))  # its own first, then the old one's, or between them
+    queue.go()
+    assert sorted(watched) == ["Second", "Second"] and len(given) == 2
+    row = db.one("SELECT * FROM recipes WHERE id = ?", (k.recipe,))
+    assert json.loads(row["step_moments"])["video"] == f"second-{k.video}" and row["nutrition_estimate"]
+    assert [k.client.get(f"{path}/{what}").json()["status"] for what in ("moments", "nutrition")] == ["done"] * 2
+
+
+def test_a_recipe_deleted_while_the_ai_is_at_it_costs_nothing(kitchen, monkeypatch):
+    from app import nutrition
+
+    k = kitchen
+    given = []
+    monkeypatch.setattr(quota, "give_back_ai", lambda *a: given.append(a))
+
+    def deleted(*args):
+        db.execute("DELETE FROM recipes WHERE id = ?", (k.recipe,))
+        return [{"at": 1, "to": 5}]
+
+    monkeypatch.setattr(moments, "work_out", deleted)
+    uid = moments._uid(k.recipe)
+    moments._run(k.recipe, k.user, lambda: given.append("steps"))
+    assert given == ["steps"] and moments.status(k.recipe, uid)["status"] == "failed" and nutrition.status(k.recipe)["status"] == "idle"

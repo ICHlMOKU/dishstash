@@ -60,7 +60,7 @@ def list_folders(user=Depends(auth.current_user)):
 @router.post("/folders")
 def create_folder(body: FolderBody, user=Depends(auth.current_user)):
     cursor = db.execute(
-        "INSERT INTO folders (owner_id, name, created_at) VALUES (?, ?, ?)", (user["id"], _name(body.name), db.now())
+        f"INSERT INTO folders (id, owner_id, name, created_at) VALUES ({db.next_id('folders')}, ?, ?, ?)", (user["id"], _name(body.name), db.now())
     )
     return {"id": cursor.lastrowid, "name": _name(body.name)}
 

@@ -15,8 +15,11 @@ import 'app_log.dart';
 
 /// What came of sending a waiting tick.
 enum TickSent {
-  /// The server has it, or it has nothing left to tick: the item is gone, or was changed into another.
+  /// The server has it.
   done,
+
+  /// There is nothing left to tick: the item is gone, or was changed into another.
+  gone,
 
   /// No connection, or signed out: it goes when that's back.
   noConnection,
@@ -172,32 +175,25 @@ class Kept {
 
   // ticks ------------------------------------------------------------------------------------------------------------
 
-  /// A tick made while the server couldn't be reached: shown here now, sent later. The last one for an item counts.
-  /// [uid] and [name] say which item it was: its number can have gone to another one by the time it's sent.
-  void tick(int list, int item, bool checked, {String uid = '', String name = ''}) {
-    _ticks.removeWhere((t) => t['list'] == list && t['item'] == item);
-    _ticks.add({'list': list, 'item': item, 'checked': checked, if (uid.isNotEmpty) 'uid': uid, if (name.isNotEmpty) 'was': name});
+  /// A tick, kept here until the server has it: also when the app is closed or the connection goes in the middle of sending it.
+  /// The last one for an item counts. [uid] says which item it was, as its number can have gone to another one by the time it's
+  /// sent, and [name] what it was called.
+  Map<String, dynamic> tick(int list, int item, bool checked, {String uid = '', String name = ''}) {
+    final made = {'list': list, 'item': item, 'checked': checked, if (uid.isNotEmpty) 'uid': uid, if (name.isNotEmpty) 'was': name};
+    _ticks
+      ..removeWhere((t) => t['list'] == list && t['item'] == item)
+      ..add(made);
     final kept = _answers['/api/lists/$list'];
     if (kept is Map) _putTicksOn('/api/lists/$list', kept);
     waiting.value = _ticks.length;
     _save('ticks');
     _save('answers');
-  }
-
-  /// This item is ticked with a connection: what still waited for it is older.
-  void ticked(int list, int item) {
-    final before = _ticks.length;
-    _ticks.removeWhere((t) => t['list'] == list && t['item'] == item);
-    if (_ticks.length == before) return;
-    waiting.value = _ticks.length;
-    _save('ticks');
+    return made;
   }
 
   /// Whether this is the item that was ticked, not another one with its number.
   static bool _isIt(Map tick, Map item) =>
-      item['id'] == tick['item'] &&
-      (tick['uid'] == null || item['uid'] == null || item['uid'] == tick['uid']) &&
-      (tick['was'] == null || item['name'] == tick['was']);
+      item['id'] == tick['item'] && '${item['uid'] ?? ''}' == '${tick['uid'] ?? ''}' && (tick['was'] == null || item['name'] == tick['was']);
 
   void _putTicksOn(String path, Map data) {
     final list = int.parse(_list.firstMatch(path)!.group(1)!);
@@ -218,41 +214,90 @@ class Kept {
 
   static const _firstPause = Duration(seconds: 15), _longestPause = Duration(minutes: 5);
 
-  /// Sends the waiting ticks with [send], oldest first. The first one that can't be sent stops it and the rest wait, for a
-  /// connection or, when the server is there but in trouble, for longer and longer.
-  Future<void> sendTicks(Future<TickSent> Function(Map<String, dynamic> tick) send) async {
-    if (_sending || _ticks.isEmpty || (_notBefore?.isAfter(now()) ?? false)) return;
-    _sending = true;
-    _again?.cancel();
-    final mine = times;
-    var sent = 0;
-    try {
-      while (_ticks.isNotEmpty) {
-        final t = _ticks.first;
+  /// What was ticked without a connection before the app was updated, and couldn't be sent: those ticks don't say for sure which
+  /// item they were for. Shown until it's been read.
+  final ValueNotifier<List<String>> unsure = ValueNotifier(const []);
+
+  void unsureRead() {
+    unsure.value = const [];
+    _save('unsure');
+  }
+
+  final Map<int, Future<void>> _turns = {};
+
+  /// One after the other for each item: two on their way at once could arrive the wrong way round.
+  Future<T> _inTurn<T>(int item, Future<T> Function() run) {
+    final mine = (_turns[item] ?? Future<void>.value()).then((_) => run());
+    late final Future<void> over;
+    over = mine.then<void>((_) {}, onError: (Object _) {}).whenComplete(() {
+      if (identical(_turns[item], over)) _turns.remove(item);
+    });
+    _turns[item] = over;
+    return mine;
+  }
+
+  /// Sends one tick of [tick], unless a newer one took its place by the time it's its turn.
+  Future<TickSent> deliver(Map<String, dynamic> t, Future<TickSent> Function(Map<String, dynamic> tick) send) => _inTurn(t['item'] as int, () async {
+        if (!_ticks.contains(t)) return TickSent.done;
+        final mine = times;
         pause = Duration.zero;
         final went = await send(t);
-        if (mine != times) return; // signed out meanwhile
-        if (went == TickSent.noConnection) break;
+        if (mine != times) return TickSent.noConnection; // signed out meanwhile
         if (went == TickSent.later) {
           var wait = _firstPause * (1 << _refusals.clamp(0, 5));
           if (wait > _longestPause) wait = _longestPause;
           if (pause > wait) wait = pause;
           _refusals++;
           _notBefore = now().add(wait);
+          _again?.cancel();
           _again = Timer(wait, () => sendTicks(send));
-          break;
+        } else if (went != TickSent.noConnection) {
+          _refusals = 0;
+          _notBefore = null;
+          _ticks.remove(t); // this one, not a newer one for the same item
+          waiting.value = _ticks.length;
+          _save('ticks');
         }
-        _refusals = 0;
-        _notBefore = null;
-        _ticks.remove(t); // not removeAt(0): the same item may have been ticked again meanwhile
+        return went;
+      });
+
+  /// Sends the waiting ticks with [send], oldest first. The first one that can't be sent stops it and the rest wait, for a
+  /// connection or, when the server is there but in trouble, for longer and longer.
+  Future<void> sendTicks(Future<TickSent> Function(Map<String, dynamic> tick) send) async {
+    if (_sending || _ticks.isEmpty || (_notBefore?.isAfter(now()) ?? false)) return;
+    _sending = true;
+    _again?.cancel();
+    var sent = 0;
+    try {
+      _setAsideUnsure();
+      while (_ticks.isNotEmpty) {
+        final went = await deliver(_ticks.first, send);
+        if (went == TickSent.noConnection || went == TickSent.later) break;
         sent++;
-        waiting.value = _ticks.length;
-        _save('ticks');
       }
     } finally {
       _sending = false;
     }
-    if (sent > 0) AppLog.info('Sent $sent grocery tick${sent == 1 ? '' : 's'} made without a connection');
+    if (sent > 0) AppLog.info('Sent $sent waiting grocery tick${sent == 1 ? '' : 's'}');
+  }
+
+  /// A tick that doesn't say which item it was for (from a version before 1.33, or made on a list from a server before that) isn't
+  /// guessed: the item with that number and even that name can be another one by now. The person is asked to look instead.
+  void _setAsideUnsure() {
+    final old = _ticks.where((t) => t['uid'] == null && !_turns.containsKey(t['item'])).toList();
+    if (old.isEmpty) return;
+    _ticks.removeWhere(old.contains);
+    waiting.value = _ticks.length;
+    unsure.value = {...unsure.value, for (final t in old) _nameOf(t)}.toList();
+    AppLog.info("${old.length} tick${old.length == 1 ? '' : 's'} from before the update weren't sent", details: unsure.value.join(', '));
+    _save('ticks');
+    _save('unsure');
+  }
+
+  String _nameOf(Map t) {
+    if (t['was'] != null) return '${t['was']}';
+    final items = (_answers['/api/lists/${t['list']}'] as Map?)?['items'] as List? ?? const [];
+    return items.whereType<Map>().where((item) => item['id'] == t['item']).map((item) => '${item['name']}').firstOrNull ?? 'something on a list';
   }
 
   // files ------------------------------------------------------------------------------------------------------------
@@ -271,28 +316,15 @@ class Kept {
       }
     }
 
-    final answers = await read('answers'), recipes = await read('recipes'), ticks = await read('ticks');
+    final answers = await read('answers'), recipes = await read('recipes'), ticks = await read('ticks'), asked = await read('unsure');
     if (answers is Map) _answers = Map<String, dynamic>.from(answers);
     if (recipes is Map && recipes['recipes'] is Map && recipes['tags'] is Map) {
       _recipes = Map<String, dynamic>.from(recipes['recipes'] as Map);
       _tags = Map<String, dynamic>.from(recipes['tags'] as Map);
     }
     if (ticks is List) _ticks = ticks.whereType<Map>().map((t) => Map<String, dynamic>.from(t)).toList();
-    _nameOldTicks();
+    if (asked is List) unsure.value = [for (final name in asked) '$name'];
     waiting.value = _ticks.length;
-  }
-
-  /// Ticks of a version that kept only the item's number: the copy they were made on says what it was called. One that isn't
-  /// on it can't be told from another item any more, so it goes.
-  void _nameOldTicks() {
-    _ticks.removeWhere((t) {
-      if (t['was'] != null || t['uid'] != null) return false;
-      final items = (_answers['/api/lists/${t['list']}'] as Map?)?['items'] as List? ?? const [];
-      final item = items.whereType<Map>().where((item) => item['id'] == t['item']).firstOrNull;
-      if (item == null) return true;
-      t['was'] = '${item['name']}';
-      return false;
-    });
   }
 
   void _save(String name) {
@@ -314,6 +346,7 @@ class Kept {
       final data = switch (name) {
         'answers' => _answers,
         'recipes' => {'recipes': _recipes, 'tags': _tags},
+        'unsure' => unsure.value,
         _ => _ticks,
       };
       try {
@@ -342,6 +375,7 @@ class Kept {
     _refusals = 0;
     _failedAt = null;
     waiting.value = 0;
+    unsure.value = const [];
     offline.value = false;
     times++;
     await _writing; // what is being written now is finished first, or it would come back after the wipe
