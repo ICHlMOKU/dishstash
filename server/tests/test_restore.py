@@ -22,6 +22,8 @@ from tests.test_api import FakeBucket
 @pytest.fixture
 def server(app_module, tmp_path, monkeypatch):
     monkeypatch.setattr(categories, "start", lambda *a: None)
+    # every thread keeps its connection, also the ones that answer requests: none may go on with another test's database
+    monkeypatch.setattr(db, "_local", threading.local())
     for name, place in (("DATA_DIR", tmp_path), ("DB_PATH", tmp_path / "dishstash.db"), ("IMAGE_DIR", tmp_path / "images"), ("VIDEO_DIR", tmp_path / "videos")):
         monkeypatch.setattr(db, name, place)
     db.reset_connection()
