@@ -1957,7 +1957,10 @@ void main() {
     await tester.tap(about);
     await _shoot(tester, '17_about');
     expect(find.text('Made by $developerName'), findsOneWidget);
+    await tester.scrollUntilVisible(find.textContaining('Server 1.5.0'), 200, scrollable: find.byType(Scrollable).last);
     expect(find.textContaining('Server 1.5.0'), findsOneWidget, reason: "the server's version from /api/health");
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('whats-new')), -200, scrollable: find.byType(Scrollable).last);
+    await _settle(tester);
 
     await tester.tap(find.byKey(const ValueKey('whats-new')));
     await _shoot(tester, '18_whats_new');
@@ -1970,6 +1973,8 @@ void main() {
   testWidgets('an update: the card, asking to be allowed, downloading, and putting it away', (tester) async {
     await _prepare(tester);
     final state = _state();
+    const native = MethodChannel('dishstash/native');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(native, (call) async => call.method == 'mayInstall' ? false : null);
     final update = AppUpdate(current: '1.40.0');
     await tester.pumpWidget(_app(state, Scaffold(body: SafeArea(child: Column(children: [UpdateCard(update: update), const ServerUpdateNote()])))));
     await _settle(tester);
@@ -2004,6 +2009,7 @@ void main() {
     await tester.tap(find.byTooltip('Dismiss'));
     await _settle(tester);
     expect(find.byKey(const ValueKey('server-update')), findsNothing);
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(native, null);
     await tester.pumpWidget(const SizedBox());
     await _finish(tester, state);
   });

@@ -15,7 +15,9 @@ jobs:
           cp ../CHANGELOG.md assets/CHANGELOG.md && mkdir -p assets/guide && cp ../wiki/*.md assets/guide/
           flutter pub get
           mkdir -p /tmp/out
-          for n in 75 76; do flutter build apk --release --target-platform android-x64 --build-number $n --dart-define=APP_VERSION=1.$n.0; cp build/app/outputs/flutter-apk/app-release.apk /tmp/out/$n.apk; done
+          export SIGNING_PASSPHRASE=only-for-this-check DISHSTASH_KEYSTORE=/tmp/check.p12
+          keytool -genkeypair -alias dishstash -keystore $DISHSTASH_KEYSTORE -storetype PKCS12 -storepass $SIGNING_PASSPHRASE -keypass $SIGNING_PASSPHRASE -keyalg RSA -keysize 2048 -validity 30 -dname CN=check
+          for n in 75 76; do flutter build apk --release --target-platform android-x64 --build-number $n --dart-define=APP_VERSION=1.$n.0; cp build/app/outputs/flutter-apk/app-release.apk /tmp/out/$n.apk; $(ls -d $ANDROID_HOME/build-tools/* | tail -1)/apksigner verify --print-certs /tmp/out/$n.apk; done
       - uses: actions/upload-artifact@v4
         with: { name: apks, path: /tmp/out }
   phone:
