@@ -467,6 +467,7 @@ void main() {
       inTheWay.deleteSync();
       await kept.sendTicks((_) async => fail('too early'));
       expect((await waiting(await again())).single['checked'], isFalse);
+      kept.directory = null;
       await kept.clear();
     });
 
