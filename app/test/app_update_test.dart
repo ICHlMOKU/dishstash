@@ -143,7 +143,8 @@ void main() {
     // a newer one takes its place, and the choice is still there after a restart
     final after = app([good()], urls);
     await after.serverHas('1.43.0');
-    expect((after.byItself, urls.last), (true, contains('1.43.0')));
+    expect(after.byItself, isTrue);
+    expect(urls.last, contains('1.43.0'));
     expect(Directory('${folder.path}/update').listSync().map((file) => file.path.split('/').last), ['Dishstash-1.43.0.apk']);
   });
 
