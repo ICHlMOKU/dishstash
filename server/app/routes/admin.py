@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
-from .. import about, ai, ai_providers, auth, cloud, db, images, logbook, logins, quota, settings, videos
+from .. import about, ai, ai_providers, auth, cloud, db, images, logbook, logins, quota, settings, updates, videos
 
 router = APIRouter(prefix="/api")
 log = logging.getLogger("dishstash.settings")
@@ -408,6 +408,12 @@ def change_order(body: ProviderOrder, user=Depends(auth.current_user)):
         log.info("AI order%s: %s", "" if user["is_admin"] else f" for {user['display_name']}",
                  ", ".join(ai_providers.NAMES[k] for k in ai_providers.order()))
     return get_settings(user)
+
+
+@router.get("/update")
+def update(user=Depends(auth.admin_user)):
+    """The newest Dishstash when it's later than this one, or ''. The app itself follows the server's version."""
+    return {"latest": updates.newer_than(os.environ.get("DISHSTASH_VERSION", "dev"))}
 
 
 @router.get("/logs")

@@ -57,6 +57,8 @@ The phone keeps its last 1,000 lines. The server writes its log to `/data/logs/d
 | "The AI didn't answer, so this was read without it" | The recipe was saved from the description by simple rules. Check the ingredients and steps, or delete it and save the link again. |
 | "The AI settings were changed meanwhile" | Someone switched between the server's AI and their own while this waited its turn. Ask for it again. |
 | "Your server doesn't answer. Tap Subtitles to try again" | The connection was gone for a while. Pick the language again; if the server finished meanwhile, they open at once. |
+| "Android won't put it over this app, because this one was signed with another key" | The app you have was built by somebody else, or is from before 1.10.0. Uninstall it and install the new one: everything is on your server. |
+| "Version … isn't on GitHub yet" | Your server runs a version of its own. Nothing to do; the app you have works. |
 | A video is choppy, or looks like slow motion | Watch it for ten seconds, close it, and look in Settings → Logs for **watched the video**. "It stopped to wait" means the connection to your server is too slow for that video. "Pictures were skipped" means the device can't keep up. With neither, and in the phone app: [send that entry](https://github.com/ICHlMOKU/dishstash/issues/new) with your phone's name. |
 | "Nobody speaks in this video, so there are no subtitles" | The server heard only music or sounds. What is written in the picture isn't translated. |
 | "The AI left some lines out, so the subtitles weren't kept" | Pick the language again. If a small Ollama model keeps doing it, put another AI first in Smart import. |

@@ -12,6 +12,7 @@ import '../api/models.dart';
 import '../native.dart';
 import '../util/actions.dart';
 import '../util/app_log.dart';
+import '../util/app_update.dart';
 import '../util/evening.dart';
 import '../util/foreground.dart';
 import '../util/format.dart';
@@ -445,6 +446,37 @@ class AppState extends ChangeNotifier {
       await _forget();
     }
     notifyListeners();
+  }
+
+  /// A newer Dishstash than the server has, for its admin; or ''.
+  String serverUpdate = '';
+  String _hiddenServerUpdate = '';
+  DateTime? _looked;
+
+  bool get showsServerUpdate => serverUpdate.isNotEmpty && serverUpdate != _hiddenServerUpdate && user?.isAdmin == true;
+
+  Future<void> hideServerUpdate() async {
+    _hiddenServerUpdate = serverUpdate;
+    notifyListeners();
+    await (await SharedPreferences.getInstance()).setString('server_update_hidden', serverUpdate);
+  }
+
+  /// Whether the server has a newer version than this app and, for its admin, whether there is a newer one than the server has.
+  Future<void> lookForUpdate() async {
+    final now = DateTime.now(), looked = _looked;
+    if (!signedIn || (looked != null && now.difference(looked).abs() < const Duration(minutes: 5))) return;
+    _looked = now;
+    try {
+      final health = await api.get('/api/health');
+      if (health is Map) await AppUpdate.instance.serverHas('${health['version'] ?? ''}');
+      if (user?.isAdmin != true) return;
+      final said = await api.get('/api/update');
+      _hiddenServerUpdate = (await SharedPreferences.getInstance()).getString('server_update_hidden') ?? '';
+      serverUpdate = said is Map ? '${said['latest'] ?? ''}' : '';
+      notifyListeners();
+    } on ApiException {
+      // no connection, or a server of before 1.41: the next time
+    }
   }
 
   /// The server's address and version, for the top of the log.

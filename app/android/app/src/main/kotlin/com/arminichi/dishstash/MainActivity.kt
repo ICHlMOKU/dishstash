@@ -11,6 +11,8 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.io.IOException
 
 /**
  * Hands links shared from other apps (Instagram, TikTok, Chrome) and dishstash:// links to the Flutter app,
@@ -65,7 +67,26 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        AppUpdate.notNow(applicationContext) // never closes the app under somebody
+    }
+
+    /** Copying it takes a moment, so not on the thread that draws. */
+    private fun installUpdate(path: String, result: MethodChannel.Result) {
+        Thread {
+            val problem = try {
+                AppUpdate.install(applicationContext, File(path), asked = true)
+                ""
+            } catch (e: IOException) {
+                e.message ?: "it couldn't be read"
+            }
+            runOnUiThread { result.success(problem) }
+        }.start()
+    }
+
     override fun onDestroy() {
+        AppUpdate.tell = null
         voice?.close()
         voice = null
         super.onDestroy()
@@ -84,6 +105,7 @@ class MainActivity : FlutterActivity() {
         val methodChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dishstash/native")
         val cookVoice = CookVoice(applicationContext) { method, said -> methodChannel.invokeMethod(method, said) }
         voice = cookVoice
+        AppUpdate.tell = { said -> runOnUiThread { methodChannel.invokeMethod("updateStopped", said) } }
         methodChannel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "takeShare" -> {
@@ -153,6 +175,22 @@ class MainActivity : FlutterActivity() {
                         result.success(CookTimers.mayNotify(this))
                     }
                 }
+                "mayInstall" -> result.success(AppUpdate.allowed(this))
+                "allowInstall" -> {
+                    result.success(try {
+                        startActivity(AppUpdate.permissionPage(this))
+                        true
+                    } catch (e: android.content.ActivityNotFoundException) {
+                        false
+                    })
+                }
+                "installUpdate" -> installUpdate(call.argument<String>("path") ?: "", result)
+                "installLater" -> {
+                    AppUpdate.later(applicationContext, call.argument<String>("path") ?: "")
+                    result.success(null)
+                }
+                // Android wanted a tap for the last one it was to do by itself
+                "updateNeedsTap" -> result.success(AppUpdate.prefs(this).getBoolean("needsTap", false))
                 "setEvenings" -> {
                     Evenings.set(applicationContext, call.argument<String>("evenings") ?: "[]")
                     result.success(null)

@@ -25,6 +25,7 @@ import 'package:dishstash/screens/storage_screen.dart';
 import 'package:dishstash/state/app_state.dart';
 import 'package:dishstash/theme.dart';
 import 'package:dishstash/util/app_log.dart';
+import 'package:dishstash/util/app_update.dart';
 import 'package:dishstash/util/cook_timers.dart';
 import 'package:dishstash/util/format.dart';
 import 'package:dishstash/util/guide.dart';
@@ -34,7 +35,9 @@ import 'package:dishstash/util/units.dart';
 import 'package:dishstash/screens/whats_new_screen.dart';
 import 'package:dishstash/widgets/common.dart';
 import 'package:dishstash/widgets/import_jobs.dart';
+import 'package:dishstash/widgets/server_update_note.dart';
 import 'package:dishstash/widgets/subtitles.dart';
+import 'package:dishstash/widgets/update_card.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1961,6 +1964,47 @@ void main() {
     final version = RegExp(r'^version:\s*([^+\s]+)', multiLine: true).firstMatch(File('pubspec.yaml').readAsStringSync())!.group(1);
     expect(find.byKey(ValueKey('version-$version')), findsOneWidget, reason: 'the newest version comes first');
     expect(find.byType(Card), findsWidgets, reason: 'one card per version');
+    await _finish(tester, state);
+  });
+
+  testWidgets('an update: the card, asking to be allowed, downloading, and putting it away', (tester) async {
+    await _prepare(tester);
+    final state = _state();
+    final update = AppUpdate(current: '1.40.0');
+    await tester.pumpWidget(_app(state, Scaffold(body: SafeArea(child: Column(children: [UpdateCard(update: update), const ServerUpdateNote()])))));
+    await _settle(tester);
+    expect(find.byKey(const ValueKey('update-card')), findsNothing);
+    await update.serverHas('1.41.0-5befcb6');
+    state
+      ..serverUpdate = '1.42.0'
+      ..notifyListeners();
+    await _settle(tester);
+    expect(find.text('Dishstash 1.41.0 is ready'), findsOneWidget);
+    expect(find.text('Server update available: 1.42.0'), findsOneWidget);
+    await _shoot(tester, '19_update');
+    await tester.tap(find.byKey(const ValueKey('update-now')));
+    await _settle(tester);
+    expect(find.text('Open that page'), findsOneWidget, reason: 'the phone has to allow it first');
+    update
+      ..step = UpdateStep.loading
+      ..progress = 0.4
+      ..notifyListeners();
+    await tester.pump();
+    expect(find.text('Downloading… 40%'), findsOneWidget);
+    update
+      ..step = UpdateStep.ready
+      ..notifyListeners();
+    await tester.pump();
+    await tester.tap(find.text('Not now'));
+    await _settle(tester);
+    expect(find.byKey(const ValueKey('update-card')), findsNothing);
+    await update.serverHas('1.42.0');
+    await _settle(tester);
+    expect(find.text('Dishstash 1.42.0 is ready'), findsOneWidget, reason: 'a newer one is offered again');
+    await tester.tap(find.byTooltip('Dismiss'));
+    await _settle(tester);
+    expect(find.byKey(const ValueKey('server-update')), findsNothing);
+    await tester.pumpWidget(const SizedBox());
     await _finish(tester, state);
   });
 

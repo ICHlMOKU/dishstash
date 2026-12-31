@@ -12,6 +12,8 @@ import '../util/format.dart';
 import '../widgets/category_sheet.dart';
 import '../widgets/common.dart';
 import '../widgets/import_jobs.dart';
+import '../widgets/server_update_note.dart';
+import '../widgets/update_card.dart';
 import '../widgets/quick_scroll.dart';
 import 'add_sheet.dart';
 import 'fridge_screen.dart';
@@ -298,7 +300,10 @@ class _RecipesTabState extends State<RecipesTab> {
                 ),
               ),
             ),
-          if (!widget.everything) const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.only(top: 12), child: ImportJobsStrip())),
+          if (!widget.everything)
+            SliverToBoxAdapter(
+              child: Padding(padding: const EdgeInsets.only(top: 12), child: Column(children: [UpdateCard(), const ServerUpdateNote(), const ImportJobsStrip()])),
+            ),
           if (_error != null && all == null)
             SliverFillRemaining(
               hasScrollBody: false,

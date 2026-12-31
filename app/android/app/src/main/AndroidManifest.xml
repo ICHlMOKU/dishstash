@@ -13,6 +13,9 @@
     <!-- hands-free cooking: hear "next". Asked for the first time it's switched on -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <!-- updating itself. The person allows it on a page of the phone's settings, the first time they tap Update -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
     <!-- Nothing goes into Google's backup of the phone: the server has it all, and this phone's sign-in is only this phone's.
          Plain http stays allowed for servers on the home network, which Android can't be told address by address; the app
@@ -74,6 +77,12 @@
         <receiver android:name=".EveningReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+        <!-- how installing an update goes, and clearing up after it -->
+        <receiver android:name=".UpdateReceiver" android:exported="false">
+            <intent-filter>
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>

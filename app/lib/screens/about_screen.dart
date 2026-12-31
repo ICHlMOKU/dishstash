@@ -1,10 +1,14 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../native.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../util/app_log.dart';
+import '../util/app_update.dart';
 import '../widgets/common.dart';
+import '../widgets/update_card.dart';
 import 'guide_screen.dart';
 import 'whats_new_screen.dart';
 
@@ -37,6 +41,7 @@ class _AboutScreenState extends State<AboutScreen> {
     try {
       final health = await AppScope.read(context).api.get('/api/health') as Map;
       final version = (health['version']?.toString() ?? '').split('-').first;
+      unawaited(AppUpdate.instance.serverHas(version));
       if (mounted) setState(() => _serverVersion = version);
     } catch (_) {
       // offline or an old server: the line just isn't shown
@@ -90,6 +95,14 @@ class _AboutScreenState extends State<AboutScreen> {
                 onTap: () => _open(sourceUrl),
               ),
             ),
+          ),
+          const SizedBox(height: 12),
+          UpdateCard(always: true),
+          ListenableBuilder(
+            listenable: AppUpdate.instance,
+            builder: (context, _) => AppUpdate.instance.version.isEmpty
+                ? UpdateSwitch(padding: const EdgeInsets.symmetric(horizontal: 20))
+                : const SizedBox.shrink(),
           ),
           const _Heading('Help'),
           ListTile(

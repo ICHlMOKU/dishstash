@@ -3,6 +3,18 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.41.0] - 2026-12-31
+
+Update the server first. This version of the app has to be installed by hand once more; from then on it can update itself.
+
+### Added
+- **The app updates itself.** Once your server has a newer version, a card on the Recipes tab offers the same one: tap **Update**. It never
+  gets ahead of your server.
+- **Update by itself**, a switch on that card and under Settings → About: it downloads on Wi-Fi and installs while you're not using
+  the app (Android 12 or newer).
+- **Server update available:** the admin sees it when there is a newer version than the server has, in the app and on the web page. The
+  server asks GitHub for that at most every six hours; `DISHSTASH_UPDATE_CHECK=false` turns it off.
+
 ## [1.40.0] - 2026-12-31
 
 ### Changed

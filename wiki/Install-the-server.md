@@ -37,6 +37,7 @@ Use the template in [`unraid/dishstash.xml`](https://github.com/ICHlMOKU/dishsta
 | `OLLAMA_URL`, `OLLAMA_MODEL` | Optional. Ollama can also be set up in the app (see [Smart import](Smart-import)). |
 | `UPDATE_YTDLP` | Updates the video downloader on every start so Instagram, TikTok, YouTube and Facebook keep working. Default `true`. |
 | `DISHSTASH_AUTO_BACKUP` | `false` turns the nightly [backup](Backups) off. Default on. |
+| `DISHSTASH_UPDATE_CHECK` | `false` stops the server from asking GitHub whether there is a newer Dishstash. It asks at most every six hours, only when the admin opens the app or the web page. Default on. |
 | `DISHSTASH_SETUP_CODE` | Optional. The code the app asks for when it makes the first account. Empty: the server makes one (below). |
 | `TRUSTED_PROXIES` | Optional. Which proxies may say who is really connecting, for sign-in limits. Default: this machine and the local network (`127.0.0.1`, `::1`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`), which covers Cloudflare's tunnel and Nginx Proxy Manager. |
 | `TRANSCRIBE_VIDEOS` | `false` stops the server from writing down what's said in videos. Default `true`. |
@@ -65,4 +66,4 @@ Then use the domain in the app: away from home always with https. The app only a
 - **docker run:** `docker pull ghcr.io/ichlmoku/dishstash:latest`, then remove and start the container again with the same command.
 - **Unraid:** Docker tab → the Dishstash icon → Update (or "Check for updates").
 
-Your data stays in `/data` and `/videos` through updates. The app's version and the server's version move together, so update both: a new feature often needs the two. See the [CHANGELOG](https://github.com/ICHlMOKU/dishstash/blob/main/CHANGELOG.md) for what changed.
+Your data stays in `/data` and `/videos` through updates. Always update the server first: the app then [offers the same version](Install-the-app#update-the-app) by itself. When there is a newer version than your server has, the admin sees **Server update available** on the first page, in the app and on the web page, about an hour after it came out. See the [CHANGELOG](https://github.com/ICHlMOKU/dishstash/blob/main/CHANGELOG.md) for what changed.

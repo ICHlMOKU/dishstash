@@ -6,6 +6,7 @@ import { CATEGORIES, DIETS, DIET_MEANINGS, DIET_WARNINGS } from '../logic/data.j
 import { categoriesOf, count, dietsOf, minutesText, SOURCES } from '../logic/text.js';
 import { PantryWindow } from './pantry.js';
 import { openSave, JobStrip } from './save.js';
+import { ServerUpdate } from './news.js';
 
 const SORTS = { new: 'Newest first', old: 'Oldest first', az: 'A to Z', quick: 'Quickest first', cooked: 'Most cooked' };
 const SHOWS = { favourite: ['heart', 'Favourites', (r) => r.favourite], video: ['circle-play', 'With video', (r) => r.has_video],
@@ -99,7 +100,7 @@ export function Home({ hint }) {
   useEffect(() => { document.title = 'Dishstash'; }, []);
   if (!all) return problem ? html`<${Problem} problem=${problem} again=${load} />` : html`<${Spinner} />`;
   if (!all.length) {
-    return html`<div class="page home"><h1>Recipes</h1><${JobStrip} />${hint}<${Empty} icon="cooking-pot" title="Save your first recipe" action=${html`<${Button} kind="main" icon="plus" onClick=${() => openSave()}>Save a recipe</${Button}>`}>
+    return html`<div class="page home"><h1>Recipes</h1><${ServerUpdate} /><${JobStrip} />${hint}<${Empty} icon="cooking-pot" title="Save your first recipe" action=${html`<${Button} kind="main" icon="plus" onClick=${() => openSave()}>Save a recipe</${Button}>`}>
       Paste a link from Instagram, TikTok, YouTube or any website, and Dishstash turns it into a clean recipe.</${Empty}></div>`;
   }
   const plain = !searching && !picked.length;
@@ -110,7 +111,7 @@ export function Home({ hint }) {
     ${latest && html`<${Latest} recipe=${latest} />`}
     <div class="find"><${Search} value=${picks.q} onInput=${(q) => pick({ q })} />
       <${IconButton} icon="sliders-horizontal" label="Filter and sort" class=${`big ${picked.length ? 'on' : ''}`} onClick=${() => setFiltering(true)} /></div>
-    <${JobStrip} />${plain && hint}
+    <${ServerUpdate} /><${JobStrip} />${plain && hint}
     <div class="section-head"><h2>${picked.length ? picked.join(', ') : searching ? 'Found' : rest.length > FEW ? 'Saved lately' : 'Your recipes'}</h2>
       ${picked.length ? html`<${Button} small icon="x" onClick=${() => pick({ show: null, from: null, sort: 'new' })}>Show all</${Button}>`
         : !searching && html`<${Button} small icon="refrigerator" href="/at-home">What's at home?</${Button}>`}</div>

@@ -23,6 +23,7 @@ class Native {
   static final _heard = StreamController<Heard>.broadcast();
   static final _voiceNotes = StreamController<String>.broadcast();
   static final _voiceStopped = StreamController<String>.broadcast();
+  static final _updateStopped = StreamController<String>.broadcast();
   static bool _listening = false;
 
   static void _listen() {
@@ -45,6 +46,8 @@ class Native {
           _voiceNotes.add(said);
         case 'voiceStopped':
           _voiceStopped.add(said);
+        case 'updateStopped':
+          _updateStopped.add(said);
       }
       return null;
     });
@@ -72,6 +75,12 @@ class Native {
   static Stream<String> get voiceStopped {
     _listen();
     return _voiceStopped.stream;
+  }
+
+  /// Installing an update ended without one, and why: "cancelled", "storage", "conflict", "blocked", or Android's own words.
+  static Stream<String> get updateStopped {
+    _listen();
+    return _updateStopped.stream;
   }
 
   static Future<T?> _ask<T>(String method, [Map<String, Object?>? arguments]) async {
@@ -121,6 +130,21 @@ class Native {
 
   /// Stops talking, goes on listening.
   static Future<void> quiet() => _ask<void>('quiet');
+
+  /// Whether the person allowed Dishstash to install apps, which updating itself needs.
+  static Future<bool> mayInstall() async => await _ask<bool>('mayInstall') ?? false;
+
+  /// Opens the phone's page where they allow it. False when the phone has none.
+  static Future<bool> allowInstall() async => await _ask<bool>('allowInstall') ?? false;
+
+  /// Hands a downloaded update to Android, which closes the app and puts the new one in its place. Why it couldn't, or ''.
+  static Future<String> installUpdate(String path) async => await _ask<String>('installUpdate', {'path': path}) ?? 'this phone can\'t';
+
+  /// The same, ten minutes after the app was left, unless it's opened again before.
+  static Future<void> installLater(String path) => _ask<void>('installLater', {'path': path});
+
+  /// Android wanted a tap for an update it was to do by itself.
+  static Future<bool> updateNeedsTap() async => await _ask<bool>('updateNeedsTap') ?? false;
 
   static Future<String?> androidVersion() => _ask<String>('androidVersion');
 

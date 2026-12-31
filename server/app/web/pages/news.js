@@ -1,7 +1,7 @@
 // What changed in each version: under Settings → About, and by itself once after an update.
 import { html, useEffect, useState } from '../lib.js';
-import { Button, Dialog } from '../ui.js';
-import { go, remember, session } from '../store.js';
+import { Button, Dialog, Icon } from '../ui.js';
+import { api, go, remember, session } from '../store.js';
 import { since, versions } from '../logic/changelog.js';
 
 const rich = (text) => text.split(/(\*\*[^*]+\*\*|`[^`]+`)/).map((bit) => (bit.startsWith('**') ? html`<b>${bit.slice(2, -2)}</b>` : bit.startsWith('`') ? bit.slice(1, -1) : bit.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')));
@@ -33,4 +33,14 @@ export function WhatsNew() {
   const close = () => setNews([]);
   return html`<${Dialog} title="What's new" onClose=${close} actions=${html`<${Button} onClick=${() => { close(); go('/settings/about'); }}>All versions</${Button}><${Button} kind="main" onClick=${close}>Got it</${Button}>`}>
     <div class="news">${news.map((v) => html`<${Version} key=${v.version} v=${v} />`)}</div></${Dialog}>`;
+}
+
+/** For the admin: there's a newer Dishstash than this server has. */
+export function ServerUpdate() {
+  const admin = session.use()?.user?.is_admin;
+  const [latest, setLatest] = useState('');
+  useEffect(() => { if (admin) api.get('/api/update').then((said) => { if (said.latest !== remember.get('server-update-hidden', '')) setLatest(said.latest); }, () => {}); }, [admin]);
+  if (!latest) return null;
+  const close = () => { remember.set('server-update-hidden', latest); setLatest(''); };
+  return html`<div class="home-hint"><${Icon} name="cloud" size=${22} /><span><b>Server update available: ${latest}.</b> Update Dishstash on your server. The phones follow after that.</span><button type="button" class="icon-button" aria-label="Not now" onClick=${close}><${Icon} name="x" size=${17} /></button></div>`;
 }

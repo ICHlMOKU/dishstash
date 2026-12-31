@@ -8,6 +8,7 @@ import '../state/app_state.dart';
 import '../theme.dart';
 import '../util/evening.dart';
 import '../util/app_log.dart';
+import '../util/app_update.dart';
 import '../util/format.dart';
 import '../widgets/common.dart';
 import '../widgets/offline_bar.dart';
@@ -49,6 +50,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       await EveningReminder.instance.load();
       await EveningReminder.instance.refresh(api);
     });
+    WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(AppScope.read(context).lookForUpdate()));
   }
 
   @override
@@ -64,6 +66,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     if (state == AppLifecycleState.paused && !_away) {
       _away = true;
       AppLog.info('Dishstash went to the background');
+      // nothing half done is open: a recipe being written, or one being cooked
+      if (ModalRoute.of(context)?.isCurrent ?? false) unawaited(AppUpdate.instance.left());
     }
     if (state == AppLifecycleState.resumed) {
       if (_away) AppLog.info('Back in Dishstash');
@@ -73,6 +77,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       app.cameBack();
       unawaited(app.loadJobs());
       unawaited(app.keepRecipes());
+      unawaited(AppUpdate.instance.cameBack());
+      unawaited(app.lookForUpdate());
       unawaited(EveningReminder.instance.refresh(app.api));
     }
   }

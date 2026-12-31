@@ -16,6 +16,9 @@ class NetworkWatch {
   static StreamSubscription<dynamic>? _subscription;
   static String? _last;
 
+  /// The internet goes through Wi-Fi or a cable, as far as the phone said.
+  static bool onWifi = false;
+
   static void start() {
     _subscription ??= _events.receiveBroadcastStream().listen(
       _onEvent,
@@ -27,6 +30,7 @@ class NetworkWatch {
     if (data is! Map) return;
     final event = Map<String, dynamic>.from(data);
     final line = describeNetworkEvent(event);
+    onWifi = event['event'] != 'lost' && event['validated'] != false && const ['wifi', 'ethernet'].contains(event['transport']);
     // the signal's exact number moves all the time: a new line only when something else changes
     final same = line.replaceAll(RegExp(r' -?\d+ dBm'), '');
     if (same == _last) return;
