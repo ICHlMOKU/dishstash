@@ -5,7 +5,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../state/app_state.dart';
 import '../util/usage.dart';
-import '../widgets/common.dart';
 import 'guide_screen.dart';
 
 /// Settings → AI usage: how much AI you used and on what. The admin also sees everyone's.
