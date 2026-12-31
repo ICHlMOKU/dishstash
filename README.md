@@ -6,7 +6,7 @@
 
 ### Every recipe you save from Instagram, TikTok and the web, in one place, on your own server.
 
-<a href="https://github.com/ICHlMOKU/dishstash/releases/latest"><img src="https://img.shields.io/badge/version-v1.42.0-E39B12?style=for-the-badge" alt="Latest version"></a>
+<a href="https://github.com/ICHlMOKU/dishstash/releases/latest"><img src="https://img.shields.io/badge/version-v1.43.0-E39B12?style=for-the-badge" alt="Latest version"></a>
 <a href="https://github.com/ICHlMOKU/dishstash/releases/latest"><img src="https://img.shields.io/badge/Android-Download_APK-3F6B1F?style=for-the-badge&logo=android&logoColor=white" alt="Download the Android app"></a>
 <a href="https://github.com/ICHlMOKU/dishstash/pkgs/container/dishstash"><img src="https://img.shields.io/badge/Docker-ghcr.io-2496ED?style=for-the-badge&logo=docker&logoColor=white" alt="Docker image"></a>
 <a href="unraid/dishstash.xml"><img src="https://img.shields.io/badge/Unraid-template-F15A2C?style=for-the-badge&logo=unraid&logoColor=white" alt="Unraid template"></a>
@@ -82,6 +82,7 @@
 | 🚚 **Bring your recipes** | Coming from Paprika, Mealie or Tandoor? Import their export file: recipes, photos, times and notes, with categories as folders. |
 | 🔄 **Updates itself** | The app follows your server: once the server has a new version, the phone tells you, downloads it, or installs it by itself while you're not using it. You choose under Settings → Updates. |
 | 💾 **Backups** | The server backs itself up every night (to cloud storage too) and restores in one tap. Everyone can export their own recipes and import them anywhere. |
+| 📊 **AI usage** | Everyone sees how much AI they used, on what, and what is left of their daily limit. The admin sees it for everybody, with the AI that answered and its tokens. |
 | 📋 **Logs you can read** | Every recipe you save is one entry: saved, worth a check, or not saved and why, with each step a tap away. Search it, or copy just that entry to ask for help. Keys and passwords are always hidden. |
 | 🔒 **Private by design** | Your server, your data. AI keys stay on the server, photos and videos open only with the server's grant, backups hold no secrets, and imports only reach the public internet. |
 
@@ -230,4 +231,4 @@ The parts made by others (the credits above, and the open-source libraries and p
 <sub>Made with ❤️ and saffron by <a href="https://github.com/ICHlMOKU">Armin (ICHlMOKU)</a></sub>
 </div>
 
-<!-- gone through for 1.42.0 -->
+<!-- gone through for 1.43.0 -->

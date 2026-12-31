@@ -308,12 +308,12 @@ def _ask_for(user_id: int) -> None:
             if not rows:
                 return
             last, day = rows[-1]["id"], quota.today()
-            if quota.take_ai(user_id, day):
+            if quota.take_ai(user_id, day, "sorting"):
                 return
             try:
                 done = ask(rows)
             except BaseException as exc:
-                quota.give_back_ai(user_id, day)
+                quota.give_back_ai(user_id, day, "sorting")
                 if not isinstance(exc, ai_providers.AIUnavailable):
                     raise
                 log.warning("Couldn't ask an AI about %s unclear recipes; they stay as they are for now: %s", len(rows), exc)

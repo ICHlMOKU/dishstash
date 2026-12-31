@@ -22,6 +22,7 @@ import threading
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from datetime import date
 from urllib.parse import urlparse
 
 import httpx
@@ -83,6 +84,8 @@ class Provider:
 _scope: contextvars.ContextVar[int | None] = contextvars.ContextVar("ai_scope", default=None)
 # True while working for someone the admin doesn't let use the server's AIs.
 _blocked: contextvars.ContextVar[bool] = contextvars.ContextVar("ai_blocked", default=False)
+# Who the work is done for, whoever's AI does it: their answers are counted. None: nobody's, such as a key being tested.
+_for: contextvars.ContextVar[int | None] = contextvars.ContextVar("ai_for", default=None)
 
 
 def _get(key: str) -> str:
@@ -124,7 +127,8 @@ def set_source(user_id: int, source: str) -> None:
 
 
 @contextmanager
-def _use(scope: int | None, blocked: bool):
+def _use(scope: int | None, blocked: bool, person: int | None = None):
+    for_token = _for.set(person)
     scope_token = _scope.set(scope)
     blocked_token = _blocked.set(blocked)
     try:
@@ -132,6 +136,7 @@ def _use(scope: int | None, blocked: bool):
     finally:
         _scope.reset(scope_token)
         _blocked.reset(blocked_token)
+        _for.reset(for_token)
 
 
 def editing(user: dict):
@@ -163,7 +168,7 @@ def acting_for(user_id: int | None, asked: tuple[str, str] | None = None):
     uid, source, may = _person(user_id)
     if asked is not None and (uid, source) != asked:
         raise AIUnavailable("The AI settings were changed meanwhile. Try again.")
-    return _use(user_id, False) if source == "own" else _use(None, not may)
+    return _use(user_id, False, user_id) if source == "own" else _use(None, not may, user_id)
 
 
 def blocked() -> bool:
@@ -322,6 +327,21 @@ def purpose(schema: dict, words: str) -> dict:
 def _tokens(sent, received) -> None:
     if isinstance(sent, int) and isinstance(received, int):
         _used.text = f"{sent:,} tokens in, {received:,} out"
+        _used.tokens = (sent, received)
+
+
+def count_answer(provider: Provider, model: str = "", tokens: tuple[int, int] | None = None) -> None:
+    """For AI usage: this AI answered the person the work is for. Never in the way of the work itself."""
+    person, (sent, received) = _for.get(), tokens or getattr(_used, "tokens", (0, 0))
+    if person is None:
+        return
+    try:
+        db.execute(
+            "INSERT INTO ai_answers (user_id, day, provider, model, own, answers, sent, received) SELECT id, ?, ?, ?, ?, 1, ?, ? FROM users WHERE id = ? "
+            "ON CONFLICT(user_id, day, provider, model, own) DO UPDATE SET answers = answers + 1, sent = sent + excluded.sent, received = received + excluded.received",
+            (date.today().isoformat(), provider.kind, model or provider.model, 1 if own_keys() else 0, sent, received, person))
+    except Exception:  # noqa: BLE001  (a full disk, a backup being put back)
+        log.warning("Couldn't count that answer for AI usage", exc_info=True)
 
 
 # A cloud AI now and then never answers a question, or says it's down for a moment, and answers the same one a moment later.
@@ -355,7 +375,7 @@ def chat(prompt: str, schema: dict, timeout: float = 240.0, pictures: list[bytes
     for provider in providers:
         cancel.check()
         started = time.monotonic()
-        _used.text = ""
+        _used.text, _used.tokens = "", (0, 0)
         what = _purposes.get(id(schema), "")
         try:
             if len(providers) == 1:
@@ -372,6 +392,7 @@ def chat(prompt: str, schema: dict, timeout: float = 240.0, pictures: list[bytes
         log.info("Answered by %s (%s%s) in %.1f s\n%s", provider.name, provider.model, whose, time.monotonic() - started,
                  " · ".join(part for part in (
                      what, f"{len(prompt):,} characters asked", f"{len(pictures)} pictures shown" if pictures else "", _used.text) if part))
+        count_answer(provider)
         return answer
     raise AIUnavailable(" · ".join(problems))
 

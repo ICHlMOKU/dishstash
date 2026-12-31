@@ -95,30 +95,34 @@ def storage_full(user_id: int) -> bool:
     return storage_used(user_id) >= person["storage_limit_mb"] * 1024 * 1024
 
 
-def count_ai(user_id: int, day: str | None = None) -> None:
-    db.execute(
-        "INSERT INTO ai_usage (user_id, day, count) VALUES (?, ?, 1) "
-        "ON CONFLICT(user_id, day) DO UPDATE SET count = count + 1",
-        (user_id, day or today()),
-    )
+def count_ai(user_id: int, day: str | None = None, kind: str = "recipe") -> None:
+    day = day or today()
+    with db.transaction():
+        db.execute("INSERT INTO ai_usage (user_id, day, count) VALUES (?, ?, 1) "
+                   "ON CONFLICT(user_id, day) DO UPDATE SET count = count + 1", (user_id, day))
+        db.execute("INSERT INTO ai_uses (user_id, day, kind, count) VALUES (?, ?, ?, 1) "
+                   "ON CONFLICT(user_id, day, kind) DO UPDATE SET count = count + 1", (user_id, day, kind))
 
 
-def take_ai(user_id: int, day: str | None = None) -> str | None:
-    """Count one AI use before it happens, so many asked for at once can't slip past the day's limit. Why not, when
+def take_ai(user_id: int, day: str | None = None, kind: str = "recipe") -> str | None:
+    """[kind]: what it goes on, one of usage.KINDS. Count one AI use before it happens, so many asked for at once can't slip past the day's limit. Why not, when
     the limit is used up. give_back_ai() when the AI didn't answer."""
     with db.transaction():
         refusal = ai_refusal(user_id)
         if refusal is None:
-            count_ai(user_id, day)
+            count_ai(user_id, day, kind)
     return refusal
 
 
-def give_back_ai(user_id: int, day: str | None = None) -> None:
-    """[day]: the one it was taken on, for work that can go on past midnight."""
+def give_back_ai(user_id: int, day: str | None = None, kind: str = "recipe") -> None:
+    """[day]: the one it was taken on, for work that can go on past midnight. [kind]: what it was taken for."""
+    day = day or today()
     try:
         with db.transaction():
-            db.execute("UPDATE ai_usage SET count = count - 1 WHERE user_id = ? AND day = ?", (user_id, day or today()))
+            db.execute("UPDATE ai_usage SET count = count - 1 WHERE user_id = ? AND day = ?", (user_id, day))
             db.execute("DELETE FROM ai_usage WHERE user_id = ? AND count <= 0", (user_id,))
+            db.execute("UPDATE ai_uses SET count = count - 1 WHERE user_id = ? AND day = ? AND kind = ?", (user_id, day, kind))
+            db.execute("DELETE FROM ai_uses WHERE user_id = ? AND count <= 0", (user_id,))
     except db.Restored:
         pass  # a backup was put back: it isn't counted in that, or it's somebody else's by now
 

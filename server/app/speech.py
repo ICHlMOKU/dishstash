@@ -103,6 +103,7 @@ def say(text: str, language: str, about: str = "") -> bytes:
             beside = path.with_suffix(".new")
             beside.write_bytes(sound)
             beside.replace(path)
+            ai_providers.count_answer(provider, GEMINI_MODEL if provider.kind == "gemini" else OPENAI_MODEL, (0, 0))
             log.info("Step read aloud by %s in %.1f s (%s characters, %s KB)\n\"%s\"%s",
                      provider.name, time.monotonic() - started, len(text), len(sound) // 1024,
                      f"{text[:70]}…" if len(text) > 70 else text, f"\n{about}" if about else "")

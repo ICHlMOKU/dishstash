@@ -3,6 +3,18 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.43.0] - 2027-01-01
+
+Update the server first; the app then offers the same version by itself.
+
+### Added
+- **AI usage**, in Settings in the app and on the web page: how much AI you used in 7, 30 or 90 days, day by day, what it went on
+  (reading recipes, nutrition, translations and more), which AI answered and how many tokens it took. With a daily limit you see
+  what is left today: the bowl empties as you go.
+- **The admin** sees the same for everyone together and for each person; also from **People** → ⋮ → **AI usage**.
+
+Days from before this version show how much was used, not yet on what.
+
 ## [1.42.0] - 2027-01-01
 
 Update the server first; the app then offers the same version by itself.

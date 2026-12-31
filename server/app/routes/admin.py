@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
-from .. import about, ai, ai_providers, auth, cloud, db, images, logbook, logins, quota, settings, updates, videos
+from .. import about, ai, ai_providers, auth, cloud, db, images, logbook, logins, quota, settings, updates, usage, videos
 
 router = APIRouter(prefix="/api")
 log = logging.getLogger("dishstash.settings")
@@ -88,6 +88,20 @@ def users(user=Depends(auth.admin_user)):
         }
         for r in rows
     ]
+
+
+@router.get("/ai-usage")
+def ai_usage(days: int = 30, person: int | None = None, everyone: bool = False, user=Depends(auth.current_user)):
+    """How much AI you used, and on what. The admin can ask it of anybody, or of everyone together."""
+    if days not in usage.PERIODS:
+        raise HTTPException(400, "Ask for 7, 30 or 90 days.")
+    if (everyone or person not in (None, user["id"])) and not user["is_admin"]:
+        raise HTTPException(403, "Only the admin can see that.")
+    if everyone:
+        return usage.of_everyone(days)
+    if person is not None and db.one("SELECT 1 FROM users WHERE id = ?", (person,)) is None:
+        raise HTTPException(404, "That person isn't on this server.")
+    return usage.of_person(person or user["id"], days)
 
 
 class Limits(BaseModel):

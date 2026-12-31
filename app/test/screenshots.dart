@@ -21,6 +21,7 @@ import 'package:dishstash/screens/people_screen.dart';
 import 'package:dishstash/screens/recipe_screen.dart';
 import 'package:dishstash/screens/settings_screen.dart';
 import 'package:dishstash/screens/updates_screen.dart';
+import 'package:dishstash/screens/usage_screen.dart';
 import 'package:dishstash/screens/smart_import_screen.dart';
 import 'package:dishstash/screens/storage_screen.dart';
 import 'package:dishstash/state/app_state.dart';
@@ -381,6 +382,28 @@ final _people = <Map<String, dynamic>>[
 ];
 final _limitsSaved = <String, Map<String, dynamic>>{};
 
+final _usageAsked = <String>[];
+
+Map<String, dynamic> _usage(Map<String, String> asked) {
+  final days = int.parse(asked['days'] ?? '30'), everyone = asked['everyone'] == 'true';
+  const uses = [3, 0, 5, 8, 2, 4, 11, 6, 7, 1, 0, 9, 5, 3, 12, 6, 4, 2, 8, 10, 5, 3, 7, 0, 4, 6, 9, 2, 5, 12];
+  final first = DateTime(2027, 1, 2 - days);
+  return {
+    'days': [for (var i = 0; i < days; i++) {'day': DateTime(first.year, first.month, first.day + i).toIso8601String().substring(0, 10), 'uses': uses[(i + 90 - days) % 30]}],
+    'total': 159, 'before': 121, 'today': 12,
+    'what': [
+      for (final (kind, label, n) in [('recipe', 'Reading recipes', 61), ('nutrition', 'Nutrition', 38), ('translate', 'Translating recipes', 24), ('aloud', 'Reading steps aloud', 9), ('earlier', 'Before this page was here', 27)])
+        {'kind': kind, 'label': label, 'uses': n},
+    ],
+    'ais': [
+      {'name': 'Google Gemini', 'model': 'gemini-3.8-flash', 'own': false, 'answers': 184, 'sent': 402000, 'received': 118000},
+      {'name': 'Ollama', 'model': 'gemma3:4b', 'own': false, 'answers': 21, 'sent': 0, 'received': 0},
+    ],
+    if (everyone) 'people': [{'id': 1, 'name': 'Sam', 'uses': 96}, {'id': 2, 'name': 'Alex', 'uses': 63}, {'id': 3, 'name': 'Lina', 'uses': 0}]
+    else ...{'id': int.parse(asked['person'] ?? '1'), 'name': 'Alex', 'source': 'server', 'allowed': true, 'limit': asked['person'] == '2' ? 50 : null, 'left': asked['person'] == '2' ? 38 : null},
+  };
+}
+
 /// Cloud storage on the fake server, and what the app sent to connect it.
 final _storage = <String, dynamic>{
   'provider': 'b2', 'providers': {'b2': 'Backblaze B2', 'r2': 'Cloudflare R2', 's3': 'Other S3 storage'},
@@ -590,6 +613,9 @@ http.Client _fakeServer() {
       body = jsonDecode(request.body);
     } else if (path == '/api/users') {
       body = _people;
+    } else if (path == '/api/ai-usage') {
+      _usageAsked.add(request.url.query);
+      body = _usage(request.url.queryParameters);
     } else if (request.method == 'PUT' && path.startsWith('/api/users/') && path.endsWith('/limits')) {
       final id = int.parse(path.split('/')[3]);
       final sent = Map<String, dynamic>.from(jsonDecode(request.body) as Map);
@@ -2014,6 +2040,47 @@ void main() {
     expect(find.byKey(const ValueKey('server-update')), findsNothing);
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(native, null);
     await tester.pumpWidget(const SizedBox());
+    await _finish(tester, state);
+  });
+
+  testWidgets('AI usage: everyone together, then one person', (tester) async {
+    await _prepare(tester);
+    final state = _state();
+    _usageAsked.clear();
+    await tester.pumpWidget(_app(state, const UsageScreen()));
+    await _settle(tester);
+    expect(find.text('12 today'), findsOneWidget);
+    expect(find.text('38 more than the 30 days before.'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('usage-of-2')));
+    await _settle(tester);
+    expect(_usageAsked.last, 'days=30&person=2');
+    expect(find.text('38 left today'), findsOneWidget);
+    await _shoot(tester, '21_usage');
+    await tester.tapAt(tester.getTopRight(find.byKey(const ValueKey('usage-chart'))) + const Offset(-4, 40));
+    await _settle(tester);
+    expect(find.textContaining('12 uses today', findRichText: true), findsOneWidget);
+    await tester.tap(find.text('90 days'));
+    await _settle(tester);
+    expect(_usageAsked.last, 'days=90&person=2');
+    expect(find.text('This week'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('usage-of-all')));
+    await _settle(tester);
+    await tester.scrollUntilVisible(find.text('Ollama'), 200, scrollable: find.byType(Scrollable).first);
+    expect(find.text('Tokens not told'), findsOneWidget);
+    expect(find.text('402k tokens in, 118k out'), findsOneWidget);
+    await _shoot(tester, '21b_usage_everyone');
+    await _finish(tester, state);
+  });
+
+  testWidgets('AI usage in the dark', (tester) async {
+    await _prepare(tester);
+    final state = _state(saving: false)..user = User(id: 2, username: 'alex', displayName: 'Alex', isAdmin: false);
+    _usageAsked.clear();
+    await tester.pumpWidget(_app(state, const UsageScreen(), mode: ThemeMode.dark));
+    await _settle(tester);
+    expect(_usageAsked, ['days=30'], reason: 'only their own');
+    expect(find.byKey(const ValueKey('usage-of-all')), findsNothing);
+    await _shoot(tester, '21c_usage_dark');
     await _finish(tester, state);
   });
 

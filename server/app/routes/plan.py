@@ -135,13 +135,13 @@ def plan_ideas(body: IdeasBody, user=Depends(auth.current_user)):
     """Meals for the open places of a week, from this person's own recipes. Nothing is planned yet."""
     meals = [(day, slot) for day in sorted({_day(d) for d in body.days}) for slot in SLOTS if slot in {_slot(s) for s in body.slots}]
     day = quota.today()
-    refusal = None if body.quick else quota.take_ai(user["id"], day)
+    refusal = None if body.quick else quota.take_ai(user["id"], day, "week")
     found = None
     try:
         found = _ideas_for(user["id"], body, meals, not body.quick and refusal is None)
     finally:
         if not body.quick and refusal is None and not (found and found["by_ai"]):
-            quota.give_back_ai(user["id"], day)
+            quota.give_back_ai(user["id"], day, "week")
     if refusal and not body.quick:
         found["notes"].append(f"Planned without AI. {refusal}")
     return found

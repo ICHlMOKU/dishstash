@@ -299,18 +299,18 @@ def languages(user=Depends(auth.current_user)):
 
 
 @contextmanager
-def _one_ai_use(user: dict, what: str):
-    """Counts one AI use, and gives it back when the work inside fails. 429 when today's limit is used up. For work that
+def _one_ai_use(user: dict, what: str, kind: str):
+    """Counts one AI use (of this [kind], see usage.py), and gives it back when the work inside fails. 429 when today's limit is used up. For work that
     goes on in the background it gives the way to give it back."""
     day = quota.today()
-    refusal = quota.take_ai(user["id"], day)
+    refusal = quota.take_ai(user["id"], day, kind)
     if refusal:
         log.warning("%s for %s refused: %s", what, user["display_name"], refusal)
         raise HTTPException(429, refusal)
     try:
-        yield lambda: quota.give_back_ai(user["id"], day)
+        yield lambda: quota.give_back_ai(user["id"], day, kind)
     except BaseException:
-        quota.give_back_ai(user["id"], day)
+        quota.give_back_ai(user["id"], day, kind)
         raise
 
 
@@ -335,7 +335,7 @@ def translate_recipe(recipe_id: int, body: Into, user=Depends(auth.current_user)
     kept = translate.saved(row, body.language)
     if kept:
         return kept
-    with _one_ai_use(user, "Translating"):
+    with _one_ai_use(user, "Translating", "translate"):
         try:
             return _translate_for(user, row, body.language)
         except ai.AIUnavailable as exc:
@@ -374,7 +374,7 @@ def _pay_for_reading(user_id: int, row, text: str) -> tuple[str | None, _Reading
             del _reading[old]
         reading = _reading.get(key) or _Reading(today)
         if reading.left < len(text):
-            refusal = quota.take_ai(user_id, today)
+            refusal = quota.take_ai(user_id, today, "aloud")
             if refusal:
                 return refusal, reading
             reading.uses += 1
@@ -396,7 +396,7 @@ def _was_read(user_id: int, row, text: str, reading: _Reading, heard: bool) -> N
         if reading.heard or reading.asked:
             return
         for _ in range(reading.uses):
-            quota.give_back_ai(user_id, reading.day)
+            quota.give_back_ai(user_id, reading.day, "aloud")
         reading.uses = reading.left = 0
         if _reading.get((user_id, row["id"])) is reading:
             del _reading[(user_id, row["id"])]
@@ -472,7 +472,7 @@ def cheaper(recipe_id: int, user=Depends(auth.current_user)):
     ingredients = json.loads(row["ingredients"] or "[]")
     if not ingredients:
         raise HTTPException(400, "This recipe has no ingredients to look at.")
-    with _one_ai_use(user, "Make it cheaper"):
+    with _one_ai_use(user, "Make it cheaper", "cheaper"):
         try:
             return {"swaps": _cheaper_for(user["id"], row["title"], ingredients)}
         except ai.AIUnavailable as exc:
@@ -543,7 +543,7 @@ def start_nutrition(recipe_id: int, user=Depends(auth.current_user)):
     # one estimate is one AI use; asking again while it is still working isn't another
     if nutrition.status(recipe_id, row["uid"]).get("status") == "working":
         return nutrition.status(recipe_id, row["uid"])
-    with _one_ai_use(user, "Nutrition") as refund:
+    with _one_ai_use(user, "Nutrition", "nutrition") as refund:
         return nutrition.start(recipe_id, recipe, user["id"], refund, asked, row["uid"])
 
 
@@ -569,7 +569,7 @@ def find_moments(recipe_id: int, user=Depends(auth.current_user)):
             raise HTTPException(503, ai_providers.missing_message())
     if moments.status(recipe_id, row["uid"]).get("status") == "working":
         return {**moments.status(recipe_id, row["uid"]), "moments": moments.shown(row)}
-    with _one_ai_use(user, "Finding the steps in a video") as refund:
+    with _one_ai_use(user, "Finding the steps in a video", "moments") as refund:
         return {**moments.start(recipe_id, user["id"], refund, asked, row["uid"]), "moments": moments.shown(row)}
 
 
@@ -601,7 +601,7 @@ def make_subtitles(recipe_id: int, body: Into, user=Depends(auth.current_user)):
         with ai_providers.acting_for(user["id"]):
             if not ai.configured():
                 raise HTTPException(503, ai_providers.missing_message())
-        with _one_ai_use(user, "Making subtitles") as refund:
+        with _one_ai_use(user, "Making subtitles", "subtitles") as refund:
             subtitles.start(row, body.language, user["id"], refund=refund)
     return subtitles.state(row["video"], body.language, user["id"])
 
@@ -643,7 +643,7 @@ def ask(recipe_id: int, body: Question, user=Depends(auth.current_user)):
         raise HTTPException(400, "That's a long one. Ask it in a sentence or two.")
     ingredients = body.ingredients or [line["text"] for line in json.loads(row["ingredients"] or "[]")]
     steps = body.steps or [line["text"] for line in json.loads(row["steps"] or "[]")]
-    with _one_ai_use(user, "A question"):
+    with _one_ai_use(user, "A question", "question"):
         try:
             answer = _answer_for(user["id"], row["title"], body, ingredients, steps, question)
         except ai.AIUnavailable as exc:

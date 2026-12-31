@@ -12,6 +12,7 @@ import { SmartImport } from './ai.js';
 import { MyStorage, ServerStorage } from './storage.js';
 import { Backups, ServerPeople } from './server.js';
 import { Logs } from './logs.js';
+import { AiUsage } from './usage.js';
 import { HELP } from './guide.js';
 import { changelog, Version } from './news.js';
 
@@ -20,6 +21,7 @@ const SECTIONS = [
   ['device', 'smartphone', 'This device', 'Home screen, timers, reminders and use without internet', Device],
   ['files', 'archive', 'Export and import', 'All your recipes in one file, and back', Files],
   ['smart-import', 'sparkles', 'Smart import', 'The AI that reads your recipes, and your sign-ins', SmartImport],
+  ['ai-usage', 'chart-column', 'AI usage', 'How much AI was used, and what it went on', AiUsage],
   ['my-storage', 'cloud', 'My storage', 'Your videos and photos in your own Google Drive, Dropbox or OneDrive', MyStorage],
   null,
   ['people', 'user-plus', 'People', 'Add accounts, limits, passwords', ServerPeople, true],

@@ -6,6 +6,7 @@ import '../theme.dart';
 import '../util/limits.dart';
 import '../widgets/common.dart';
 import 'guide_screen.dart';
+import 'usage_screen.dart';
 
 /// Admin: everyone with an account on this server.
 class PeopleScreen extends StatefulWidget {
@@ -77,7 +78,9 @@ class _PeopleScreenState extends State<PeopleScreen> {
         _setLimits(person);
       case 'password':
         _resetPassword(person);
-      default:
+      case 'usage':
+        Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => UsageScreen(person: person.id)));
+      case 'delete':
         _delete(person);
     }
   }
@@ -144,6 +147,7 @@ class _PeopleScreenState extends State<PeopleScreen> {
                             key: ValueKey('menu-${person.username}'),
                             onSelected: (value) => _choose(value, person),
                             itemBuilder: (_) => [
+                              const PopupMenuItem(value: 'usage', child: Text('AI usage')),
                               if (!person.isAdmin) const PopupMenuItem(value: 'limits', child: Text('Set limits')),
                               const PopupMenuItem(value: 'password', child: Text('Set a new password')),
                               const PopupMenuItem(value: 'delete', child: Text('Delete account')),
