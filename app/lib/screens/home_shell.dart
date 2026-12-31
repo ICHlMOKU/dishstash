@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../native.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../util/evening.dart';
@@ -67,7 +68,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       _away = true;
       AppLog.info('Dishstash went to the background');
       // nothing half done is open: a recipe being written, or one being cooked
-      if (ModalRoute.of(context)?.isCurrent ?? false) unawaited(AppUpdate.instance.left());
+      final home = ModalRoute.of(context)?.isCurrent ?? false;
+      unawaited(Native.leftOpen(!home));
+      if (home) unawaited(AppUpdate.instance.left());
     }
     if (state == AppLifecycleState.resumed) {
       if (_away) AppLog.info('Back in Dishstash');

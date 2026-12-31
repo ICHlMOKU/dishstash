@@ -3,6 +3,25 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.42.0] - 2027-01-01
+
+Update the server first; the app then offers the same version by itself.
+
+### Added
+- **Settings → Updates:** which version this phone and your server have, a **Check for updates** button, and what happens when your
+  server has a new one: **Tell me**, **Download on Wi-Fi, then ask**, or **Install automatically**.
+- **A notification when there is an update**, also when Dishstash is closed: the phone asks your server a few times a day. The admin is
+  also told when there is a newer version than the server has. Each comes once and without a sound; **Check automatically** turns it off.
+- **Show what's new after an update** can be switched off.
+- The phone's log says what each look for an update found.
+
+### Changed
+- The switch **Update by itself** is now **Install automatically** under Settings → Updates. If it was on, it stays on.
+- The admin hears of a new version half an hour after it came out, no longer an hour.
+
+### Fixed
+- The version at the top of the GitHub page could be an old one.
+
 ## [1.41.1] - 2027-01-01
 
 Update the server first; the app then offers the same version by itself.

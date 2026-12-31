@@ -14,6 +14,7 @@ void main() {
   late Directory folder;
   late List<String> asked;
   late bool allowed, needsTap;
+  late Map<Object?, Object?> watched;
   final apk = [0x50, 0x4B, 3, 4, ...List.filled(5000, 7)];
 
   setUp(() async {
@@ -31,6 +32,11 @@ void main() {
           return allowed;
         case 'updateNeedsTap':
           return needsTap;
+        case 'watchUpdates':
+          watched = call.arguments as Map<Object?, Object?>;
+          return null;
+        case 'takeUpdateNotes':
+          return ['1 Jan 03:10: Looked for an update: the server has 1.41.0, this app is 1.41.0'];
         case 'allowInstall':
           asked.add('allow');
           return true;
@@ -122,8 +128,9 @@ void main() {
     await update.serverHas('1.42.0');
     await update.left();
     expect([...urls, ...asked], isEmpty, reason: 'not picked');
-    await update.setByItself(true);
     NetworkWatch.onWifi = false;
+    await update.setMode(UpdateMode.install);
+    expect(watched['mode'], 'install');
     await update.serverHas('1.42.0');
     expect(urls, isEmpty, reason: 'no Wi-Fi');
     NetworkWatch.onWifi = true;
@@ -143,9 +150,32 @@ void main() {
     // a newer one takes its place, and the choice is still there after a restart
     final after = app([good()], urls);
     await after.serverHas('1.43.0');
-    expect(after.byItself, isTrue);
+    expect(after.mode, UpdateMode.install);
     expect(urls.last, contains('1.43.0'));
     expect(Directory('${folder.path}/update').listSync().map((file) => file.path.split('/').last), ['Dishstash-1.43.0.apk']);
+  });
+
+  test('downloaded first, then a tap; and the switch of 1.41 still counts', () async {
+    final urls = <String>[];
+    final update = app([good()], urls);
+    await update.watch('https://recipes.example.com', admin: true);
+    expect(watched, {'server': 'https://recipes.example.com', 'mode': 'tell', 'admin': true});
+    allowed = false; // only installing needs that
+    await update.serverHas('1.42.0');
+    expect([urls.length, update.downloaded], [0, false]);
+    await update.setMode(UpdateMode.download);
+    expect([urls.length, update.downloaded, asked.length], [1, true, 0]);
+    await update.left();
+    expect(asked, isEmpty, reason: 'it waits for the tap');
+    await update.setChecks(false);
+    expect(watched['server'], '');
+    final again = app([]);
+    await again.watch('https://recipes.example.com');
+    expect([again.mode, again.checks, watched['server']], [UpdateMode.download, false, '']);
+    SharedPreferences.setMockInitialValues({'update_by_itself': true});
+    final before = app([]);
+    await before.watch('https://recipes.example.com');
+    expect(before.mode, UpdateMode.install);
   });
 
   test('when Android stops it, it says why', () async {

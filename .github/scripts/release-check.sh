@@ -11,5 +11,7 @@ need() { # file, the text it must have, what to do
 [ "$(grep -m1 -o '^## \[[^]]*\]' CHANGELOG.md)" = "## [$version]" ] || { echo "CHANGELOG.md doesn't start with $version: write what changed."; missing=1; }
 need wiki/Home.md "This guide is for Dishstash $version." "bring the pages in wiki/ up to date (the app and the web page show them too), then change the version at its end."
 need README.md "<!-- gone through for $version -->" "bring the features, the pictures and the settings up to date, then change the version on its last line."
+# with the version in its address, GitHub can't go on showing an older picture of it
+need README.md "badge/version-v$version-" "change the version in the badge at its top."
 [ "$missing" = 0 ] && echo "The changelog, the guide and the front page are ready for $version."
 exit "$missing"

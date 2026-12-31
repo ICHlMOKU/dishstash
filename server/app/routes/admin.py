@@ -411,9 +411,9 @@ def change_order(body: ProviderOrder, user=Depends(auth.current_user)):
 
 
 @router.get("/update")
-def update(user=Depends(auth.admin_user)):
+def update(now: bool = False, user=Depends(auth.admin_user)):
     """The newest Dishstash when it's later than this one, or ''. The app itself follows the server's version."""
-    return {"latest": updates.newer_than(os.environ.get("DISHSTASH_VERSION", "dev"))}
+    return updates.look(os.environ.get("DISHSTASH_VERSION", "dev"), now)
 
 
 @router.get("/logs")

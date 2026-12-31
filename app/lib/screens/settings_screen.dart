@@ -18,6 +18,7 @@ import 'sessions_screen.dart';
 import 'people_screen.dart';
 import 'smart_import_screen.dart';
 import 'storage_screen.dart';
+import 'updates_screen.dart';
 
 /// Your account, the server, and (for the admin) smart import and people.
 class SettingsScreen extends StatelessWidget {
@@ -294,6 +295,7 @@ class SettingsScreen extends StatelessWidget {
                 : 'What this phone did, and what went wrong'),
             onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const LogsScreen())),
           ),
+          const UpdatesTile(),
           ListTile(
             key: const ValueKey('about'),
             leading: const Icon(Icons.info_outline),

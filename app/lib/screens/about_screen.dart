@@ -8,8 +8,8 @@ import '../theme.dart';
 import '../util/app_log.dart';
 import '../util/app_update.dart';
 import '../widgets/common.dart';
-import '../widgets/update_card.dart';
 import 'guide_screen.dart';
+import 'updates_screen.dart';
 import 'whats_new_screen.dart';
 
 /// Who makes Dishstash.
@@ -97,14 +97,8 @@ class _AboutScreenState extends State<AboutScreen> {
             ),
           ),
           const SizedBox(height: 12),
-          UpdateCard(always: true),
-          ListenableBuilder(
-            listenable: AppUpdate.instance,
-            builder: (context, _) => AppUpdate.instance.version.isEmpty
-                ? UpdateSwitch(padding: const EdgeInsets.symmetric(horizontal: 20))
-                : const SizedBox.shrink(),
-          ),
           const _Heading('Help'),
+          const UpdatesTile(),
           ListTile(
             key: const ValueKey('whats-new'),
             leading: const Icon(Icons.auto_stories_outlined),

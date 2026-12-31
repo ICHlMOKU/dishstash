@@ -12,6 +12,9 @@ import '../widgets/common.dart';
 /// The changelog the build bundles into the app (a copy of the repository's CHANGELOG.md).
 const String changelogAsset = 'assets/CHANGELOG.md';
 
+/// Settings → Updates: whether what's new shows by itself after an update.
+const String newsAfterUpdates = 'news_after_updates';
+
 const String _releasesUrl = 'https://github.com/ICHlMOKU/dishstash/releases';
 
 Future<List<ChangelogVersion>> _readChangelog(BuildContext context) => DefaultAssetBundle.of(context)
@@ -33,7 +36,7 @@ Future<void> showWhatsNewOnce(BuildContext context, {String version = appVersion
     return;
   }
   await prefs.setString('news_seen', version);
-  if (news.isEmpty || (seen == null && !usedBefore) || !context.mounted) return;
+  if (news.isEmpty || (seen == null && !usedBefore) || !(prefs.getBool(newsAfterUpdates) ?? true) || !context.mounted) return;
   await openSheet<void>(context, (_) => _NewsSheet(news));
 }
 

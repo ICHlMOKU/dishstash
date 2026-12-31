@@ -6,7 +6,7 @@
 
 ### Every recipe you save from Instagram, TikTok and the web, in one place, on your own server.
 
-<a href="https://github.com/ICHlMOKU/dishstash/releases/latest"><img src="https://img.shields.io/github/v/release/ICHlMOKU/dishstash?style=for-the-badge&label=version&color=E39B12" alt="Latest version"></a>
+<a href="https://github.com/ICHlMOKU/dishstash/releases/latest"><img src="https://img.shields.io/badge/version-v1.42.0-E39B12?style=for-the-badge" alt="Latest version"></a>
 <a href="https://github.com/ICHlMOKU/dishstash/releases/latest"><img src="https://img.shields.io/badge/Android-Download_APK-3F6B1F?style=for-the-badge&logo=android&logoColor=white" alt="Download the Android app"></a>
 <a href="https://github.com/ICHlMOKU/dishstash/pkgs/container/dishstash"><img src="https://img.shields.io/badge/Docker-ghcr.io-2496ED?style=for-the-badge&logo=docker&logoColor=white" alt="Docker image"></a>
 <a href="unraid/dishstash.xml"><img src="https://img.shields.io/badge/Unraid-template-F15A2C?style=for-the-badge&logo=unraid&logoColor=white" alt="Unraid template"></a>
@@ -80,7 +80,7 @@
 | 👥 **People and limits** | Add family and friends. Per person: AI uses per day, storage, and whether they can use your AI. Anyone can use their own AI keys instead. |
 | ☁️ **Cloud storage** | Keep videos and photos in Backblaze B2, Cloudflare R2, Google Drive, Dropbox or OneDrive instead of the server's disk, with a limit and a warning at 80%. Each person can also keep theirs in their own Google Drive, Dropbox or OneDrive. |
 | 🚚 **Bring your recipes** | Coming from Paprika, Mealie or Tandoor? Import their export file: recipes, photos, times and notes, with categories as folders. |
-| 🔄 **Updates itself** | The app follows your server: once the server is updated, the app offers the same version, or installs it by itself on Wi-Fi while you're not using it. |
+| 🔄 **Updates itself** | The app follows your server: once the server has a new version, the phone tells you, downloads it, or installs it by itself while you're not using it. You choose under Settings → Updates. |
 | 💾 **Backups** | The server backs itself up every night (to cloud storage too) and restores in one tap. Everyone can export their own recipes and import them anywhere. |
 | 📋 **Logs you can read** | Every recipe you save is one entry: saved, worth a check, or not saved and why, with each step a tap away. Search it, or copy just that entry to ask for help. Keys and passwords are always hidden. |
 | 🔒 **Private by design** | Your server, your data. AI keys stay on the server, photos and videos open only with the server's grant, backups hold no secrets, and imports only reach the public internet. |
@@ -186,7 +186,7 @@ docker run -d --name dishstash --restart unless-stopped \
 | `TRANSCRIBE_VIDEOS` | `false` stops the server from writing down what's said in videos. Default `true`. |
 | `WHISPER_MODEL` | How well it listens: `tiny`, `base`, `small` or `medium`. Bigger is better and slower. Default `small`. |
 | `DISHSTASH_AUTO_BACKUP` | `false` turns the nightly backup off. Default on. |
-| `DISHSTASH_UPDATE_CHECK` | `false` stops the server from asking GitHub whether there is a newer Dishstash (at most every six hours, when the admin opens it). Default on. |
+| `DISHSTASH_UPDATE_CHECK` | `false` stops the server from asking GitHub whether there is a newer Dishstash (at most every six hours, or when the admin taps Check for updates). Default on. |
 
 Check it's running: `http://<your-server>:8484/api/health` answers with `"app":"dishstash"` and its version. Never expose Ollama to the internet; only the Dishstash server talks to it.
 
@@ -230,4 +230,4 @@ The parts made by others (the credits above, and the open-source libraries and p
 <sub>Made with ❤️ and saffron by <a href="https://github.com/ICHlMOKU">Armin (ICHlMOKU)</a></sub>
 </div>
 
-<!-- gone through for 1.41.1 -->
+<!-- gone through for 1.42.0 -->
