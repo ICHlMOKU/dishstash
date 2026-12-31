@@ -154,6 +154,50 @@ final _persian = {
   'folders': <Map<String, Object>>[],
 };
 
+/// A recipe somebody wrote in German, with a video of 60 pictures a second.
+final _german = {
+  ..._detail,
+  'id': 12,
+  'language': 'de',
+  'title': 'Flammkuchen',
+  'description': '',
+  'servings': 4,
+  'ingredients': [
+    {'text': '250 g Mehl', 'group': null},
+    {'text': '3 EL Öl', 'group': null},
+    {'text': '200 g Crème fraîche', 'group': null},
+    {'text': '2 Zwiebeln', 'group': null},
+    {'text': '1 TL Salz', 'group': null},
+  ],
+  'steps': [
+    {'text': 'Mehl, Öl und Salz mit 125 ml Wasser verkneten und dünn ausrollen.', 'group': null},
+    {'text': 'Mit Crème fraîche bestreichen und die Zwiebeln darauf verteilen.', 'group': null},
+  ],
+  'notes': '',
+  'nutrition_estimate': {
+    'per_serving': {'kcal': 61}, 'servings': 4, 'matched': 4, 'total': 5,
+    'items': [{'text': '250 g Mehl', 'food': '', 'grams': 250, 'kcal': 0}, {'text': '3 EL Öl', 'food': 'Oil, sunflower', 'grams': 40, 'kcal': 244}],
+  },
+};
+const _flammkuchen = {
+  'language': 'en',
+  'title': 'Alsatian onion tart',
+  'description': '',
+  'notes': '',
+  'ingredients': [
+    {'text': '250 g flour', 'group': null},
+    {'text': '3 tbsp oil', 'group': null},
+    {'text': '200 g crème fraîche', 'group': null},
+    {'text': '2 onions', 'group': null},
+    {'text': '1 tsp salt', 'group': null},
+  ],
+  'steps': [
+    {'text': 'Knead the flour, oil and salt with 125 ml of water and roll it out thinly.', 'group': null},
+    {'text': 'Spread with crème fraîche and scatter the onions on top.', 'group': null},
+  ],
+};
+bool _toldIt = false;
+
 final _settings = {
   'transcribe': true,
   'whisper_model': 'small',
@@ -177,7 +221,7 @@ final _settings = {
 
 final _serverLog = [
   {'id': 1, 'time': '2026-12-18T03:39:24.000+10:00', 'level': 'info', 'source': 'Server',
-    'message': 'Dishstash server 1.31.0 started; data in /data, videos in /videos'},
+    'message': 'Dishstash server 1.38.0 started; data in /data, videos in /videos'},
   {'id': 2, 'time': '2026-12-18T03:44:02.000+10:00', 'level': 'info', 'source': 'Settings', 'message': 'Tested Ollama: working, saved and switched on'},
   {'id': 3, 'time': '2026-12-18T03:52:54.000+10:00', 'level': 'warning', 'source': 'Settings',
     'message': 'Testing Google Gemini failed: Google Gemini answered with an error (400): model not found'},
@@ -187,7 +231,7 @@ final _serverLog = [
     'message': "Couldn't save a link for Alex\nThe AI didn't answer, so nothing was saved. Try again in a moment.\nhttps://www.facebook.com/reel/1234567890\nStopped after 171.0 s"},
   {'id': 6, 'time': '2026-12-18T03:57:53.000+10:00', 'level': 'info', 'source': 'Saving', 'task': 'save-a',
     'message': 'Saving a link for Sam\nhttps://www.instagram.com/reel/noodles'},
-  {'id': 7, 'time': '2026-12-18T03:57:56.400+10:00', 'level': 'info', 'source': 'Video', 'task': 'save-a', 'message': 'Saved the video from its link: 7.7 MB'},
+  {'id': 7, 'time': '2026-12-18T03:57:56.400+10:00', 'level': 'info', 'source': 'Video', 'task': 'save-a', 'message': 'Saved the video from its link: 7.7 MB in 2.9 s\n1080 × 1920, 30 pictures a second, 58 s, 7.7 MB (1.1 Mbit/s), h264 with aac sound'},
   {'id': 8, 'time': '2026-12-18T03:58:10.900+10:00', 'level': 'info', 'source': 'Post', 'task': 'save-a',
     'message': 'Video speech: 1,204 characters, language en\n58 s of video listened to in 14.4 s'},
   {'id': 9, 'time': '2026-12-18T03:58:14.900+10:00', 'level': 'warning', 'source': 'AI', 'task': 'save-a',
@@ -195,7 +239,12 @@ final _serverLog = [
   {'id': 10, 'time': '2026-12-18T03:58:30.100+10:00', 'level': 'info', 'source': 'AI', 'task': 'save-a',
     'message': 'Answered by Ollama (gemma3:4b) in 15.2 s\nreading a recipe'},
   {'id': 11, 'time': '2026-12-18T03:58:31.200+10:00', 'level': 'info', 'source': 'Saving', 'task': 'save-a', 'result': 'saved',
-    'message': 'Saved "Garlic noodles" (recipe 24) for Sam\nRead by the AI, video kept\n9 ingredients · 6 steps · serves 2 · 38.2 s in all'},
+    'message': 'Saved "Garlic noodles" (recipe 24) for Sam\nRead by the AI\nVideo kept: 1080 × 1920, 30 pictures a second, 58 s\n9 ingredients · 6 steps · serves 2\n'
+        'Took 38.2 s: downloading the video 2.9 s, listening to it 14.4 s, the AI reading the recipe 19.2 s'},
+  {'id': 12, 'time': '2026-12-18T03:59:02.000+10:00', 'level': 'info', 'source': 'Translation', 'task': 'translate-a',
+    'message': 'Translating "Flammkuchen" (recipe 12) into English for Sam: 7 lines'},
+  {'id': 13, 'time': '2026-12-18T03:59:08.300+10:00', 'level': 'info', 'source': 'Translation', 'task': 'translate-a', 'result': 'done',
+    'message': 'Translated "Flammkuchen" (recipe 12) into English for Sam\n"Alsatian onion tart" · 5 ingredients · 2 steps · 6.3 s'},
 ];
 
 final _folders = [
@@ -567,6 +616,11 @@ http.Client _fakeServer() {
         'moments': done ? _foundMoments : null};
     } else if (path == '/api/recipes/9') {
       body = {..._persian, if (_looking) 'step_moments': _foundMoments};
+    } else if (path == '/api/recipes/12/translate') {
+      _toldIt = true;
+      body = _flammkuchen;
+    } else if (path == '/api/recipes/12') {
+      body = {..._german, 'translations': [if (_toldIt) 'en'], 'told': {if (_toldIt) 'en': _flammkuchen}};
     } else if (path.startsWith('/api/recipes/')) {
       body = {..._detail, ..._marks};
     } else if (request.method == 'POST' && path == '/api/imports') {
@@ -603,7 +657,7 @@ http.Client _fakeServer() {
       final since = int.tryParse(request.url.queryParameters['since'] ?? '0') ?? 0;
       body = {
         'lines': since == 0 ? _serverLog : <Object>[], 'last': 11,
-        'about': {'Server': 'Dishstash 1.31.0, up 3 days', 'AIs': 'ChatGPT (gpt-5-mini), Ollama (gemma3:4b)', 'Kept': '42 recipes, 31 videos (1.8 GB)', 'Disk': '212 GB free'},
+        'about': {'Server': 'Dishstash 1.38.0, up 3 days', 'AIs': 'ChatGPT (gpt-5-mini), Ollama (gemma3:4b)', 'Kept': '42 recipes, 31 videos (1.8 GB)', 'Disk': '212 GB free'},
       };
     } else if (path == '/api/auth/status') {
       body = _memberSettings != null
@@ -884,6 +938,53 @@ void main() {
     await _settle(tester);
     expect(find.text('See it 0:03'), findsOneWidget);
     expect(find.text('Find each step in the video'), findsNothing);
+    await _finish(tester, state);
+  });
+
+  testWidgets('a recipe in another language: a switch above its ingredients and steps, and it opens the way it was left', (tester) async {
+    await _prepare(tester);
+    final state = _state();
+    Future<void> open() async {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(_app(state, const RecipeScreen(recipeId: 12)));
+      await _settle(tester);
+    }
+
+    await open();
+    expect(find.byKey(const ValueKey('language-switch')), findsOneWidget);
+    expect(find.text('Deutsch'), findsOneWidget);
+    expect(find.text('Translate'), findsNothing, reason: 'the switch takes its place');
+    expect(find.text('61 kcal'), findsNothing, reason: 'the flour is missing from it');
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -520));
+    await _settle(tester);
+    expect(find.text('3 EL'), findsOneWidget);
+    await tester.ensureVisible(find.text('English'));
+    await _settle(tester);
+    await tester.tap(find.text('English'));
+    await _settle(tester);
+    expect(find.text('3 tbsp'), findsOneWidget);
+    expect(find.text('flour'), findsOneWidget);
+    await _shoot(tester, '04q_language');
+    await tester.tap(find.text('Steps'));
+    await _settle(tester);
+    expect(find.textContaining('Knead the flour'), findsOneWidget);
+    // opened again: still in English, and nobody is asked to translate it again
+    await open();
+    expect(find.text('Alsatian onion tart'), findsOneWidget);
+    await tester.ensureVisible(find.text('Deutsch'));
+    await _settle(tester);
+    await tester.tap(find.text('Deutsch'));
+    await _settle(tester);
+    expect(find.text('Flammkuchen'), findsOneWidget);
+    await open();
+    expect(find.text('Flammkuchen'), findsOneWidget);
+    expect(_asked.where((asked) => asked == 'POST /api/recipes/12/translate'), hasLength(1));
+    // the card says why the number is too low
+    await tester.ensureVisible(find.text('Notes'));
+    await _settle(tester);
+    await tester.tap(find.text('Notes'));
+    await _settle(tester);
+    expect(find.byKey(const ValueKey('nutrition-too-low')), findsOneWidget);
     await _finish(tester, state);
   });
 

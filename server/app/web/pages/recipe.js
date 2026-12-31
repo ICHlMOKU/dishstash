@@ -7,10 +7,12 @@ import { showIngredient, showStep, splitAmount } from '../logic/amounts.js';
 import { shortTime, timesIn } from '../logic/times.js';
 import { addDays, count, dayKey, dayLabel, grouped, ingredientIcon, minutesText, neat, SOURCES } from '../logic/text.js';
 import { startTimer } from './timers.js';
-import { NutritionCard, useNutrition } from './nutrition.js';
+import { leftOut, NutritionCard, useNutrition } from './nutrition.js';
 import { stayedOff } from './pantry.js';
 import { SeeIt, StepVideo, useMoments } from './moments.js';
 import { Subtitles } from './subtitles.js';
+import { LanguageSwitch, useReading } from './language.js';
+import { useWatched } from './watched.js';
 
 const SLOTS = ['Breakfast', 'Lunch', 'Dinner', 'Snack'];
 const cooking = new Map(); // recipe → how much of it is being cooked, kept while you look around
@@ -33,6 +35,7 @@ function Hero({ recipe }) {
   const [broken, setBroken] = useState(false);
   const player = useRef();
   useEffect(() => { setPlaying(false); setBroken(false); }, [recipe.id]);
+  useWatched(player, recipe.id, playing && !broken);
   if (playing && !broken) {
     return html`<div class="hero-video"><div class="hero playing"><video ref=${player} src=${recipe.video} poster=${recipe.image ?? ''} controls autoplay playsinline onError=${() => setBroken(true)} /></div><${Subtitles} recipe=${recipe.id} player=${player} /></div>`;
   }
@@ -45,7 +48,8 @@ export function Recipe({ id }) {
   const path = `/api/recipes/${id}`;
   const { data: original, problem, load, change } = useData(path);
   const [factor, setFactorNow] = useState(amountFor(id));
-  const [told, setTold] = useState(null); // the translation being read
+  const reading = useReading(original);
+  const { told } = reading; // the translation being read
   const [open, setOpen] = useState(null); // which window is open
   const [tab, setTab] = useState('ingredients');
   const [picked, setPicked] = useState(new Set());
@@ -54,7 +58,7 @@ export function Recipe({ id }) {
   const moments = useMoments(original, change, session.get()?.ai_enabled);
   const [seeing, setSeeing] = useState(null); // the step shown in the video
   const setFactor = (next) => { cooking.set(id, next); setFactorNow(next); };
-  useEffect(() => { setTold(null); setPicked(new Set()); setFactorNow(amountFor(id)); setTab('ingredients'); }, [id]);
+  useEffect(() => { setPicked(new Set()); setFactorNow(amountFor(id)); setTab('ingredients'); }, [id]);
   useEffect(() => { document.title = original ? `${original.title} · Dishstash` : 'Dishstash'; }, [original?.title]);
   if (!original) return problem ? html`<${Problem} problem=${problem} again=${load} />` : html`<${Spinner} />`;
   const recipe = told ? { ...original, title: told.title, description: told.description, notes: told.notes,
@@ -68,9 +72,11 @@ export function Recipe({ id }) {
     say(marks.cooked === 1 ? 'Cooked for the first time.' : `Cooked ${marks.cooked} times.`, { label: 'Undo', run: () => attempt(async () => { const undone = await api.delete(`${path}/cooked`); change((now) => ({ ...now, ...undone })); changed(); }) });
   };
   const grams = new Map((original.nutrition_estimate?.items ?? []).map((item) => [item.text, item.grams]));
+  // the pictures know foods by their English name, which a recipe in another language can have from its translation or nutrition
+  const foods = new Map((original.nutrition_estimate?.items ?? []).map((item) => [item.text, item.food]));
   const amount = (line, i) => showIngredient(line.text, { factor, units: measure, grams: grams.get(original.ingredients[i]?.text) });
   const facts = [['Prep', minutesText(recipe.prep_minutes)], ['Cook', minutesText(recipe.cook_minutes)], ['Total', minutesText(recipe.total_minutes)],
-    ['Calories', original.nutrition_estimate ? Math.round(original.nutrition_estimate.per_serving?.kcal ?? 0) : ''], ['Cooked', recipe.cooked ? count(recipe.cooked, 'time') : '']].filter(([, value]) => value);
+    ['Calories', original.nutrition_estimate && !leftOut(original.nutrition_estimate).length ? Math.round(original.nutrition_estimate.per_serving?.kcal ?? 0) : ''], ['Cooked', recipe.cooked ? count(recipe.cooked, 'time') : '']].filter(([, value]) => value);
   const ai = session.get()?.ai_enabled;
   const menu = [
     { icon: 'folder-plus', label: 'Put it in a folder', run: () => setOpen('folders') },
@@ -104,10 +110,10 @@ export function Recipe({ id }) {
           ${(recipe.diets.length > 3 || (!recipe.diets.length && recipe.can_edit)) && html`<${Pill} onClick=${() => setOpen('diets')}>${recipe.diets.length ? `${recipe.diets.length - 3} more` : 'Diets'}</${Pill}>`}</div>
         <div class="recipe-actions"><${Button} kind="main" icon="flame" onClick=${() => go(`/recipes/${id}/cook${told ? `?in=${told.language}` : ''}`)}>Start cooking</${Button}>
           <${Button} icon="cooking-pot" onClick=${cooked}>I cooked it</${Button}><${Button} icon="calendar-days" class="wide-only" onClick=${() => setOpen('plan')}>Plan it</${Button}><${Button} icon="folder-plus" class="wide-only" onClick=${() => setOpen('folders')}>Folder</${Button}></div>
-        ${told && html`<p class="told"><${Icon} name="languages" size=${17} />Translated by AI <button type="button" class="link" onClick=${() => setTold(null)}>Show the original</button></p>`}
         ${recipe.my_note && html`<button type="button" class="my-note" onClick=${() => setOpen('note')}><${Icon} name="sticky-note" size=${18} /><${Words}>${recipe.my_note}</${Words}></button>`}
       </div></header>
     <div class="tabs"><${Segments} label="Part of the recipe" value=${tab} onChange=${setTab} options=${[['ingredients', 'Ingredients'], ['steps', 'Steps'], ['notes', 'Notes']]} /></div>
+    <${LanguageSwitch} written=${original.language} reading=${reading} onMore=${() => setOpen('translate')} />
     <div class="recipe-body" data-tab=${tab}>
       <section class="ingredients" aria-label="Ingredients"><div class="ingredients-head"><h2>Ingredients</h2><${Servings} recipe=${recipe} factor=${factor} onChange=${setFactor} /></div>
         <${Segments} label="Measures" value=${measure} onChange=${saveUnits} options=${[['asWritten', 'As written'], ['metric', 'Metric'], ['us', 'US']]} />
@@ -115,7 +121,7 @@ export function Recipe({ id }) {
         ${grouped(recipe.ingredients).map(([group, lines]) => html`${group && html`<${Words} as="h3">${group}</${Words}>`}<ul>${lines.map(([line, i]) => {
           const [much, what] = splitAmount(amount(line, i));
           return html`<li key=${i}><label><input type="checkbox" checked=${picked.has(i)} onChange=${() => setPicked((now) => { const next = new Set(now); next.has(i) ? next.delete(i) : next.add(i); return next; })} />
-            <img src=${picture('ingredients', ingredientIcon(original.ingredients[i]?.text ?? line.text))} alt="" loading="lazy" /><${Words} class="what">${what}</${Words}><b dir="auto">${neat(much)}</b></label></li>`; })}</ul>`)}
+            <img src=${picture('ingredients', ingredientIcon(original.ingredients[i]?.text ?? line.text, line.text, original.told?.en?.ingredients[i]?.text, foods.get(original.ingredients[i]?.text)))} alt="" loading="lazy" /><${Words} class="what">${what}</${Words}><b dir="auto">${neat(much)}</b></label></li>`; })}</ul>`)}
         ${recipe.ingredients.length > 0 && html`<${ToGroceries} recipe=${original} picked=${[...picked]} factor=${factor} language=${told?.language} done=${() => setPicked(new Set())} />`}
       </section>
       <section class="method" aria-label="Steps"><h2>Steps</h2>${moments.working ? html`<p class="finding"><span class="spin" />Finding each step in the video. You can keep reading.</p>` : moments.start && html`<button type="button" class="finding" onClick=${moments.start}><${Icon} name="play" size=${18} />Find each step in the video</button>`}${!recipe.steps.length && html`<p class="hint">No steps written down.${recipe.video ? ' The video shows how.' : ''}</p>`}
@@ -132,7 +138,7 @@ export function Recipe({ id }) {
     ${open === 'plan' && html`<${PlanIt} recipe=${original} onClose=${close} />`}
     ${open === 'note' && html`<${Note} note=${recipe.my_note} onSave=${(note) => mark({ note })} onClose=${close} />`}
     ${open === 'share' && html`<${Share} recipe=${original} onClose=${close} onChange=${load} />`}
-    ${open === 'translate' && html`<${Translate} recipe=${original} now=${told?.language} onPick=${(next) => { setTold(next); close(); if (next) load(); }} onClose=${close} />`}
+    ${open === 'translate' && html`<${Translate} recipe=${original} now=${told?.language} onPick=${(next) => { reading.show(next?.language ?? null, next); close(); }} onClose=${close} />`}
     ${open === 'cheaper' && html`<${Cheaper} recipe=${original} onClose=${close} onDone=${(next) => { change(next); changed(); close(); say('Swapped. The old lines are in Notes.'); }} />`}
     ${open === 'category' && html`<${PickCategory} recipe=${original} onClose=${close} onDone=${(next) => { change((now) => ({ ...now, ...next })); changed(); close(); load(); }} />`}
     ${open === 'diets' && html`<${PickDiets} recipe=${original} onClose=${close} onDone=${(next) => { change((now) => ({ ...now, ...next })); changed(); close(); }} />`}
@@ -229,7 +235,7 @@ function Translate({ recipe, now, onPick, onClose }) {
   const [busy, setBusy] = useState(null);
   const pick = async (language) => {
     setBusy(language);
-    const told = await attempt(() => api.post(`/api/recipes/${recipe.id}/translate`, { language }));
+    const told = recipe.told?.[language] ?? await attempt(() => api.post(`/api/recipes/${recipe.id}/translate`, { language }));
     setBusy(null);
     if (told) onPick({ ...told, language });
   };

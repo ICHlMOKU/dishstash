@@ -893,3 +893,130 @@ def test_links_and_sign_ins_begun_before_a_restore_stop_working(server):
     drives._pending["state"] = {"store": f"user:{user}"}
     backup.restore(copy)
     assert backup.use_link(token, "export") is None and not drives._pending
+
+
+# which came after which ----------------------------------------------------------------------------------------------------
+
+class Set(datetime):
+    """A clock somebody can put back."""
+    moment = datetime(2026, 12, 31, 12)
+
+    @classmethod
+    def now(cls, tz=None):
+        return cls.moment
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    monkeypatch.setattr(backup, "datetime", Set)
+    monkeypatch.setattr(Set, "moment", datetime(2026, 12, 31, 12))
+
+    def restarted(hour: int) -> None:
+        """The server is switched off and on again, and its clock says another time."""
+        Set.moment = datetime(2026, 12, 31, hour)
+        monkeypatch.setattr(backup, "_last_moment", datetime.min)
+        backup._order_unsaved.clear()
+        backup._after_a_stop()
+    restarted(12)
+    return restarted
+
+
+def undone() -> list[str]:
+    return [title_in(backup.local_copy(b["name"])) for b in backup.list_backups() if b["kind"] == "before-restore"]
+
+
+def test_the_last_three_undo_copies_are_kept_when_the_clock_was_put_back_while_the_server_was_off(server, clock):
+    titled("start")
+    start = backup.make_backup("manual")
+    for title, hour in (("A", 0), ("B", 0), ("C", 0), ("D", 11), ("E", 0), ("F", 9), ("G", 23), ("H", 3)):
+        if hour:
+            clock(hour)
+        titled(title)
+        backup.restore(start)
+        wanted = "ABCDEFGH"[:"ABCDEFGH".index(title) + 1][::-1][:3]
+        assert undone() == list(wanted), title
+    # the names and the list still say what the clock said
+    assert [b["when"] for b in backup.list_backups() if b["kind"] == "before-restore"] == ["2026-12-31 03:00:00", "2026-12-31 23:00:00", "2026-12-31 09:00:00"]
+
+
+@pytest.mark.parametrize("kind", ["manual", "auto", "uploaded"])
+def test_every_kind_goes_by_what_came_last(server, clock, monkeypatch, kind):
+    monkeypatch.setitem(backup.KEEP, kind, 2)
+    titled("start")
+    source = backup.make_backup("before-restore")
+    made = []
+    for hour in (12, 12, 5, 4, 20, 1):
+        clock(hour)
+        made.append((backup.save_upload(source) if kind == "uploaded" else backup.make_backup(kind)).name)
+        assert [b["name"] for b in backup.list_backups() if b["kind"] == kind] == made[::-1][:2]
+    assert kind != "auto" or backup.last_backup() == made[-1]
+
+
+def test_a_nightly_backup_is_made_by_the_clock_whatever_the_order(server, clock):
+    clock(12)
+    backup._back_up_tonight()
+    backup._back_up_tonight()
+    Set.moment = datetime(2026, 12, 30, 12)  # the clock was a day ahead
+    backup._back_up_tonight()
+    backup._back_up_tonight()
+    assert [b["when"][:10] for b in backup.list_backups()] == ["2026-12-30", "2026-12-31"]
+
+
+def test_names_from_before_there_were_numbers_come_first_and_by_their_time(server, clock):
+    source, folder = backup.make_backup("manual"), backup.backup_dir()
+    old = ["dishstash-2026-12-31-0900-auto.db", "dishstash-2026-12-31-100000-000001-auto.db", "dishstash-2026-12-31-1100-auto.db"]
+    for name in old:
+        shutil.copyfile(source, folder / name)
+    (folder / backup.ORDER).unlink()
+    clock(8)
+    new = backup.make_backup("auto").name
+    assert [b["name"] for b in backup.list_backups() if b["kind"] == "auto"] == [new, *old[::-1]]
+
+
+@pytest.mark.parametrize("said", ["", "{", "[]", "null", '{"dishstash-x": 1}', '{"dishstash-2026-12-31-0900-auto.db": "a"}'])
+def test_a_broken_order_goes_by_the_names_and_is_put_right(server, clock, said):
+    first = backup.make_backup("manual").name
+    (backup.backup_dir() / backup.ORDER).write_text(said)
+    assert [b["name"] for b in backup.list_backups()] == [first]
+    clock(7)
+    second = backup.make_backup("manual").name
+    clock(6)
+    assert [b["name"] for b in backup.list_backups()] == [second, first]
+
+
+def test_an_order_that_cant_be_saved_doesnt_stop_a_backup(server, clock, monkeypatch):
+    first = backup.make_backup("manual").name
+    monkeypatch.setattr(backup, "ORDER", "no/such/folder.json")
+    Set.moment = datetime(2026, 12, 31, 2)
+    second = backup.make_backup("manual").name
+    assert [b["name"] for b in backup.list_backups()] == [second, first]
+    monkeypatch.undo()
+
+
+def test_in_the_cloud_too_the_last_ones_stay(server, clock, monkeypatch):
+    bucket = FakeBucket()
+    monkeypatch.setattr(cloud.httpx, "Client", bucket)
+    cloud.save_config(cloud.Config("b2", "https://s3.us-west-004.backblazeb2.com", "dishstash-photos", "004keyid", "K004-secret-abcd", "us-west-004"))
+    titled("start")
+    start = backup.make_backup("manual")
+    for title, hour in (("A", 0), ("B", 0), ("C", 0), ("D", 11), ("E", 0), ("F", 2)):
+        if hour:
+            clock(hour)
+        titled(title)
+        backup.restore(start)
+    assert sum("before-restore" in key for key in bucket.objects) == 3
+    for path in backup.backup_dir().glob("*before-restore.db"):
+        path.unlink()  # and on the server they are gone
+    assert undone() == ["F", "E", "D"]
+
+
+def test_without_a_way_back_it_says_which_backup_to_restore(server, clock, monkeypatch):
+    titled("start")
+    start = backup.make_backup("manual")
+    titled("mine")
+    monkeypatch.setattr(backup, "_put_back", lambda copy: (_ for _ in ()).throw(backup.NoWayBack("no way back")))
+    monkeypatch.setattr(db, "init", lambda *a: (_ for _ in ()).throw(sqlite3.OperationalError("disk I/O error")))
+    with pytest.raises(backup.NoWayBack) as said:
+        backup.restore(start)
+    name = next(b["name"] for b in backup.list_backups() if b["kind"] == "before-restore")
+    assert name in str(said.value) and title_in(backup.backup_dir() / name) == "mine"

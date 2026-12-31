@@ -95,6 +95,7 @@ class AppState extends ChangeNotifier {
     }
     aiEnabled = prefs.getBool('ai_enabled') ?? false;
     units = Units.fromName(prefs.getString('units'));
+    _readIn(prefs.getString('reading'));
     _api = null;
     final folder = await Native.filesFolder();
     if (folder != null) {
@@ -151,13 +152,15 @@ class AppState extends ChangeNotifier {
     if (!signedIn) return TickSent.noConnection;
     try {
       final told = await api.put('/api/lists/${tick['list']}/items/${tick['item']}', {'checked': tick['checked'], for (final key in ['uid', 'device', 'seq', 'old', if (late) 'was']) key: ?tick[key]});
-      if (told is Map && told['unsure'] == true) return TickSent.unsure;
-      if (told is Map && told['newer'] == true && told['seq'] is int) return TickSent.newer(told['seq'] as int, told['checked'] == true);
+      // Only the server's own "ok" says that it did it. Something in between answers in its own words, also as JSON.
+      if (told is! Map || told['ok'] != true) return TickSent.noAnswer;
+      if (told['unsure'] == true) return TickSent.unsure;
+      if (told['newer'] == true && told['seq'] is int) return TickSent.newer(told['seq'] as int, told['checked'] == true);
       return TickSent.done;
     } on ApiException catch (e) {
       if (e.status == 401) return TickSent.noConnection;
+      if (e.status == 429 || (e.unreachable && e.wait > Duration.zero)) return TickSent.later(e.wait);
       if (e.unreachable) return TickSent.noAnswer;
-      if (e.status == 429) return TickSent.later(e.wait);
       if (e.temporary) return TickSent.trouble;
       AppLog.info("A tick wasn't used: ${e.message}", details: '${tick['was'] ?? ''}');
       return TickSent.gone;
@@ -212,6 +215,40 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// The language each recipe was last read in on this phone, and the last one picked of all. A recipe opens the way you left it.
+  Map<int, String> _reading = {};
+  String _lastLanguage = '';
+
+  void _readIn(String? saved) {
+    try {
+      final all = jsonDecode(saved ?? '{}') as Map;
+      _lastLanguage = '${all['last'] ?? ''}';
+      _reading = {for (final MapEntry(:key, :value) in (all['recipes'] as Map? ?? const {}).entries) int.parse('$key'): '$value'};
+    } catch (_) {
+      _reading = {}; // damaged: they open as they were written
+    }
+  }
+
+  /// The language this recipe was last read in, or null for as it was written.
+  String? readingOf(int recipe) => _reading[recipe];
+
+  /// The language to offer: the one picked last, or this phone's own.
+  String get myLanguage => _lastLanguage.isNotEmpty ? _lastLanguage : PlatformDispatcher.instance.locale.languageCode;
+
+  /// [language] is null for the recipe as it was written.
+  Future<void> readsIn(int recipe, String? language) async {
+    _reading.remove(recipe);
+    if (language != null) {
+      _reading[recipe] = language;
+      _lastLanguage = language;
+      while (_reading.length > 1000) {
+        _reading.remove(_reading.keys.first);
+      }
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('reading', jsonEncode({'last': _lastLanguage, 'recipes': {for (final MapEntry(:key, :value) in _reading.entries) '$key': value}}));
+  }
+
   /// The choices kept with the account, from the server: they win over this phone's, which may be a reinstall.
   Future<void> _takeSettings(Object? remote) async {
     if (remote is! Map) return;
@@ -262,6 +299,8 @@ class AppState extends ChangeNotifier {
   /// Nothing the last person saw or signed in to stays on this phone for the next.
   Future<void> _forgetSeen() async {
     forgetNames();
+    _readIn(null);
+    await (await SharedPreferences.getInstance()).remove('reading');
     PaintingBinding.instance.imageCache
       ..clear()
       ..clearLiveImages();

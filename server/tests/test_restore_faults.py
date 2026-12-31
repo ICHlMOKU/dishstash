@@ -44,7 +44,7 @@ def everything() -> dict:
     tables = [r["name"] for r in db.all_rows("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")]
     return {
         "database": {table: [tuple(row) for row in db.all_rows(f"SELECT * FROM {table}")] for table in tables if table != "sqlite_sequence"},
-        "backups": {p.name: p.read_bytes() for p in backup.backup_dir().iterdir()},
+        "backups": {p.name: p.read_bytes() for p in backup.backup_dir().iterdir() if p.name != backup.ORDER},
         "sign-ins": {str(p.relative_to(logins.folder())): p.read_bytes() for p in logins.folder().rglob("*") if p.is_file()},
         "temporary": sorted(p.name for p in backup.work_dir().iterdir()),
     }
@@ -138,13 +138,13 @@ def test_whatever_goes_wrong_it_is_all_or_nothing(full, monkeypatch, tmp_path, w
         # an hour later, with all well again
         backup._after_a_stop()
         logins.tidy()
-        kinds = [backup._kind(p.name) for p in backup.backup_dir().iterdir()]
-        assert None not in kinds, (where, [p.name for p in backup.backup_dir().iterdir()])
+        kinds = [backup._kind(p.name) for p in backup.backup_dir().iterdir() if p.name != backup.ORDER]
+        assert None not in kinds, (where, [p.name for p in backup.backup_dir().iterdir() if p.name != backup.ORDER])
         dated = {p.parent.name for p in logins.folder().rglob(logins.ABSENT)}
         assert not dated & {r["uid"] for r in db.all_rows("SELECT uid FROM users")}, where
     assert outcome == "restored" and {"restored", "nothing changed"} <= set(said) and len(points) > 12
     # and when nothing goes wrong, there are as many of each kind as are kept
-    kinds = [backup._kind(p.name) for p in backup.backup_dir().iterdir()]
+    kinds = [backup._kind(p.name) for p in backup.backup_dir().iterdir() if p.name != backup.ORDER]
     assert (kinds.count("before-restore"), kinds.count("uploaded")) == (3, 3)
 
 
@@ -197,8 +197,8 @@ def test_the_server_stops_at_any_moment(full, tmp_path):
         seen.add(is_whole())
         backup._after_a_stop()
         logins.tidy()
-        assert not list(backup.work_dir().iterdir()) and {backup._kind(p.name) for p in backup.backup_dir().iterdir()} == {"manual", "uploaded", "before-restore"}
-        for left in backup.backup_dir().iterdir():
+        assert not list(backup.work_dir().iterdir()) and {backup._kind(p.name) for p in backup.backup_dir().iterdir() if p.name != backup.ORDER} == {"manual", "uploaded", "before-restore"}
+        for left in backup.backup_dir().glob("*.db"):
             backup.check_database(left)
     assert seen == {"old", "new"}
 

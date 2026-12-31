@@ -29,3 +29,21 @@ def fixture_text():
         return (FIXTURES / name).read_text(encoding="utf-8")
 
     return read
+
+
+@pytest.fixture(scope="module")
+def owner(app_module):
+    """An admin, signed in, for the test files that don't make their own."""
+    from uuid import uuid4
+
+    from fastapi.testclient import TestClient
+
+    from app import auth, db, logbook
+
+    logbook.setup()
+    name = f"owner{uuid4().hex[:8]}"
+    db.execute("INSERT INTO users (username, display_name, password_hash, is_admin, created_at) VALUES (?, 'Owner', ?, 1, ?)",
+               (name, auth.hash_password("secret123"), db.now()))
+    client = TestClient(app_module.app)
+    assert client.post("/api/auth/login", json={"username": name, "password": "secret123"}).status_code == 200
+    return client

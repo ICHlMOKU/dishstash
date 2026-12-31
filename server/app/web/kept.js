@@ -244,6 +244,14 @@ function inTurn(item, run) {
   return mine;
 }
 
+/** Asks the server to tick it. Only its own "ok" says that it did: a hotel's sign-in or something else in between answers in its own
+ * words, also with 200 and also as JSON, and then nothing was saved. That's no answer. */
+async function ask(api, t, more) {
+  const told = await api.put(`/api/lists/${t.list}/items/${t.item}`, { ...said(t), ...more }, PATIENCE);
+  if (told?.ok !== true) throw new Refused('Something other than your server answered.', 0);
+  return told;
+}
+
 const waits = (t) => ticks().some((other) => nameOf(other) === nameOf(t));
 const settle = (t) => drop((other) => other.item === t.item && order(other, t) <= 0);
 const now = new Set(); // names of ticks being sent right after they were made
@@ -259,20 +267,23 @@ export async function tick(api, list, item, checked) {
   try {
     await inTurn(t.item, async () => {
       if (!waits(t)) return; // ticked again before it was its turn
+      if (early(notBefore)) { again(api); return; } // the server asked for a pause: it waits here with the others
+      const before = pauses;
       try {
-        const next = numberedAgain(t, await api.put(`/api/lists/${t.list}/items/${t.item}`, said(t), PATIENCE));
+        const next = numberedAgain(t, await ask(api, t));
         if (next) {
           now.delete(nameOf(t));
           t = next;
           now.add(nameOf(t));
           add(t);
-          await api.put(`/api/lists/${t.list}/items/${t.item}`, said(t), PATIENCE);
+          await ask(api, t);
         }
+        fine(before);
       } catch (problem) {
         if (problem.status === 401) return;
         if (problem.status === 0 || temporary(problem.status)) {
           failed(t, problem.status);
-          if (everything(problem.status)) later(problem.wait);
+          if (everything(problem)) later(problem.wait);
           again(api);
           return;
         }
@@ -290,18 +301,26 @@ export async function tick(api, list, item, checked) {
 let sending = false;
 let refusals = 0;
 let notBefore = 0;
+let pauses = 0; // how often the server asked for one
 let timer;
 /** Whether it's too early. A time that is further off than any pause is from before the clock was put back. */
 const early = (time) => time > Date.now() && time - Date.now() <= 3_600_000;
 const pause = (times) => Math.min(15000 * 2 ** (times - 1), 300000);
 
 /** The server says it has too much to do, so it isn't about the one tick. */
-const everything = (status) => status === 429 || status === 503;
+const everything = ({ status, wait }) => status === 429 || status === 503 || (status === 0 && wait > 0);
 
-/** All of them wait. */
+/** All of them wait, also what is ticked meanwhile. Never shorter than it was already. */
 function later(wait = 0) {
   refusals += 1;
-  notBefore = Date.now() + Math.max(pause(refusals), wait);
+  pauses += 1;
+  notBefore = Math.max(early(notBefore) ? notBefore : 0, Date.now() + Math.max(pause(refusals), wait));
+}
+
+/** One arrived that was sent when there had been [before] pauses. One that was on its way already when the server asked for a pause
+ * doesn't end it. */
+function fine(before) {
+  if (pauses === before) refusals = 0;
 }
 
 /** This one couldn't be sent. It goes behind the others, so that what only goes wrong for one doesn't hold them all up, and waits
@@ -334,8 +353,10 @@ export async function sendTicks(api) {
     for (let t = next(); t; t = next()) {
       const goOn = await inTurn(t.item, async () => {
         if (!waits(t)) return true;
+        if (early(notBefore)) return false; // since this began
+        const before = pauses;
         try {
-          const told = await api.put(`/api/lists/${t.list}/items/${t.item}`, { ...said(t), was: t.was }, PATIENCE);
+          const told = await ask(api, t, { was: t.was });
           if (told?.unsure) lookAgain([t.was ?? 'something on a list']);
           const again = numberedAgain(t, told);
           if (again) { add(again); return true; } // its turn comes next
@@ -344,15 +365,14 @@ export async function sendTicks(api) {
           if (problem.status === 0 || temporary(problem.status)) {
             failed(t, problem.status);
             trouble += 1;
-            if (problem.status === 0) return false;
-            if (!everything(problem.status) && trouble < 2) return true;
-            later(problem.wait);
+            if (everything(problem) || (problem.status !== 0 && trouble >= 2)) later(problem.wait);
+            else if (problem.status !== 0) return true;
             return false;
           }
           log.info("A tick wasn't used", { source: 'copy', details: `${t.was ?? ''}: ${problem.message}` }); // gone, or another by now
         }
-        refusals = 0;
-        notBefore = 0;
+        fine(before);
+        trouble = 0; // it's about the ones that fail, not about all
         settle(t);
         sent += 1;
         return true;
@@ -403,7 +423,7 @@ export async function wipe() {
   if (window.caches) await caches.delete('dishstash-photos').catch(() => {});
 }
 
-const MINE = ['ticks', 'ticks-unsure', 'tick-seq', 'device', 'tags', 'list', 'at-home', 'week-ask', 'timers', 'log', 'whose'];
+const MINE = ['ticks', 'ticks-unsure', 'tick-seq', 'device', 'tags', 'list', 'at-home', 'week-ask', 'timers', 'log', 'whose', 'reading'];
 
 /** Signing out, or someone else signing in: nothing of the account stays in this browser, and it gets no more messages
  * that were meant for them. */

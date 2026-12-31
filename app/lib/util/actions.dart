@@ -33,6 +33,7 @@ final List<(String, RegExp, String)> _actions = [
     ('DELETE', r'/api/recipes/(\d+)/video', 'Removed the video of recipe {0}'),
     ('POST', r'/api/offline', ''), // fetching the phone's own copy
     ('POST', r'/api/recipes/(\d+)/speech', ''), // each step read aloud
+    ('POST', r'/api/recipes/(\d+)/video/played', ''), // the video screen writes its own line
     ('POST', r'/api/recipes/cookable', "Looked for recipes to cook with what's at home"),
     ('PUT', r'/api/recipes/(\d+)/category', 'Changed the category of recipe {0}'),
     ('PUT', r'/api/recipes/(\d+)/diets', 'Changed the diets of recipe {0}'),

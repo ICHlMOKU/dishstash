@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import secrets
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from . import ai, ai_providers, categories, db, diets, images, logbook, logins, moments, quota, settings, store, videos
+from . import ai, ai_providers, categories, db, diets, images, language, logbook, logins, moments, quota, settings, store, translate, videos
 from .importers import ImportFailed, pipeline
 
 log = logging.getLogger("dishstash.jobs")
@@ -81,20 +82,28 @@ def _name(user_id: int) -> str:
     return row["display_name"] if row else f"person {user_id}"
 
 
-def _what_came_out(recipe, took: float) -> str:
+def _without_amount(lines: list[str]) -> str:
+    """The ingredients nobody can weigh or multiply: worth a look when there are many."""
+    bare = [line for line in lines if not re.search(r"\d|[½⅓⅔¼¾⅛]|[۰-۹٠-٩]", line)]
+    return f"{len(bare)} without an amount ({', '.join(bare)[:160]})" if bare else ""
+
+
+def _what_came_out(recipe) -> str:
+    written = language.of(recipe)
     return " · ".join(part for part in (
         f"{len(json.loads(recipe['ingredients'] or '[]'))} ingredients",
+        _without_amount([line.get("text", "") for line in json.loads(recipe["ingredients"] or "[]")]),
         f"{len(json.loads(recipe['steps'] or '[]'))} steps",
+        f"written in {translate.LANGUAGES[written]}" if written else "",
         f"serves {recipe['servings']}" if recipe["servings"] else "no servings given",
         f"category {categories.NAMES.get(recipe['category'], 'none')}",
         f"fits {diets.words(recipe['diets'])}" if diets.valid(recipe["diets"]) else "",
         "photo kept" if recipe["image"] else "no photo",
-        f"{took:.1f} s in all",
     ) if part)
 
 
 def _run(job_id: str, user_id: int, kind: str, payload, folder_id: int | None) -> None:
-    with logbook.task(f"save-{job_id}"):
+    with logbook.task(f"save-{job_id}"), logbook.timing():
         _save(job_id, user_id, kind, payload, folder_id)
 
 
@@ -111,10 +120,10 @@ def _save(job_id: str, user_id: int, kind: str, payload, folder_id: int | None) 
     if row is None:
         return
     if row["status"] == "failed":
-        log.warning("Couldn't save %s for %s\n%s%s\nStopped after %.1f s", KIND_WORDS.get(kind, kind), who, row["message"], link,
-                    time.monotonic() - started, extra={"result": "failed"})
+        log.warning("Couldn't save %s for %s\n%s%s\n%s", KIND_WORDS.get(kind, kind), who, row["message"], link,
+                    logbook.took(time.monotonic() - started), extra={"result": "failed"})
     elif row["recipe_id"]:
-        recipe = db.one("SELECT title, video, image, ingredients, steps, servings, category, diets FROM recipes WHERE id = ?", (row["recipe_id"],))
+        recipe = db.one("SELECT title, description, notes, video, image, ingredients, steps, servings, category, diets FROM recipes WHERE id = ?", (row["recipe_id"],))
         if recipe and row["message"] == "You already saved this one.":
             log.info("%s already had \"%s\" (recipe %s)%s", who, recipe["title"], row["recipe_id"], link, extra={"result": "already"})
         elif recipe:
@@ -122,12 +131,12 @@ def _save(job_id: str, user_id: int, kind: str, payload, folder_id: int | None) 
             look = quota.worth_a_look() or bool(missing)
             log.log(
                 logging.WARNING if look else logging.INFO,
-                "Saved \"%s\" (recipe %s) for %s\n%s%s, %s\n%s%s",
+                "Saved \"%s\" (recipe %s) for %s\n%s%s\n%s\n%s\n%s%s",
                 recipe["title"], row["recipe_id"], who,
                 "".join(f"{line}\n" for line in (row["message"], f"It has no {' and no '.join(missing)}." if missing else "") if line),
                 "R" + quota.how_read()[1:],
-                "video kept" if recipe["video"] else "no video",
-                _what_came_out(recipe, time.monotonic() - started), link,
+                f"Video kept: {videos.in_words(videos.facts(recipe['video'])) or 'it can\'t be read here'}" if recipe["video"] else "No video",
+                _what_came_out(recipe), logbook.took(time.monotonic() - started), link,
                 extra={"result": "check" if look else "saved"},
             )
     db.reset_connection()
@@ -164,7 +173,8 @@ def _work(job_id: str, user_id: int, kind: str, payload, folder_id: int | None) 
 
         try:
             if recipe.get("image_url"):
-                image = images.download(recipe["image_url"], referer=recipe.get("source_url") or None)
+                with logbook.timed("its photo"):
+                    image = images.download(recipe["image_url"], referer=recipe.get("source_url") or None)
             with db.transaction():  # the same link shared twice, read at the same time, is one recipe
                 if db.one("SELECT 1 FROM jobs WHERE id = ? AND user_id = ? AND status = 'working'", (job_id, user_id)) is None:
                     # a backup was put back meanwhile: this number can be somebody else's account in it

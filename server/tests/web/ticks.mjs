@@ -9,6 +9,7 @@ globalThis.document ??= { addEventListener() {}, documentElement: {}, hidden: fa
 globalThis.matchMedia ??= () => ({ matches: false, addEventListener() {} });
 globalThis.location ??= { pathname: '/', search: '', host: 'test', hostname: 'test', protocol: 'http:' };
 globalThis.window ??= globalThis;
+globalThis.history ??= {};
 globalThis.screen ??= { width: 1, height: 1 };
 let now = 1_000_000;
 Date.now = () => now;
@@ -19,7 +20,7 @@ const later = async (ms) => { now += ms; for (const timer of [...timers]) if (ti
 
 Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'test', language: 'en', onLine: true }, configurable: true }); // as on http, without locks between tabs
 
-const { leave, sendTicks, tick, temporary, unkept, unsure, unsureRead, waiting, withTicks } = await import('../../app/web/kept.js');
+const { leave, offline, sendTicks, tick, temporary, unkept, unsure, unsureRead, waiting, withTicks } = await import('../../app/web/kept.js');
 const mine = () => [...saved.keys()].filter((key) => key.startsWith('tick:'));
 const waits = () => [...JSON.parse(saved.get('ticks') ?? '[]'), ...mine().sort().map((key) => JSON.parse(saved.get(key))).sort((a, b) => a.seq - b.seq)]; // in the browser
 const refuse = (status, wait) => Object.assign(new Error('no'), { status, wait });
@@ -157,7 +158,7 @@ now += 86_400_000;
   let latest = 0;
   const arrives = (body) => { if (body.seq > latest) { latest = body.seq; applied.push(body.checked); } };
   let slowOne;
-  const net = { put: async (path, body) => { if (!slowOne) { slowOne = body; throw refuse(0); } arrives(body); } };
+  const net = { put: async (path, body) => { if (!slowOne) { slowOne = body; throw refuse(0); } arrives(body); return { ok: true }; } };
   await tick(net, 7, rice, true);
   await tick(net, 7, rice, false);
   arrives(slowOne);
@@ -372,6 +373,87 @@ for (const status of [0, 500]) {
   for (let i = 0; i < 10; i += 1) await one.sendTicks(down);
   assert.equal(asked, 2);
   await one.leave();
+}
+
+// errors with one that arrives in between are about those two, not about the server
+{
+  saved.clear();
+  const one = await page();
+  const four = [1, 2, 3, 4].map((id) => ({ id, uid: `u${id}`, name: `thing ${id}` }));
+  for (const item of four) await one.tick(nowhere, 7, item, true);
+  const attempted = [];
+  await one.sendTicks({ put: async (path) => { const n = Number(path.split('/').at(-1)); attempted.push(n); if (n % 2) throw refuse(500); return { ok: true }; } });
+  assert.deepEqual([attempted, waits().map((t) => t.item)], [[1, 2, 3, 4], [1, 3]]);
+  await one.leave();
+}
+
+// only the server's own "ok" counts, on each of the ways one is sent
+for (const answer of [{ login_required: true }, null, { ok: false }, undefined, 'ok', { newer: true, seq: 1, checked: true }]) {
+  saved.clear();
+  const one = await page();
+  const seqs = [];
+  let says = answer;
+  const net = { put: async (path, body) => { seqs.push(body.seq); return says; } };
+  await one.tick(net, 7, rice, true);
+  assert.equal(one.waiting.get(), 1, `ticked: ${JSON.stringify(answer)}`);
+  await later(16_000);
+  assert.deepEqual([one.waiting.get(), seqs.length], [1, 2], 'and sent again');
+  for (let i = 0; i < 5; i += 1) await one.sendTicks(net);
+  assert.equal(seqs.length, 2, 'not at once');
+  says = { ok: true };
+  await later(61_000);
+  assert.deepEqual([one.waiting.get(), new Set(seqs).size, seqs.length], [0, 1, 3]);
+}
+{ // the second try, with a new number, too
+  saved.clear();
+  const one = await page();
+  let asked = 0;
+  await one.tick({ put: async () => { asked += 1; return asked === 1 ? { ok: true, newer: true, seq: now + 9e9, checked: false } : { login_required: true }; } }, 7, rice, true);
+  assert.deepEqual([asked, one.waiting.get()], [2, 1]);
+  await one.leave();
+}
+
+// a pause the server asked for holds for what is ticked meanwhile too, and one that was on its way already doesn't end it
+for (const status of [429, 503]) {
+  saved.clear();
+  const one = await page();
+  const asked = [];
+  let slow;
+  let busy = true;
+  const net = { put: (path) => { asked.push(path.at(-1)); if (path.endsWith('/9')) return new Promise((done) => { slow = done; }); if (busy) throw refuse(status, 60_000); return { ok: true }; } };
+  const early = one.tick(net, 7, { id: 9, uid: 'zzz', name: 'salt' }, true);
+  await quiet();
+  await one.tick(net, 7, rice, true);
+  slow({ ok: true });
+  await early;
+  await one.tick(net, 7, tea, true);
+  await one.tick(net, 7, tea, false);
+  await one.tick(net, 7, tea, true);
+  await later(59_000);
+  await one.sendTicks(net);
+  assert.deepEqual([asked, one.waiting.get()], [['9', '1'], 2], `${status}`);
+  busy = false;
+  await later(2_000);
+  assert.deepEqual([asked, one.waiting.get()], [['9', '1', '2', '1'], 0]);
+}
+{ // as the page asks: something in front of a server that's off says how long, and the server being back doesn't make it shorter
+  const net = await import('../../app/web/store.js');
+  net.session.set({ user: { id: 1 } });
+  for (const [status, type] of [[429, 'application/json'], [503, 'application/json'], [503, 'text/html']]) {
+    saved.clear();
+    await later(4_000_000);
+    const calls = [];
+    globalThis.fetch = async (url) => { calls.push(url); return new Response(type.includes('json') ? '{"detail":"busy"}' : '<p>busy', { status, headers: { 'Content-Type': type, 'Retry-After': '60' } }); };
+    await tick(net.api, 7, rice, true);
+    await tick(net.api, 7, tea, true);
+    await sendTicks(net.api);
+    assert.deepEqual([calls.filter((url) => url.includes('items')).length, waiting.get()], [1, 2], `${status} ${type}`);
+    globalThis.fetch = async (url) => { calls.push(url); return new Response('{"ok":true}', { headers: { 'Content-Type': 'application/json' } }); };
+    offline.set(false);
+    await later(61_000);
+    await sendTicks(net.api);
+    assert.equal(waiting.get(), 0);
+  }
 }
 
 // 1.34's tick on this browser and another one on the phone: nobody can say which was later, so the person looks

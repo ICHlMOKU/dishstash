@@ -78,6 +78,14 @@ class NutritionCard extends StatelessWidget {
               _Ring(percent: daily, color: _proteinColor, size: 92, label: '$daily%'),
             ],
           ),
+          if (estimate.leftOut.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Text(
+              "Too low: ${estimate.leftOut.map((item) => item.text).join(', ')} isn't counted, because it wasn't found in the food table.",
+              key: const ValueKey('nutrition-too-low'),
+              style: theme.textTheme.bodyMedium?.copyWith(color: scheme.error, fontWeight: FontWeight.w600),
+            ),
+          ],
           const Padding(padding: EdgeInsets.symmetric(vertical: 18), child: Divider()),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceAround,

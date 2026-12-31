@@ -768,6 +768,12 @@ def test_youtube_videos_take_picture_and_sound_apart_within_the_size_limit():
     assert chosen([small, *apart]) == "137+140"
     assert chosen([sound, picture("136", 720, 40), picture("137", 1080, 400)]) == "136+140"
     assert chosen([small]) == "18"
+    # a stream in many small parts has no size of its own; what it's worked out to be counts like one (31 Dec: 386 MB came in)
+    parts = {"format_id": "301", "ext": "mp4", "vcodec": "avc1.64002a", "acodec": "mp4a.40.2", "height": 1080, "protocol": "m3u8_native",
+             "url": "https://x/301", "filesize_approx": 700 * 1024 ** 2}
+    assert chosen([small, {**parts, "format_id": "300", "height": 720, "filesize_approx": 300 * 1024 ** 2}, parts]) == "300"
+    assert chosen([small, parts]) == "18"
+    assert chosen([parts]) == "301"  # nothing else: it's tried, and stopped when it is too big after all
     assert chosen([small], "instagram") == "18"
     assert social.ytdlp_identity("youtube") == {}
     assert social.short_error(Exception("ERROR: [youtube] abc-1: Requested format is not available. Use --list-formats "

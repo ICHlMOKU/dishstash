@@ -1,6 +1,9 @@
 /// Data that comes back from the Dishstash server.
 library;
 
+import 'dart:convert';
+import 'dart:math';
+
 import '../util/categories.dart';
 import '../util/diets.dart';
 
@@ -202,6 +205,8 @@ class Recipe {
     this.cooked = 0,
     this.lastCooked,
     this.translations = const [],
+    this.told = const {},
+    this.language = '',
     this.category = '',
     this.categoryPicked = false,
     this.diets,
@@ -246,6 +251,12 @@ class Recipe {
       cooked: _int(json['cooked']),
       lastCooked: DateTime.tryParse(_str(json['last_cooked']))?.toLocal(),
       translations: [for (final code in (json['translations'] as List? ?? const [])) _str(code)],
+      told: {
+        if (json['told'] case final Map all)
+          for (final MapEntry(:key, :value) in all.entries)
+            if (value is Map) '$key': Map<String, dynamic>.from(value),
+      },
+      language: _str(json['language']),
       category: _category(json['category']),
       categoryPicked: _str(json['category_from']) == 'you',
       diets: json['diets'] is List ? _diets(json['diets']) : null,
@@ -281,6 +292,26 @@ class Recipe {
     );
   }
 
+  /// The lines in what the server sent, or none.
+  static List<Line> lines(Object? json) => _maps(json).map(Line.fromJson).toList();
+
+  /// The same recipe, which can now be read in this language too.
+  Recipe withTranslation(String language, Map<String, dynamic> words) => _copy(
+        translations: {...translations, language}.toList()..sort(),
+        told: {...told, language: words},
+        favourite: favourite,
+        myNote: myNote,
+        cooked: cooked,
+        lastCooked: lastCooked,
+      );
+
+  /// Nothing in it reads differently from [other], so a translation of that one still fits.
+  bool sameWords(Recipe other) {
+    String words(Recipe recipe) =>
+        jsonEncode([recipe.title, recipe.description, recipe.notes, for (final line in [...recipe.ingredients, ...recipe.steps]) ...[line.text, line.group]]);
+    return words(this) == words(other);
+  }
+
   Recipe _copy({
     String? title,
     String? description,
@@ -288,6 +319,8 @@ class Recipe {
     List<Line>? ingredients,
     List<Line>? steps,
     NutritionEstimate? nutritionEstimate,
+    List<String>? translations,
+    Map<String, Map<String, dynamic>>? told,
     required bool favourite,
     required String myNote,
     required int cooked,
@@ -321,7 +354,9 @@ class Recipe {
         myNote: myNote,
         cooked: cooked,
         lastCooked: lastCooked,
-        translations: translations,
+        translations: translations ?? this.translations,
+        told: told ?? this.told,
+        language: language,
         category: category,
         categoryPicked: categoryPicked,
         diets: diets,
@@ -378,6 +413,12 @@ class Recipe {
 
   /// Languages it was already translated into ("fa"), which open without asking the AI.
   final List<String> translations;
+
+  /// Its words in those languages. Empty from a server of before 1.38, which gives them one at a time.
+  final Map<String, Map<String, dynamic>> told;
+
+  /// The language it was written in ("de"), or empty when the server isn't sure.
+  final String language;
 }
 
 class ImportJob {
@@ -820,6 +861,12 @@ class NutritionEstimate {
   final int total;
   final List<NutritionItem> items;
   final String source;
+
+  /// The foods that are missing from the numbers although they are a big part of the recipe: then the numbers are too low.
+  List<NutritionItem> get leftOut {
+    final whole = items.fold(0.0, (sum, item) => sum + item.grams);
+    return [for (final item in items) if (item.food.isEmpty && item.grams >= max(1, whole * 0.15)) item];
+  }
 
   /// The numbers for what is being cooked: [factor] times the recipe, shared between [servings], or the whole
   /// recipe when [servings] is null. Per serving stays the same when servings and ingredients grow together; the

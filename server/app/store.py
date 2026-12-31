@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 from fastapi import HTTPException
 
-from . import categories, cloud, db, diets, images, media, moments, translate, videos
+from . import categories, cloud, db, diets, images, language, media, moments, translate, videos
 
 
 def _json(value, default):
@@ -134,7 +134,9 @@ def recipe_full(row, user_id: int) -> dict:
         "owner_name": owner["display_name"] if owner else "",
         "can_edit": row["owner_id"] == user_id,
         "folders": [{"id": f["id"], "name": f["name"]} for f in folders],
-        "translations": translate.languages(row),
+        "language": language.of(row),
+        "translations": list(told := translate.ready(row)),
+        "told": told,
         **my_marks(row["id"], user_id),
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],

@@ -15,6 +15,7 @@ import '../util/ingredients.dart';
 import '../util/step_amounts.dart';
 import '../util/units.dart';
 import '../widgets/common.dart';
+import '../widgets/language_switch.dart';
 import '../widgets/nutrition_card.dart';
 import '../widgets/see_it.dart';
 import '../widgets/timer_sheet.dart';
@@ -42,6 +43,10 @@ class _RecipeScreenState extends State<RecipeScreen> {
   /// The translation being read, and its language; null for the recipe as written.
   Map<String, dynamic>? _told;
   String? _language;
+
+  /// The language it's being translated into right now, and whether it was opened the way it was left.
+  String? _translating;
+  bool _opened = false;
   String? _error;
   int? _servings;
   double _multiplier = 1;
@@ -160,12 +165,15 @@ class _RecipeScreenState extends State<RecipeScreen> {
       final data = await AppScope.read(context).api.get('/api/recipes/${widget.recipeId}');
       if (!mounted) return;
       final recipe = Recipe.fromJson(Map<String, dynamic>.from(data as Map));
+      final state = AppScope.read(context);
       setState(() {
+        final wish = _opened ? _language : state.readingOf(recipe.id);
+        _opened = true;
+        // one the server doesn't keep (made with your own AI, of somebody else's recipe) stays while the words are the same;
         // edited since it was translated: back to the original, which has the change
-        if (_language != null && !recipe.translations.contains(_language)) {
-          _language = null;
-          _told = null;
-        }
+        final told = wish == null ? null : recipe.told[wish] ?? (_recipe?.sameWords(recipe) == true ? _told : null);
+        _told = told;
+        _language = told == null ? null : wish;
         _recipe = recipe;
         _servings ??= recipe.servings;
         _error = null;
@@ -283,17 +291,49 @@ class _RecipeScreenState extends State<RecipeScreen> {
     final picked = await pickTranslation(context, recipe, _language);
     if (picked == null || !mounted) return;
     final (language, told) = picked;
+    _read(recipe, told == null ? null : language, told);
+  }
+
+  /// Shows [recipe] in [language], or as it was written, and opens it that way the next time.
+  void _read(Recipe recipe, String? language, Map<String, dynamic>? told) {
+    // edited meanwhile: this isn't what it says any more
+    if (_recipe?.sameWords(recipe) != true) return;
     setState(() {
-      _language = told == null ? null : language;
+      _language = language;
       _told = told;
+      if (language != null && told != null) _recipe = _recipe!.withTranslation(language, told);
     });
-    // the recipe now lists this language as ready
-    if (told != null && !recipe.translations.contains(language)) await _load();
+    unawaited(AppScope.read(context).readsIn(recipe.id, language));
+  }
+
+  /// From the switch above the ingredients and steps.
+  Future<void> _readIn(String? language) async {
+    final recipe = _recipe;
+    if (recipe == null || _translating != null) return;
+    if (language == null) return _read(recipe, null, null);
+    setState(() => _translating = language);
+    try {
+      final told = await translated(AppScope.read(context).api, recipe, language);
+      if (mounted) _read(recipe, language, told);
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _translating = null);
+    }
+  }
+
+  /// The language offered beside the one it was written in, or null when there's nothing to choose.
+  String? _otherLanguage(Recipe recipe, AppState state) {
+    if (_translating ?? _language case final now?) return now;
+    final mine = recipeLanguages.containsKey(state.myLanguage) ? state.myLanguage : 'en';
+    if (recipe.translations.contains(mine)) return mine;
+    if (state.aiEnabled && recipe.language.isNotEmpty && recipe.language != mine) return mine;
+    return recipe.translations.where(recipeLanguages.containsKey).firstOrNull;
   }
 
   Future<void> _cook(Recipe shown) async {
     final finished = await Navigator.of(context).push<bool>(MaterialPageRoute(
-      builder: (_) => CookScreen(recipe: shown, factor: _factor, language: _language ?? languageOf(shown)),
+      builder: (_) => CookScreen(recipe: shown, factor: _factor, language: _language ?? languageOf(_recipe ?? shown)),
     ));
     if (finished != true || !mounted) return;
     ScaffoldMessenger.of(context)
@@ -338,6 +378,7 @@ class _RecipeScreenState extends State<RecipeScreen> {
     // what is read: the translation when one is picked. What is changed is always the recipe itself.
     final recipe = _told == null ? original : original.inLanguage(_told!);
     final actions = RecipeActions(context: context, recipe: original, onChanged: _replace, onReload: _load, language: _language);
+    final other = _otherLanguage(original, state);
     final estimate = recipe.nutritionEstimate;
     // the nutrition for what is being cooked: the servings picked, or the whole recipe times the multiplier
     final cooking = estimate?.forCooking(factor: _factor, servings: recipe.servings != null ? _servings : null);
@@ -432,17 +473,14 @@ class _RecipeScreenState extends State<RecipeScreen> {
                         label: recipe.cooked == 0 ? 'I cooked it' : cookedTimes(recipe.cooked),
                         onTap: _cooked,
                       ),
-                      if (state.aiEnabled || recipe.translations.isNotEmpty)
-                        _ActionPill(
-                          icon: Icons.translate_rounded,
-                          label: _language == null ? 'Translate' : recipeLanguages[_language]!,
-                          onTap: _translate,
-                        ),
+                      // with something to choose it's a switch above the ingredients and steps
+                      if (other == null && state.aiEnabled) _ActionPill(icon: Icons.translate_rounded, label: 'Translate', onTap: _translate),
                       if (state.aiEnabled) _ActionPill(icon: Icons.savings_outlined, label: 'Make it cheaper', onTap: actions.makeCheaper),
                       if (estimate != null || state.aiEnabled)
                         _ActionPill(
                           icon: Icons.pie_chart_outline_rounded,
-                          label: cooking == null ? 'Nutrition' : '${cooking.kcal.round()} kcal',
+                          // without its biggest ingredients the number would be far too low
+                          label: cooking == null || estimate!.leftOut.isNotEmpty ? 'Nutrition' : '${cooking.kcal.round()} kcal',
                           onTap: () => showNutrition(
                             context,
                             recipeId: recipe.id,
@@ -459,6 +497,15 @@ class _RecipeScreenState extends State<RecipeScreen> {
                   const SizedBox(height: 24),
                   _Sections(labels: sections, selected: section, onSelect: (index) => setState(() => _section = index)),
                   const SizedBox(height: 16),
+                  if (other != null)
+                    LanguageSwitch(
+                      written: original.language,
+                      other: other,
+                      showing: _language,
+                      working: _translating != null,
+                      onPick: _readIn,
+                      onMore: _translate,
+                    ),
                   ...sectionBody,
                   const SizedBox(height: 32),
                 ],
@@ -490,6 +537,9 @@ class _RecipeScreenState extends State<RecipeScreen> {
     final units = AppScope.of(context).units;
     // what each line weighs, when the nutrition estimate worked it out: lets cups of anything become grams
     final weights = {for (final item in recipe.nutritionEstimate?.items ?? const <NutritionItem>[]) item.text: item.grams};
+    // the pictures know foods by their English name, which a recipe in another language can have from its translation or nutrition
+    final foods = {for (final item in recipe.nutritionEstimate?.items ?? const <NutritionItem>[]) item.text: item.food};
+    final english = Recipe.lines(_recipe?.told['en']?['ingredients']);
     final label = recipe.servings != null && _servings != null
         ? '$_servings serving${_servings == 1 ? '' : 's'}'
         : '${formatAmount(_multiplier, null)}×';
@@ -571,6 +621,10 @@ class _RecipeScreenState extends State<RecipeScreen> {
                   units: units,
                   grams: weights[recipe.ingredients[indexes[n]].text],
                 ),
+                alsoCalled: [
+                  if (indexes[n] < english.length) english[indexes[n]].text,
+                  foods[recipe.ingredients[indexes[n]].text] ?? '',
+                ],
                 picked: _picked.contains(indexes[n]),
                 divider: n < indexes.length - 1,
                 onTap: () => setState(() {

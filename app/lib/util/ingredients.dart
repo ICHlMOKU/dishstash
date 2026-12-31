@@ -73,6 +73,9 @@ const _unitWords = <String, String>{
   'pizcas': 'pinch', 'pizca': 'pinch', 'prise': 'pinch', 'pizzico': 'pinch', 'pitada': 'pinch',
   'dientes': 'clove', 'diente': 'clove', 'gousses': 'clove', 'gousse': 'clove', 'spicchi': 'clove', 'spicchio': 'clove',
   'zehen': 'clove', 'zehe': 'clove', 'dentes': 'clove',
+  // German: the short ones are written in capitals, "el" is also Spanish for "the"
+  'EL': 'tbsp', 'TL': 'tsp', 'esslöffel': 'tbsp', 'teelöffel': 'tsp', 'prisen': 'pinch', 'dosen': 'can', 'becher': 'tub',
+  'packungen': 'packet', 'packung': 'packet', 'päckchen': 'packet', 'bund': 'bunch', 'scheiben': 'slice', 'scheibe': 'slice', 'stück': 'piece',
   'latas': 'can', 'lata': 'can', 'dose': 'can',
   'pints': 'pint', 'pint': 'pint', 'pt': 'pint',
   'quarts': 'quart', 'quart': 'quart', 'qt': 'quart',
@@ -140,7 +143,7 @@ final List<String> measureWords = _unitWords.entries.where((e) => _measures.cont
 
 const _number = r'(?:\d+\s+\d+/\d+|\d+/\d+|\d+(?:[.,]\d+)?\s*[½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞]|\d+(?:[.,]\d+)?|[½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞])';
 final _qty = RegExp('^\\s*($_number)(?:\\s*(?:-|–|—|to|or)\\s*($_number))?', caseSensitive: false);
-final _unitRe = RegExp(r'^\s*([A-Za-z]+)\.?(?=\s|$|\)|,)');
+final _unitRe = RegExp(r'^\s*([A-Za-zÀ-ÖØ-öø-ÿ]+)\.?(?=\s|$|\)|,)');
 final _connector = RegExp(r"^(?:of|de la|de los|de las|del|de|du|des|di|da|do)\s+|^d['’]", caseSensitive: false);
 final _flOz = RegExp(r'^\s*(fl\.?\s*oz)\.?(?=\s|$|\)|,)', caseSensitive: false);
 
@@ -152,7 +155,7 @@ final _flOz = RegExp(r'^\s*(fl\.?\s*oz)\.?(?=\s|$|\)|,)', caseSensitive: false);
   final match = _unitRe.firstMatch(text);
   if (match == null) return null;
   final word = match.group(1) ?? '';
-  final known = _unitWords[word.toLowerCase()];
+  final known = _unitWords[word] ?? _unitWords[word.toLowerCase()];
   return known == null ? null : (known, word, match.end);
 }
 

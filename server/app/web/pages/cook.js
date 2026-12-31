@@ -185,6 +185,7 @@ function useAwake() {
 }
 
 const languageOf = (recipe) => {
+  if (recipe.language) return recipe.language;
   const text = `${recipe.title} ${recipe.steps.map((s) => s.text).join(' ')}`;
   return /[پچژگ]/.test(text) ? 'fa' : /[\u0600-\u06FF]/.test(text) ? 'ar' : 'en';
 };
@@ -195,6 +196,7 @@ export function Cook({ id, language }) {
   const [untold, setUntold] = useState(null); // why there is no translation
   const translate = async () => {
     setUntold(null);
+    if (data?.told?.[language]) { setTold(data.told[language]); return; }
     try { setTold(await api.post(`/api/recipes/${id}/translate`, { language })); } catch (failed) { setUntold(failed.message); }
   };
   useEffect(() => { setTold(null); if (language) translate(); }, [id, language]);
@@ -325,7 +327,7 @@ function Steps({ recipe, original, language }) {
   };
   const lines = (list) => list.map(([line, i]) => {
     const [much, what] = splitAmount(showIngredient(line.text, { factor, units: measure, grams: weight(i) }));
-    return html`<li><img src=${picture('ingredients', ingredientIcon(original.ingredients[i]?.text ?? line.text))} alt="" /><${Words} class="what">${what}</${Words}><b dir="auto">${neat(much)}</b></li>`;
+    return html`<li><img src=${picture('ingredients', ingredientIcon(original.ingredients[i]?.text ?? line.text, line.text, original.told?.en?.ingredients[i]?.text))} alt="" /><${Words} class="what">${what}</${Words}><b dir="auto">${neat(much)}</b></li>`;
   });
   const ingredients = html`<div class="cook-ingredients">${grouped(recipe.ingredients).map(([group, list]) => html`${group && html`<${Words} as="h3">${group}</${Words}>`}<ul>${lines(list)}</ul>`)}</div>`;
   const times = at < last ? timesIn(steps[at].text) : [];

@@ -1,7 +1,11 @@
-// What Settings → Logs shows as one thing: a single line, or everything the server wrote while it saved one recipe.
+// What Settings → Logs shows as one thing: a single line, or everything the server wrote while it saved one recipe, translated it,
+// made its subtitles or worked out its nutrition.
 // The phone app groups them the same way (app/lib/util/log_entries.dart).
 const PROBLEMS = ['warning', 'error', 'critical'];
 export const isProblem = (line) => PROBLEMS.includes(line.level);
+
+/** Saving a recipe, rather than something else the server takes several steps for. */
+export const isSaving = (one) => (one.head.task ?? '').startsWith('save-');
 
 function entry(lines) {
   const head = lines.findLast((line) => line.result) ?? lines[0]; // how it ended or, still going, how it began

@@ -97,7 +97,7 @@ class _LogsScreenState extends State<LogsScreen> {
     final asked = _search.text.trim();
     return [
       for (final entry in logEntries(_serverTab ? _server : AppLog.lines))
-        if ((!_problemsOnly || entry.isProblem) && (!_serverTab || !_savingOnly || entry.isTask) && (asked.isEmpty || entry.has(asked))) entry,
+        if ((!_problemsOnly || entry.isProblem) && (!_serverTab || !_savingOnly || entry.isSaving) && (asked.isEmpty || entry.has(asked))) entry,
     ];
   }
 
@@ -348,7 +348,7 @@ class _Badge extends StatelessWidget {
       );
 }
 
-/// Saving one recipe: how it went, and a tap away everything that happened on the way.
+/// Saving or translating a recipe and the like: how it went, and a tap away everything that happened on the way.
 class _TaskRow extends StatelessWidget {
   const _TaskRow({super.key, required this.entry, required this.open, required this.onTap, required this.onCopy});
 
@@ -364,10 +364,11 @@ class _TaskRow extends StatelessWidget {
     final good = theme.brightness == Brightness.dark ? const Color(0xFFA9C76B) : const Color(0xFF3F6B1F);
     final (words, color) = switch (entry.result) {
       'saved' => ('Saved', good),
+      'done' => ('Done', good),
       'check' => ('Check it', _amber),
       'already' => ('Already saved', scheme.onSurfaceVariant),
-      'failed' => ('Not saved', scheme.error),
-      _ => ('Saving…', scheme.onSurfaceVariant),
+      'failed' => (entry.isSaving ? 'Not saved' : 'Failed', scheme.error),
+      _ => (entry.isSaving ? 'Saving…' : 'Working…', scheme.onSurfaceVariant),
     };
     final small = theme.textTheme.bodySmall?.copyWith(fontSize: 12, height: 1.4, color: scheme.onSurfaceVariant);
     final steps = entry.steps;

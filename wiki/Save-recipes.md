@@ -75,7 +75,7 @@ Tap one to open it, then a kind of dish at its top to narrow it down: **Keto**, 
 
 ## Videos
 
-The post's video is saved on your server and plays at the top of the recipe. With **Read videos** on (see [Smart import](Smart-import#read-videos)), what's said in it and the words on its screen are read with the description, for the many posts that only have the recipe in the video. Videos up to 30 minutes and 150 MB are kept (YouTube in the best quality up to 1080p that fits). A post with pictures and a video saves the video. When a video can't be saved, the recipe still is, and the import card says why.
+The post's video is saved on your server and plays at the top of the recipe. With **Read videos** on (see [Smart import](Smart-import#read-videos)), what's said in it and the words on its screen are read with the description, for the many posts that only have the recipe in the video. Videos up to 30 minutes and 400 MB are kept (YouTube in the best quality up to 1080p that fits). A post with pictures and a video saves the video. When a video can't be saved, the recipe still is, and the import card says why.
 
 What's said is written the way you'd write it: a food said as a joke or heard wrong gets its real name, so "wash your sister sauce" becomes Worcestershire sauce. Amounts that were said or shown quickly can still be wrong, so check them once.
 

@@ -121,6 +121,9 @@ def create_recipe(data: dict = Body(...), user=Depends(auth.current_user)):
             "category_from": "you" if isinstance(kind, str) and kind in categories.NAMES else "",
             "diets": None, "diets_from": "", "diets_ai": None}
     recipe_id = store.insert_recipe(user["id"], data)
+    row = db.one("SELECT title, ingredients, steps FROM recipes WHERE id = ?", (recipe_id,))
+    log.info("%s wrote a new recipe: \"%s\" (recipe %s)\n%s ingredients · %s steps", user["display_name"], row["title"], recipe_id,
+             len(json.loads(row["ingredients"] or "[]")), len(json.loads(row["steps"] or "[]")))
     categories.start(user["id"])
     if folder_id and store.folder_role(int(folder_id), user["id"]):
         db.execute(
@@ -182,6 +185,28 @@ def remove_video(recipe_id: int, user=Depends(auth.current_user)):
     if row["video"] and not db.one("SELECT 1 FROM recipes WHERE video = ?", (row["video"],)):
         videos.delete(row["video"])
     return {"ok": True}
+
+
+class Played(BaseModel):
+    """How it went on somebody's screen, in seconds."""
+    played: float = Field(0, ge=0, le=100_000)  # of the video
+    took: float = Field(0, ge=0, le=100_000)  # by the clock, without the pauses and the waits
+    waits: int = Field(0, ge=0, le=10_000)
+    waited: float = Field(0, ge=0, le=100_000)
+    began: float = Field(0, ge=0, le=100_000)  # from opening it until there was a picture
+    pictures: int = Field(0, ge=0)  # that should have been shown, and that weren't; a browser knows, a phone doesn't
+    skipped: int = Field(0, ge=0)
+    problem: str = Field("", max_length=500)
+
+
+@router.post("/recipes/{recipe_id}/video/played")
+def video_played(recipe_id: int, body: Played, request: Request, user=Depends(auth.current_user)):
+    """After somebody watched a recipe's video: how it went, for the log. The answer says what kind of video it is."""
+    row = store.get_visible_recipe(recipe_id, user["id"])
+    it = videos.facts(row["video"]) if row["video"] else {}
+    about = videos.in_words(it)
+    videos.log_played(user["display_name"], row, body.model_dump(), it, auth.device_name(request))
+    return {"video": about}
 
 
 @router.delete("/recipes/{recipe_id}/image")
@@ -293,11 +318,12 @@ class Into(BaseModel):
     language: str
 
 
-def _translate_for(user_id: int, row, language: str) -> dict:
+def _translate_for(user, row, language: str) -> dict:
+    user_id = user["id"]
     with ai_providers.acting_for(user_id):
         if not ai.configured():
             raise ai.AIUnavailable(ai_providers.missing_message())
-        return translate.make(row, language, keep=row["owner_id"] == user_id or not ai_providers.own_keys())
+        return translate.make(row, language, keep=row["owner_id"] == user_id or not ai_providers.own_keys(), who=user["display_name"])
 
 
 @router.post("/recipes/{recipe_id}/translate")
@@ -311,7 +337,7 @@ def translate_recipe(recipe_id: int, body: Into, user=Depends(auth.current_user)
         return kept
     with _one_ai_use(user, "Translating"):
         try:
-            return _translate_for(user["id"], row, body.language)
+            return _translate_for(user, row, body.language)
         except ai.AIUnavailable as exc:
             raise HTTPException(503, str(exc)) from exc
         except translate.Incomplete as exc:

@@ -50,6 +50,7 @@ Future<void> _start(AppState state) async {
   await AppLog.load();
   Api.deviceName = await Native.deviceName() ?? '';
   final android = await Native.androidVersion() ?? '';
+  Native.android = int.tryParse(android.split('.').first) ?? 0;
   final view = PlatformDispatcher.instance;
   AppLog.fact('Phone', [if (Api.deviceName.isNotEmpty) Api.deviceName, if (android.isNotEmpty) 'Android $android', 'language ${view.locale.toLanguageTag()}'].join(', '));
   AppLog.info('Dishstash $appVersion started', details: AppLog.facts.value['Phone'] ?? '');

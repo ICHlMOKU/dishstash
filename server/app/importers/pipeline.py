@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import re
 
-from .. import adverts, ai, ai_providers, misheard, quota, screen, settings, videos
+from .. import adverts, ai, ai_providers, logbook, misheard, quota, screen, settings, videos
 from ..parts import DONE_HEADING, SPOKEN_HEADING, WRITTEN_HEADING
 from ..text_parser import find_urls, has_recipe, parse_text
 from . import ImportFailed, ocr, social, web
@@ -46,7 +46,8 @@ def _structure(text: str, hint: str = "", title_hint: str | None = None) -> dict
     answered = failed = False
     if _ai_on():
         try:
-            recipe = ai.structure_recipe(text, hint=hint)
+            with logbook.timed("the AI reading the recipe"):
+                recipe = ai.structure_recipe(text, hint=hint)
             quota.used_ai()
             answered = True
             if not _empty(recipe):
@@ -86,7 +87,8 @@ def import_url(url: str) -> dict:
     if platform:
         return import_social(url, platform)
 
-    final_url, html = web.fetch(url)
+    with logbook.timed("fetching the page"):
+        final_url, html = web.fetch(url)
     platform = social.platform_of(final_url)
     if platform:
         return import_social(final_url, platform)
@@ -119,7 +121,8 @@ def _import_page(url: str, html: str) -> dict:
 
 
 def import_social(url: str, platform: str) -> dict:
-    post = social.fetch_post(url, platform)
+    with logbook.timed("reading the post"):
+        post = social.fetch_post(url, platform)
     # The video is saved so it plays in the app, and listened to for the steps said out loud.
     log.info(
         "%s post %s: caption %s characters, %s",
@@ -130,7 +133,8 @@ def import_social(url: str, platform: str) -> dict:
         quota.note("Saved without its video: the storage limit is reached.")
         video = None
     else:
-        video = videos.fetch(post.url, platform, post.video_url) if post.is_video else None
+        with logbook.timed("downloading the video"):
+            video = videos.fetch(post.url, platform, post.video_url) if post.is_video else None
     if post.is_video and not video and quota.videos_ok():
         name = PLATFORM_NAMES.get(platform, platform)
         why = videos.problem() or "it couldn't be downloaded"
@@ -200,8 +204,10 @@ def _read_social(post: social.Post, platform: str, video: str | None) -> dict:
     spoken = seen = ""
     # A video is always listened to: the spoken steps often add what the caption leaves out.
     if video and _ai_on() and settings.transcribe_enabled():
-        spoken = social.transcribe(videos.path(video))
-        seen = _look(videos.path(video), caption, spoken) if not _whole(quick) else ""
+        with logbook.timed("listening to it"):
+            spoken = social.transcribe(videos.path(video))
+        with logbook.timed("looking at its screen"):
+            seen = _look(videos.path(video), caption, spoken) if not _whole(quick) else ""
         text = "\n\n".join(part for part in (caption, seen, f"{SPOKEN_HEADING}\n{spoken}" if spoken else "") if part)
 
     if not text.strip():

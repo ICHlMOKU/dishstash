@@ -13,7 +13,8 @@ function matches(line, tokens, word) {
 }
 
 /** The name of the picture for an ingredient line: "onion", "chicken", or "bowl". */
-export function ingredientIcon(text) {
+export function ingredientIcon(text, ...others) {
+  if (others.length) return [text, ...others].map((words) => ingredientIcon(words ?? '')).find((name) => name !== 'bowl') ?? 'bowl';
   const line = same(text);
   const tokens = line.split(/[\s,.;:()\-–/]+/).filter(Boolean);
   return INGREDIENT_ICONS.find(([, words]) => words.some((word) => matches(line, tokens, word)))?.[0] ?? 'bowl';

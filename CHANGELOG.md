@@ -3,6 +3,37 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.38.0] - 2026-12-31
+
+From using it for real: a choppy video, a recipe in another language, and a log that didn't say why. And the four points of a sixth
+audit. Update the server first, then the app on every phone.
+
+### Added
+- **A language switch right above the ingredients and steps**, such as **Deutsch | English**, in the app and on the web page. A recipe
+  opens the way you last read it.
+- **The log says how a video ran** when somebody watched it: whether it ran slow, how often it stopped to wait, how many pictures a
+  browser skipped, and what kind of video it is.
+- **The log says where the time went** when a recipe is saved, what kind of video was saved, which language the recipe is in, and which
+  ingredients have no amount.
+- **Translating, subtitles, nutrition and finding the steps in a video** are each one entry in the log with their steps, like saving a
+  recipe, and say how they ended.
+
+### Fixed
+- **Videos with 50 or 60 pictures a second were choppy in the app** on some phones, Pixels above all, and looked like slow motion. They
+  are shown by Android itself now (Android 12 and newer).
+- **YouTube videos could be far bigger than the limit** when YouTube sends them in many small parts. They are measured now, and a
+  download stops at the limit. The limit is 400 MB instead of 150.
+- **Nutrition left out the main ingredient** when its exact name isn't in the food table, and showed far too few calories. It takes the
+  nearest food now, and says so when there is none.
+- **German spoons and packs** (EL, TL, Esslöffel, Packung, Scheiben and more) go with the amount.
+- **Ingredient pictures** also show in a recipe in another language, once it has a translation or nutrition.
+- **A translation made with your own AI of somebody else's recipe** stays on the screen.
+- **The last three undo copies are the last three**, also when the clock was put back while the server was off. The message for a
+  restore that can't go back names the backup to restore.
+- **A grocery tick counts as arrived only when your server says so itself.** An answer from something in between doesn't take it away.
+- **When the server asks for a pause**, what you tick meanwhile waits too.
+- **Two grocery ticks that fail with one in between that works** don't hold up the rest.
+
 ## [1.37.0] - 2026-12-31
 
 A fifth audit, of 1.36: four things put right. After that, restoring and grocery ticks were tested with everything going wrong at

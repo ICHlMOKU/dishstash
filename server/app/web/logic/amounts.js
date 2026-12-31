@@ -16,7 +16,7 @@ const escape = (text) => text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 
 const NUMBER = `(?:\\d+\\s+\\d+/\\d+|\\d+/\\d+|\\d+(?:[.,]\\d+)?\\s*[${FRACTIONS}]|\\d+(?:[.,]\\d+)?|[${FRACTIONS}])`;
 const QTY = new RegExp(`^\\s*(${NUMBER})(?:\\s*(?:-|–|—|to|or)\\s*(${NUMBER}))?`, 'i');
-const UNIT = /^\s*([A-Za-z]+)\.?(?=\s|$|\)|,)/;
+const UNIT = /^\s*([A-Za-zÀ-ÖØ-öø-ÿ]+)\.?(?=\s|$|\)|,)/;
 const CONNECTOR = /^(?:of|de la|de los|de las|del|de|du|des|di|da|do)\s+|^d['’]/i;
 const FL_OZ = /^\s*(fl\.?\s*oz)\.?(?=\s|$|\)|,)/i;
 
@@ -29,7 +29,7 @@ function unitAt(text) {
   const fl = FL_OZ.exec(text);
   if (fl) return { unit: 'floz', word: fl[1], end: fl[0].length };
   const match = UNIT.exec(text);
-  const known = match && own(UNIT_WORDS, match[1].toLowerCase());
+  const known = match && (own(UNIT_WORDS, match[1]) ?? own(UNIT_WORDS, match[1].toLowerCase()));
   return known ? { unit: known, word: match[1], end: match[0].length } : null;
 }
 

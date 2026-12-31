@@ -2,14 +2,14 @@
 
 Settings → **Logs**, newest first. The first line of each entry says what happened; the small lines under it are the details. It's still there after an update or a restart.
 
-**Saving a recipe is one entry**, with how it went:
+**Saving a recipe is one entry**, and so is translating one, making subtitles, working out nutrition and finding the steps in a video. Each says how it went:
 
 | It says | It means |
 | --- | --- |
-| **Saved** | All fine. |
-| **Check it** | Saved, but something is missing or no AI read it. The line under it says what. |
+| **Saved**, **Done** | All fine. |
+| **Check it** | It worked, but something is missing, or no AI read the recipe. The line under it says what. |
 | **Already saved** | You had that recipe. |
-| **Not saved** | Nothing came of it, and why. |
+| **Not saved**, **Failed** | Nothing came of it, and why. |
 
 Tap it for every step on the way, with the seconds since it began. **Copy this one** copies that entry with its steps, which is the best thing to send when you ask for help.
 
@@ -23,7 +23,8 @@ Tap it for every step on the way, with the seconds since it began. **Copy this o
 **Server** (admin only):
 
 - **Everything anyone changes**, with who, which recipe, folder or list by name, from which phone, and how long it took.
-- **Every recipe saved, step by step**: the link, how the post was read, the caption's length, the video's size and what was said in it, which AI read it, and what came out (ingredients, steps, servings, seconds in all), or why it failed.
+- **Every recipe saved, step by step**: the link, how the post was read, the caption's length, what kind of video it is (size, sharpness, pictures a second, length) and what was said in it, which AI read it, and what came out (ingredients, which of them have no amount, steps, servings, language), or why it failed. The last line says where the time went: downloading, listening, looking at the screen, the AI.
+- **Every video somebody watches**: how much of it, how fast it started, how often it stopped to wait and for how long, whether it ran slow, and what kind of video it is. A browser also says how many pictures it had to skip.
 - **Every AI answer**: which AI and model, whose key, what it was asked for (reading a recipe, translating, weighing ingredients…), how long it took and how many tokens it used. When one fails, why, and which is asked next.
 - **Nutrition**: the numbers, and which ingredients weren't found in the food table.
 - **Steps read aloud**: the step's first words, for whom, and whether it was new or the kept copy.
@@ -55,6 +56,7 @@ The phone keeps its last 1,000 lines. The server writes its log to `/data/logs/d
 | "The AI didn't answer, so this was read without it" | The recipe was saved from the description by simple rules. Check the ingredients and steps, or delete it and save the link again. |
 | "The AI settings were changed meanwhile" | Someone switched between the server's AI and their own while this waited its turn. Ask for it again. |
 | "Your server doesn't answer. Tap Subtitles to try again" | The connection was gone for a while. Pick the language again; if the server finished meanwhile, they open at once. |
+| A video is choppy, or looks like slow motion | Watch it for ten seconds, close it, and look in Settings → Logs for **watched the video**. "It stopped to wait" means the connection to your server is too slow for that video. "Pictures were skipped" means the device can't keep up. With neither, and in the phone app: [send that entry](https://github.com/ICHlMOKU/dishstash/issues/new) with your phone's name. |
 | "Nobody speaks in this video, so there are no subtitles" | The server heard only music or sounds. What is written in the picture isn't translated. |
 | "The AI left some lines out, so the subtitles weren't kept" | Pick the language again. If a small Ollama model keeps doing it, put another AI first in Smart import. |
 | "The server was restarted before this was finished" | An update or restart cut it off. Save the link again. |
@@ -70,7 +72,7 @@ The phone keeps its last 1,000 lines. The server writes its log to `/data/logs/d
 | "Keep this page open until you're back online" on a grocery list | The browser has no room left, or keeps nothing (a private window). Your ticks are sent when the connection is back, as long as the page stays open. |
 | "A backup was restored while this was importing" | Save the link again. |
 | "Check these on the list" on a grocery list | You ticked or unticked those before Dishstash was updated, and it isn't certain that it arrived. Look whether they're right, then tap **OK**. |
-| "Restoring failed half way, and the server couldn't go back either" | Very rare: the disk is full or broken. Make room, restart Dishstash, then restore the newest backup marked **Taken before a restore**. |
+| "Restoring failed half way, and the server couldn't go back either" | Very rare: the disk is full or broken. Make room, restart Dishstash, then restore the backup the message names (the newest one marked **Taken before a restore**). |
 | "The server couldn't keep the file among its backups" | The restore worked. Only keep the file you uploaded yourself, as there was no room for it on the server. |
 | Hands-free reads with a robot voice | No AI with a voice answered: switch on ChatGPT or Google Gemini in Smart import. The server's log says why one failed. |
 | A timer doesn't ring | Allow notifications for Dishstash in the phone's settings. In a browser: Settings → This device; an iPhone needs Dishstash on the home screen. |

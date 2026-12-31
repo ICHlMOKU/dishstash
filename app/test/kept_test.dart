@@ -154,7 +154,7 @@ void main() {
   });
 
   test('signed out it waits; an item that is gone, or another by now, is let go and the next one sent', () async {
-    final (state, sent) = ticking([http.Response('{}', 401), http.Response('{}', 404), http.Response('{}', 409), http.Response('{}', 200)]);
+    final (state, sent) = ticking([http.Response('{}', 401), http.Response('{}', 404), http.Response('{}', 409), http.Response('{"ok": true}', 200)]);
     state.kept.tick(1, 6, true, uid: 'bbb', name: 'Tea');
     state.kept.tick(1, 7, true, uid: 'ccc', name: 'Salt');
     await state.sendTicks();
@@ -231,7 +231,7 @@ void main() {
   });
 
   test('a tick with a connection is kept until the server has it, and one for an item that is gone is said', () async {
-    final (state, sent) = ticking([http.Response('{}', 503), http.Response('{}', 200), http.Response('{"detail": "That item was removed."}', 404)]);
+    final (state, sent) = ticking([http.Response('{}', 503), http.Response('{"ok": true}', 200), http.Response('{"detail": "That item was removed."}', 404)]);
     await state.kept.clear();
     final milk = GroceryItem(id: 5, uid: 'aaa', name: 'Milk', amount: '', category: 'Other', checked: true, recipeTitle: '');
     expect(await state.tick(1, milk), TickSent.noAnswer);
@@ -248,6 +248,86 @@ void main() {
     expect(sent[2]['device'], sent[0]['device']);
     expect(sent[2]['seq'] as int, greaterThan(sent[0]['seq'] as int));
     await state.kept.clear();
+  });
+
+  test("only the server's own ok says that a tick arrived", () async {
+    for (final answer in ['{"login_required": true}', 'null', '{"ok": false}', '"ok"', '', '<p>Sign in</p>', '{"newer": true, "seq": 1, "checked": true}']) {
+      final (state, sent) = ticking([http.Response(answer, 200), http.Response(answer, 200), http.Response('{"ok": true}', 200)]);
+      await state.kept.clear();
+      expect(await state.tick(1, GroceryItem(id: 5, uid: 'aaa', name: 'Milk', amount: '', category: 'Other', checked: true, recipeTitle: '')), TickSent.noAnswer, reason: answer);
+      for (var i = 0; i < 2; i++) {
+        expect(state.kept.waiting.value, 1, reason: answer);
+        time = time.add(const Duration(minutes: 1));
+        state.kept.reached();
+        await state.sendTicks();
+      }
+      expect((state.kept.waiting.value, sent.length, {for (final one in sent) one['seq']}.length), (0, 3, 1), reason: answer);
+      await state.kept.clear();
+    }
+  });
+
+  test('a pause the server asked for holds for what is ticked meanwhile too', () async {
+    GroceryItem thing(int id, {bool checked = true}) => GroceryItem(id: id, uid: 'uid $id', name: 'Thing $id', amount: '', category: 'Other', checked: checked, recipeTitle: '');
+    for (final code in [429, 503]) {
+      final (state, sent) = ticking([
+        http.Response('{"detail": "busy"}', code, headers: {'retry-after': '60'}),
+        for (var i = 0; i < 2; i++) http.Response('{"ok": true}', 200),
+      ]);
+      await state.kept.clear();
+      expect((await state.tick(1, thing(5))).name, 'later');
+      state.kept.reached(); // something else is answered meanwhile: that doesn't make it shorter
+      expect(await state.tick(1, thing(6)), TickSent.noConnection);
+      expect(await state.tick(1, thing(6, checked: false)), TickSent.noConnection);
+      time = time.add(const Duration(seconds: 59));
+      await state.sendTicks();
+      expect((sent.length, state.kept.waiting.value), (1, 2), reason: '$code');
+      time = time.add(const Duration(seconds: 2));
+      await state.sendTicks();
+      expect((sent.length, state.kept.waiting.value, sent[1]['checked']), (3, 0, false), reason: '$code');
+      await state.kept.clear();
+    }
+  });
+
+  test("one that was on its way already doesn't end a pause", () async {
+    final kept = Kept();
+    final slow = Completer<TickSent>();
+    final first = kept.deliver(kept.tick(1, 9, true, uid: 'z', name: 'Salt'), (_) => slow.future);
+    await kept.deliver(kept.tick(1, 5, true, uid: 'a', name: 'Milk'), (_) async => const TickSent.later(Duration(seconds: 60)));
+    slow.complete(TickSent.done);
+    await first;
+    var sent = 0;
+    Future<TickSent> send(Map<String, dynamic> _) async {
+      sent++;
+      return TickSent.done;
+    }
+
+    await kept.deliver(kept.tick(1, 6, true, uid: 'b', name: 'Tea'), send);
+    await kept.sendTicks(send);
+    expect((sent, kept.waiting.value), (0, 2));
+    time = time.add(const Duration(seconds: 61));
+    await kept.sendTicks(send);
+    expect((sent, kept.waiting.value), (2, 0));
+    await kept.clear();
+  });
+
+  test("errors with one that arrives in between are about those two, not about the server", () async {
+    final kept = Kept();
+    for (var item = 1; item <= 4; item++) {
+      kept.tick(1, item, true, uid: 'u$item', name: 'thing $item');
+    }
+    final attempted = <int>[], left = <int>[];
+    await kept.sendTicks((tick) async {
+      attempted.add(tick['item'] as int);
+      return (tick['item'] as int).isOdd ? TickSent.trouble : TickSent.done;
+    });
+    expect(attempted, [1, 2, 3, 4]);
+    time = time.add(const Duration(minutes: 1));
+    await kept.sendTicks((tick) async {
+      left.add(tick['item'] as int);
+      return TickSent.done;
+    });
+    expect((left, kept.waiting.value), ([1, 3], 0));
+    await kept.clear();
   });
 
   test('an item that does not say which one it is for good is neither sent nor kept', () async {

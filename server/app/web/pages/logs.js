@@ -1,12 +1,13 @@
 // The server's log (admin) and what this browser did, newest first, to read, copy or send along with a question.
 import { html, useEffect, useMemo, useRef, useState } from '../lib.js';
 import { Button, copyText, Empty, Icon, Pill, Segments, Spinner } from '../ui.js';
-import { after, has, isProblem, logEntries } from '../logic/entries.js';
+import { after, has, isProblem, isSaving, logEntries } from '../logic/entries.js';
 import { api, say, session } from '../store.js';
 import { browser, facts, hide, lines as own, log, system } from '../log.js';
 
 const LEVELS = { warning: 'Problem', error: 'Error', critical: 'Error' };
-const RESULTS = { saved: 'Saved', check: 'Check it', already: 'Already saved', failed: 'Not saved', working: 'Saving…' };
+const RESULTS = { saved: 'Saved', check: 'Check it', done: 'Done', already: 'Already saved', failed: 'Not saved', working: 'Saving…' };
+const badge = (one) => (isSaving(one) ? RESULTS : { ...RESULTS, failed: 'Failed', working: 'Working…' })[one.result];
 const two = (n) => String(n).padStart(2, '0');
 function clock(text) {
   const t = new Date(text);
@@ -18,11 +19,11 @@ const asText = (line) => { const [title, ...more] = line.message.split('\n'); re
 
 const entryText = (one) => [asText(one.head), ...one.steps.map((step) => `    ${after(one, step)} ${isProblem(step) ? 'PROBLEM ' : ''}${step.source}: ${step.message.replaceAll('\n', '\n        ')}`)].join('\n');
 
-/** Saving one recipe: how it went, and a click away everything that happened on the way. */
+/** Saving or translating a recipe and the like: how it went, and a click away everything that happened on the way. */
 function Task({ one, copy }) {
   const [title, ...more] = one.head.message.split('\n');
   return html`<li class=${`task ${one.result}`}><details><summary>
-      <p class="log-meta"><b class="badge">${RESULTS[one.result]}</b><time>${clock(one.head.time)}</time><span class="count">${one.steps.length === 1 ? '1 step' : `${one.steps.length} steps`}<${Icon} name="chevron-down" size=${17} /></span></p>
+      <p class="log-meta"><b class="badge">${badge(one)}</b><time>${clock(one.head.time)}</time><span class="count">${one.steps.length === 1 ? '1 step' : `${one.steps.length} steps`}<${Icon} name="chevron-down" size=${17} /></span></p>
       <p class="log-title"><strong>${title}</strong></p>${more.length > 0 && html`<p class="log-more">${more.join('\n')}</p>`}</summary>
     <ol class="log-steps">${one.steps.map((step) => { const [what, ...under] = step.message.split('\n'); return html`<li key=${step.id} class=${step.level}><time>${after(one, step)}</time><div><p>${what}</p>${under.length > 0 && html`<p class="log-more">${under.join('\n')}</p>`}</div></li>`; })}</ol>
     <${Button} small icon="copy" onClick=${copy}>Copy this one</${Button}></details></li>`;
@@ -67,7 +68,7 @@ export function Logs() {
   const all = which === 'server' ? server.lines : mine;
   const shown = useMemo(() => {
     const asked = q.trim();
-    return logEntries(all).filter((one) => (!problems || one.problem) && (!saving || which !== 'server' || one.result) && (!asked || has(one, asked)));
+    return logEntries(all).filter((one) => (!problems || one.problem) && (!saving || which !== 'server' || isSaving(one)) && (!asked || has(one, asked)));
   }, [all, problems, saving, which, q]);
   const about = which === 'server' ? server.about : here;
   const text = (some = shown) => hide(`${which === 'server' ? 'Dishstash server log' : `Dishstash web page log, ${browser} on ${system}`}, newest first\n${Object.entries(about).map(([name, value]) => `${name}: ${value}`).join('\n')}\n\n${some.map(entryText).join('\n')}\n`);

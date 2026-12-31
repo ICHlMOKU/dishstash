@@ -12,7 +12,7 @@ import json
 import logging
 import time
 
-from . import ai, ai_providers, db
+from . import ai, ai_providers, db, logbook
 
 log = logging.getLogger("dishstash.translate")
 
@@ -78,26 +78,15 @@ def saved(row, language: str) -> dict | None:
     return json.loads(kept["data"])
 
 
-def languages(row) -> list[str]:
-    """The languages this recipe can be read in without asking the AI."""
+def ready(row) -> dict[str, dict]:
+    """This recipe in every language it can be read in without asking the AI."""
     made_from = _source(row)[2]
-    return [r["language"] for r in db.all_rows(
-        "SELECT language FROM recipe_translations WHERE recipe_id = ? AND made_from = ? ORDER BY language", (row["id"], made_from))]
+    return {r["language"]: json.loads(r["data"]) for r in db.all_rows(
+        "SELECT language, data FROM recipe_translations WHERE recipe_id = ? AND made_from = ? ORDER BY language", (row["id"], made_from))}
 
 
-def make(row, language: str, keep: bool = True) -> dict:
-    """Ask the AI, check nothing was left out, and [keep] it with the recipe for everyone who reads it."""
-    ingredients, steps, made_from = _source(row)
-    headings = list(dict.fromkeys(line["group"] for line in [*ingredients, *steps] if line.get("group")))
-    lines = [line["text"] for line in ingredients] + [line["text"] for line in steps] + headings
-    # a line break inside a line would look like two lines to the AI
-    numbered = "\n".join(f"{i + 1}. {' '.join(text.split())}" for i, text in enumerate(lines))
-    extra = ""
-    if language == "fa":
-        extra = "- Write spoons out in full (قاشق غذاخوری, قاشق چای‌خوری) and use Persian digits.\n"
-    prompt = PROMPT.format(language=LANGUAGES[language], extra=extra, title=row["title"], description=row["description"],
-                           notes=row["notes"], lines=numbered)
-    started = time.monotonic()
+def _ask(row, language: str, prompt: str, lines: list[str]) -> tuple[dict, dict[int, str], int]:
+    """What the AI said, each line by its number, and at which try."""
     for attempt in (1, 2):
         data = ai._chat(prompt, SCHEMA, timeout=240.0)
         said: dict[int, str] = {}
@@ -109,28 +98,55 @@ def make(row, language: str, keep: bool = True) -> dict:
             if 1 <= number <= len(lines) and text:
                 said.setdefault(number, text[:1000])
         if len(said) == len(lines) and str(data.get("title") or "").strip():
-            break
+            return data, said, attempt
         log.warning("Translating recipe %s into %s: %s of %s lines came back (try %s)",
                     row["id"], LANGUAGES[language], len(said), len(lines), attempt)
-    else:
-        raise Incomplete()
-    names = {heading: said[len(ingredients) + len(steps) + i + 1] for i, heading in enumerate(headings)}
-    result = {
-        "language": language,
-        "title": str(data["title"]).strip()[:200],
-        "description": str(data.get("description") or "").strip()[:2000] if row["description"] else "",
-        "notes": str(data.get("notes") or "").strip()[:4000] if row["notes"] else "",
-        "ingredients": [{"text": said[i + 1], "group": names.get(line.get("group"))} for i, line in enumerate(ingredients)],
-        "steps": [{"text": said[len(ingredients) + i + 1], "group": names.get(line.get("group"))} for i, line in enumerate(steps)],
-    }
-    if keep:
-        db.execute(
-            "INSERT INTO recipe_translations (recipe_id, language, data, made_from, created_at) VALUES (?, ?, ?, ?, ?) "
-            "ON CONFLICT(recipe_id, language) DO UPDATE SET data = excluded.data, made_from = excluded.made_from, "
-            "created_at = excluded.created_at",
-            (row["id"], language, json.dumps(result, ensure_ascii=False), made_from, db.now()),
-        )
-    log.info("Translated recipe %s into %s (%s lines)\n\"%s\" → \"%s\" · %s ingredients · %s steps · try %s · %.1f s",
-             row["id"], LANGUAGES[language], len(lines), row["title"], result["title"], len(ingredients), len(steps), attempt,
-             time.monotonic() - started)
-    return result
+    raise Incomplete()
+
+
+def make(row, language: str, keep: bool = True, who: str = "") -> dict:
+    """Ask the AI, check nothing was left out, and [keep] it with the recipe for everyone who reads it."""
+    ingredients, steps, made_from = _source(row)
+    headings = list(dict.fromkeys(line["group"] for line in [*ingredients, *steps] if line.get("group")))
+    lines = [line["text"] for line in ingredients] + [line["text"] for line in steps] + headings
+    # a line break inside a line would look like two lines to the AI
+    numbered = "\n".join(f"{i + 1}. {' '.join(text.split())}" for i, text in enumerate(lines))
+    extra = ""
+    if language == "fa":
+        extra = "- Write spoons out in full (قاشق غذاخوری, قاشق چای‌خوری) and use Persian digits.\n"
+    prompt = PROMPT.format(language=LANGUAGES[language], extra=extra, title=row["title"], description=row["description"],
+                           notes=row["notes"], lines=numbered)
+    where = f"\"{row['title']}\" (recipe {row['id']})"
+    with logbook.own_task("translate"):
+        started = time.monotonic()
+        log.info("Translating %s into %s%s: %s lines", where, LANGUAGES[language], f" for {who}" if who else "", len(lines))
+        try:
+            data, said, attempt = _ask(row, language, prompt, lines)
+        except Incomplete:
+            log.warning("%s wasn't translated into %s: the AI left lines out, twice\n%s", where, LANGUAGES[language],
+                        logbook.how_long(time.monotonic() - started), extra=logbook.ended("failed"))
+            raise
+        except ai.AIUnavailable as exc:
+            log.warning("%s wasn't translated into %s: %s\n%s", where, LANGUAGES[language], exc,
+                        logbook.how_long(time.monotonic() - started), extra=logbook.ended("failed"))
+            raise
+        names = {heading: said[len(ingredients) + len(steps) + i + 1] for i, heading in enumerate(headings)}
+        result = {
+            "language": language,
+            "title": str(data["title"]).strip()[:200],
+            "description": str(data.get("description") or "").strip()[:2000] if row["description"] else "",
+            "notes": str(data.get("notes") or "").strip()[:4000] if row["notes"] else "",
+            "ingredients": [{"text": said[i + 1], "group": names.get(line.get("group"))} for i, line in enumerate(ingredients)],
+            "steps": [{"text": said[len(ingredients) + i + 1], "group": names.get(line.get("group"))} for i, line in enumerate(steps)],
+        }
+        if keep:
+            db.execute(
+                "INSERT INTO recipe_translations (recipe_id, language, data, made_from, created_at) VALUES (?, ?, ?, ?, ?) "
+                "ON CONFLICT(recipe_id, language) DO UPDATE SET data = excluded.data, made_from = excluded.made_from, "
+                "created_at = excluded.created_at",
+                (row["id"], language, json.dumps(result, ensure_ascii=False), made_from, db.now()),
+            )
+        log.info("Translated %s into %s%s\n\"%s\" · %s ingredients · %s steps · %s%s", where, LANGUAGES[language], f" for {who}" if who else "",
+                 result["title"], len(ingredients), len(steps), logbook.how_long(time.monotonic() - started),
+                 " · at the second try" if attempt > 1 else "", extra=logbook.ended("done"))
+        return result

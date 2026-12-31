@@ -1,6 +1,7 @@
 import 'app_log.dart';
 
-/// What the Logs screen shows as one thing: a single line, or everything the server wrote while it saved one recipe.
+/// What the Logs screen shows as one thing: a single line, or everything the server wrote while it saved one recipe, translated
+/// it, made its subtitles or worked out its nutrition.
 /// The web page groups them the same way (server/app/web/logic/entries.js).
 class LogEntry {
   LogEntry(this.lines) : head = lines.lastWhere((line) => line.result.isNotEmpty, orElse: () => lines.first);
@@ -12,7 +13,10 @@ class LogEntry {
 
   bool get isTask => head.task.isNotEmpty;
 
-  /// "saved", "check", "already", "failed" or "working"; empty for a single line.
+  /// Saving a recipe, rather than something else the server takes several steps for.
+  bool get isSaving => head.task.startsWith('save-');
+
+  /// "saved", "done", "check", "already", "failed" or "working"; empty for a single line.
   String get result => !isTask
       ? ''
       : head.result.isEmpty

@@ -248,7 +248,7 @@ def _done(uid: str, state: str, message: str = "") -> None:
 
 
 def _run_for(task: str, *what) -> None:
-    with logbook.task(task):  # in the log it's one of the steps of saving that recipe
+    with logbook.task(task), logbook.own_task("steps"):  # in the log it's one of the steps of saving that recipe
         _run(*what)
 
 
@@ -263,6 +263,7 @@ def _run(recipe_id: int, user_id: int, refund=lambda: None, asked: tuple | None 
             refund()
             _done(uid, "failed", "This recipe has no video or no steps.")
             return
+        log.info("Looking for the %s steps of \"%s\" (recipe %s) in its video", len(steps), row["title"], recipe_id)
         with ai_providers.acting_for(user_id, asked):
             moments = work_out(row["title"], steps, row["video"])
         if not db.execute("UPDATE recipes SET step_moments = ? WHERE id = ? AND uid = ? AND video = ?",
@@ -270,17 +271,18 @@ def _run(recipe_id: int, user_id: int, refund=lambda: None, asked: tuple | None 
             raise ai.AIUnavailable("The recipe or its video was deleted meanwhile.")
         count = sum(1 for moment in moments if moment)
         log.info("Found %s of %s steps in the video of \"%s\" (recipe %s) in %.1f s\n%s", count, len(steps), row["title"], recipe_id,
-                 time.monotonic() - began, " · ".join(f"{i}: {m['at']:.0f} s" if m else f"{i}: not shown" for i, m in enumerate(moments, 1)))
+                 time.monotonic() - began, " · ".join(f"{i}: {m['at']:.0f} s" if m else f"{i}: not shown" for i, m in enumerate(moments, 1)),
+                 extra=logbook.ended("done" if count else "check"))
         _done(uid, "done", "" if count else "The steps couldn't be found in this video.")
     except ai.AIUnavailable as exc:
-        log.warning("The steps of recipe %s weren't found in its video: %s", recipe_id, exc)
+        log.warning("The steps of recipe %s weren't found in its video: %s", recipe_id, exc, extra=logbook.ended("failed"))
         refund()
         _done(uid, "failed", str(exc))
     except db.Restored as exc:
         _done(uid, "failed", str(exc))
         raise
     except Exception as exc:  # a bug must not leave the app waiting forever
-        log.exception("Finding the steps of recipe %s in its video failed", recipe_id)
+        log.exception("Finding the steps of recipe %s in its video failed", recipe_id, extra=logbook.ended("failed"))
         refund()
         _done(uid, "failed", f"Couldn't look through the video ({exc.__class__.__name__}).")
     finally:

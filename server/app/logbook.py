@@ -4,8 +4,9 @@ Every line goes to three places: the container log (as before), the file /data/l
 and the last 2,000 lines the app shows in Settings → Logs. Those are kept in /data/logs/recent.jsonl too, so they are
 still there after the server was updated or restarted.
 
-Everything written while one recipe is being saved belongs together: the lines carry the same task, and the line that ends
-it says how it went (RESULTS). The app shows such a task as one entry, with its lines as the steps under it.
+Everything written while one recipe is being saved, translated, weighed for its nutrition or given subtitles belongs
+together: the lines carry the same task, and the line that ends it says how it went (RESULTS). The app shows such a task as
+one entry, with its lines as the steps under it.
 
 Kept: everything Dishstash writes itself (imports, which AI answered and how long it took, nutrition, sign-ins,
 grocery adds), every request that failed, with who asked and the reason (the busy polling and health checks that
@@ -23,15 +24,17 @@ import logging
 import re
 import secrets
 import threading
+import time
 from datetime import datetime
 from logging.handlers import RotatingFileHandler
 
 from . import db
 
 KEEP = 2000
-# how a task ended: all fine, saved but worth a look, it was there already, or nothing came of it
-RESULTS = ("saved", "check", "already", "failed")
+# how a task ended: a recipe saved, something else done, done but worth a look, it was there already, or nothing came of it
+RESULTS = ("saved", "done", "check", "already", "failed")
 STOPPED = "The server was restarted before this was finished. Save the link again."
+STOPPED_ELSE = "The server was restarted before this was finished. Ask for it again."
 FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 
 _SECRETS = re.compile(
@@ -60,7 +63,7 @@ class _HidingFormatter(logging.Formatter):
 
 _SOURCES = {"jobs": "Saving", "import": "Saving", "social": "Post", "videos": "Video", "screen": "Video", "web": "Web page", "ocr": "Photo",
             "ai": "AI", "moments": "Video steps", "speech": "Reading aloud", "logins": "Sign-in", "accounts": "People", "setup": "Server",
-            "activity": "Activity", "push": "Reminders", "ask": "Questions", "quota": "Limits", "shopping": "Groceries"}
+            "activity": "Activity", "translate": "Translation", "playing": "Video", "push": "Reminders", "ask": "Questions", "quota": "Limits", "shopping": "Groceries"}
 
 
 def _source(name: str) -> str:
@@ -86,6 +89,71 @@ def task(name: str):
 
 def current_task() -> str:
     return _task.get()
+
+
+_over: contextvars.ContextVar[dict | None] = contextvars.ContextVar("over", default=None)
+
+
+@contextlib.contextmanager
+def own_task(kind: str):
+    """Work that is an entry of its own in the log, unless it's a part of something bigger, such as saving a recipe. The first
+    line written inside says what it is, and the last carries [ended]."""
+    if _task.get():
+        yield
+        return
+    with task(f"{kind}-{secrets.token_hex(6)}"):
+        over = {"over": False}
+        before = _over.set(over)
+        try:
+            yield
+        except BaseException as exc:
+            if not over["over"]:  # so it doesn't stay "working" in the log for good
+                logging.getLogger("dishstash").warning("Stopped before it was finished: %s", exc or exc.__class__.__name__, extra={"result": "failed"})
+            raise
+        finally:
+            _over.reset(before)
+
+
+def ended(result: str) -> dict:
+    """For the line that ends an [own_task]: how it went. As a part of saving a recipe it ends nothing."""
+    if (over := _over.get()) is None:
+        return {}
+    over["over"] = True
+    return {"result": result}
+
+
+_spent: contextvars.ContextVar[dict | None] = contextvars.ContextVar("spent", default=None)
+
+
+@contextlib.contextmanager
+def timed(part: str):
+    """How long this part of saving a recipe takes, for [took]."""
+    began = time.monotonic()
+    try:
+        yield
+    finally:
+        spent = _spent.get()
+        if spent is not None:
+            spent[part] = spent.get(part, 0.0) + time.monotonic() - began
+
+
+@contextlib.contextmanager
+def timing():
+    before = _spent.set({})
+    try:
+        yield
+    finally:
+        _spent.reset(before)
+
+
+def how_long(seconds: float) -> str:
+    return f"{seconds:.1f} s" if seconds < 100 else f"{int(seconds) // 60} min {int(seconds) % 60} s"
+
+
+def took(seconds: float) -> str:
+    """"Took 3 min 26 s: downloading the video 1 min 51 s, listening to it 78.0 s, the AI 15.2 s"."""
+    parts = [f"{part} {how_long(its)}" for part, its in (_spent.get() or {}).items() if its >= 0.05]
+    return f"Took {how_long(seconds)}" + (f": {', '.join(parts)}" if parts else "")
 
 
 def _stamp(at: float | None = None) -> str:
@@ -159,7 +227,7 @@ class Ring(logging.Handler):
                 if name not in ended:
                     began = next(line for line in self.lines if line.get("task") == name)
                     self._add({"time": _stamp(), "level": "warning", "source": began["source"], "task": name, "result": "failed",
-                               "message": f"{began['message'].partition(chr(10))[0]}\n{STOPPED}"})
+                               "message": f"{began['message'].partition(chr(10))[0]}\n{STOPPED if name.startswith('save-') else STOPPED_ELSE}"})
             for line in now:
                 self._add(line)
 

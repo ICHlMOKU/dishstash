@@ -267,7 +267,7 @@ input[type=checkbox]:checked { opacity: 1; border-color: var(--saffron); backgro
 .recipe-kinds { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
 .recipe-kinds .pill { min-height: 38px; font-size: .875rem; }
 .recipe-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 28px; }
-.told { display: flex; align-items: center; gap: 9px; margin-top: 20px; color: var(--muted); font-size: .9063rem; }
+.language { margin-bottom: 26px; } .language-row { display: flex; align-items: center; gap: 10px; } .language-row .segments button { padding: 0 24px; } .language .hint { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
 .my-note { display: flex; gap: 12px; margin-top: 20px; padding: 14px 18px; border-radius: 18px; background: var(--glow); color: var(--on-glow); text-align: start; white-space: pre-wrap; }
 .my-note .icon { margin-top: 3px; }
 .tabs { display: none; }
@@ -300,6 +300,7 @@ input[type=checkbox]:checked { opacity: 1; border-color: var(--saffron); backgro
 .note-text p { margin-top: 14px; white-space: pre-wrap; line-height: 1.65; overflow-wrap: anywhere; }
 .in-folders .pills { margin-top: 16px; }
 .nutrition { background: var(--card); border-radius: 30px; box-shadow: var(--shadow); padding: 28px; }
+.nutrition .too-low { margin: 14px 0 0; color: var(--red); font-weight: 600; }
 .nutrition .hint { margin: 14px 0; }
 .calories { display: flex; justify-content: space-between; align-items: center; gap: 20px; margin: 18px 0 24px; }
 .calories > div { display: grid; gap: 2px; color: var(--muted); font-size: .9063rem; }
@@ -559,7 +560,7 @@ code { font: 600 .875em/1.5 ui-monospace, Menlo, Consolas, monospace; background
 .log-about { background: var(--sage); border-radius: 18px; padding: 12px 18px; font-size: .875rem; } .log-about summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; list-style: none; font-weight: 700; } .log-about summary::-webkit-details-marker { display: none; } .log-about[open] summary .icon { transform: rotate(180deg); } .log-about dl { display: grid; gap: 4px; margin-top: 10px; } .log-about div { display: grid; grid-template-columns: 84px 1fr; gap: 10px; } .log-about dt { font-weight: 700; } .log-about dd { overflow-wrap: anywhere; }
 .log-lines { margin: 10px 0 20px; } .log-lines li { padding: 13px 0; border-bottom: 1px solid var(--line); }
 .log-meta { display: flex; align-items: center; gap: 10px; font-size: .8125rem; color: var(--muted); font-variant-numeric: tabular-nums; } .log-meta b { font-weight: 700; } .log-lines .warning .log-meta b { color: #A86400; } .log-lines :is(.error, .critical) .log-meta b { color: var(--red); }
-.log-meta .badge { padding: 1px 9px; border-radius: 8px; background: var(--sage); } .task.saved .badge { color: var(--good); } .task.check .badge { color: #A86400; background: var(--glow); } .task.failed .badge { color: var(--red); }
+.log-meta .badge { padding: 1px 9px; border-radius: 8px; background: var(--sage); } :is(.task.saved, .task.done) .badge { color: var(--good); } .task.check .badge { color: #A86400; background: var(--glow); } .task.failed .badge { color: var(--red); }
 .task summary { list-style: none; cursor: pointer; } .task summary::-webkit-details-marker { display: none; } .task .count { margin-left: auto; display: flex; align-items: center; gap: 4px; } .task [open] .count .icon { transform: rotate(180deg); }
 .log-more { white-space: pre-line; overflow-wrap: anywhere; color: var(--muted); font-size: .8125rem; margin-top: 2px; }
 .log-steps { background: var(--sage); border-radius: 18px; padding: 6px 16px; margin: 12px 0; } .log-lines .log-steps li { display: grid; grid-template-columns: 74px 1fr; gap: 10px; padding: 8px 0; border: 0; font-size: .875rem; } .log-steps time { color: var(--muted); font-variant-numeric: tabular-nums; } .log-steps div { min-width: 0; overflow-wrap: anywhere; } .log-steps :is(.warning, .error) div > p:first-child { font-weight: 700; color: #A86400; }
@@ -656,6 +657,7 @@ code { font: 600 .875em/1.5 ui-monospace, Menlo, Consolas, monospace; background
   .lead { font-size: 1rem; } .facts { gap: 12px 28px; margin-top: 20px; } .facts dd { font-size: 1.0625rem; }
   .recipe-actions .button { flex: 1; } .wide-only { display: none; }
   .tabs { display: block; position: sticky; top: 8px; z-index: 4; margin-bottom: 24px; }
+  .language { margin-bottom: 20px; } .language-row .segments { flex: 1; display: flex; } .language-row .segments button { flex: 1; min-width: 0; padding: 0 8px; }
   .tabs .segments { display: flex; box-shadow: 0 6px 24px rgb(22 32 28 / .1); } .tabs .segments button { flex: 1; min-height: 44px; }
   .recipe-body { display: block; }
   .recipe-body[data-tab=ingredients] > :not(.ingredients), .recipe-body[data-tab=steps] > :not(.method), .recipe-body[data-tab=notes] > :not(.notes) { display: none; }
@@ -697,4 +699,4 @@ code { font: 600 .875em/1.5 ui-monospace, Menlo, Consolas, monospace; background
 }
 @media (max-width: 350px) { .latest { height: 330px; } .latest strong { font-size: 1.75rem; } .tabs-bar { grid-template-columns: 1fr 1fr 54px 1fr 1fr; } .tabs-bar a { font-size: .6563rem; } .plus { width: 48px; height: 48px; } .search { padding-left: 16px; gap: 10px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } .spin { animation-duration: 2s !important; } }
-@media print { .side, .tabs-bar, .recipe-bar, .recipe-actions, .recipe-kinds, .tabs, .stepper, .segments, .to-groceries, .toast-place, .timers, .method li .button, .play { display: none !important; } #main { margin: 0; padding: 0; } .ingredients { position: static; box-shadow: none; padding: 0; } .hero { max-width: 260px; } input[type=checkbox] { display: none; } }
+@media print { .side, .language, .tabs-bar, .recipe-bar, .recipe-actions, .recipe-kinds, .tabs, .stepper, .segments, .to-groceries, .toast-place, .timers, .method li .button, .play { display: none !important; } #main { margin: 0; padding: 0; } .ingredients { position: static; box-shadow: none; padding: 0; } .hero { max-width: 260px; } input[type=checkbox] { display: none; } }

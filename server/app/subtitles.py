@@ -218,48 +218,55 @@ def _spoken_in(video: str) -> str | None:
 
 
 def _make(recipe: dict, language: str, user_id: int, key: tuple, asked: tuple, refund, task: str = "") -> None:
+    with logbook.task(task), logbook.own_task("subtitles"):
+        _write(recipe, language, user_id, key, asked, refund)
+
+
+def _write(recipe: dict, language: str, user_id: int, key: tuple, asked: tuple, refund) -> None:
     began, video = time.monotonic(), recipe["video"]
     where = f"\"{recipe['title']}\" (recipe {recipe['id']})"
     try:
-        with logbook.task(task):
-            listened = said_in(video) is None
-            if listened:
-                _listen(video)
-            row = _row(video, SPOKEN, 0)
-            if row is None:
-                raise ai.AIUnavailable("The server couldn't listen to this video. Settings → Logs says why.")
-            lines = json.loads(row["lines"])
-            if not lines:
-                log.info("No subtitles for %s: nobody speaks in its video", where)
-                refund()
-                _set(key, "failed", SILENT)
-                return
-            if language in (SPOKEN, row["spoken_in"]):
-                refund()
-                log.info("Subtitles for %s as spoken: %s lines, language %s", where, len(lines), row["spoken_in"])
-            else:
-                foods = [line["text"] for line in json.loads(recipe["ingredients"] or "[]")]
-                with ai_providers.acting_for(user_id, asked):
-                    # who sees them is decided by whose AI is at work here, not by a setting that can be another by now
-                    owner = user_id if ai_providers.own_keys() else 0
-                    if owner != key[2]:
-                        raise ai.AIUnavailable("The AI settings were changed meanwhile. Try again.")
-                    told = _ask(lines, language, recipe["title"], foods)
-                if ai_providers.asked_by(user_id)[0] != asked[0]:
-                    raise ai.AIUnavailable("The person who asked for them is gone.")
-                _keep(video, language, owner, told, row["spoken_in"])
-                log.info("Subtitles for %s in %s: %s lines, spoken in %s\n%.1f s%s", where, LANGUAGES[language], len(told), row["spoken_in"],
-                         time.monotonic() - began, ", listening included" if listened else "")
-            _set(key, "done")
+        into = LANGUAGES.get(language, "the language that's spoken")
+        log.info("Making subtitles for %s in %s", where, into)
+        listened = said_in(video) is None
+        if listened:
+            _listen(video)
+        row = _row(video, SPOKEN, 0)
+        if row is None:
+            raise ai.AIUnavailable("The server couldn't listen to this video. Settings → Logs says why.")
+        lines = json.loads(row["lines"])
+        if not lines:
+            log.info("No subtitles for %s: nobody speaks in its video", where, extra=logbook.ended("done"))
+            refund()
+            _set(key, "failed", SILENT)
+            return
+        if language in (SPOKEN, row["spoken_in"]):
+            refund()
+            log.info("Subtitles for %s as spoken: %s lines, language %s\n%s", where, len(lines), row["spoken_in"],
+                     logbook.how_long(time.monotonic() - began), extra=logbook.ended("done"))
+        else:
+            foods = [line["text"] for line in json.loads(recipe["ingredients"] or "[]")]
+            with ai_providers.acting_for(user_id, asked):
+                # who sees them is decided by whose AI is at work here, not by a setting that can be another by now
+                owner = user_id if ai_providers.own_keys() else 0
+                if owner != key[2]:
+                    raise ai.AIUnavailable("The AI settings were changed meanwhile. Try again.")
+                told = _ask(lines, language, recipe["title"], foods)
+            if ai_providers.asked_by(user_id)[0] != asked[0]:
+                raise ai.AIUnavailable("The person who asked for them is gone.")
+            _keep(video, language, owner, told, row["spoken_in"])
+            log.info("Subtitles for %s in %s: %s lines, spoken in %s\n%s%s", where, LANGUAGES[language], len(told), row["spoken_in"],
+                     logbook.how_long(time.monotonic() - began), ", listening included" if listened else "", extra=logbook.ended("done"))
+        _set(key, "done")
     except ai.AIUnavailable as exc:
-        log.warning("No subtitles for %s: %s", where, exc)
+        log.warning("No subtitles for %s: %s", where, exc, extra=logbook.ended("failed"))
         refund()
         _set(key, "failed", str(exc))
     except db.Restored as exc:
         _set(key, "failed", str(exc))
         raise
     except Exception as exc:  # a bug must not leave the player waiting forever
-        log.exception("Subtitles for %s failed", where)
+        log.exception("Subtitles for %s failed", where, extra=logbook.ended("failed"))
         refund()
         _set(key, "failed", f"Couldn't make the subtitles ({exc.__class__.__name__}).")
     finally:

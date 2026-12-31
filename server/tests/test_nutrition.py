@@ -70,6 +70,31 @@ def test_per_serving_numbers_come_from_the_table_times_the_grams(small_table, mo
     assert "Onions, raw" in chat.pick_prompt and "1. سینه مرغ نیم کیلو" in chat.weigh_prompt
 
 
+def test_the_main_food_isnt_left_out_because_its_exact_name_isnt_in_the_table(small_table, monkeypatch):
+    asked = []
+
+    def chat(prompt, schema, timeout=240.0):
+        if schema is nutrition.WEIGH_SCHEMA:
+            return {"servings": 4, "items": [{"number": 1, "food": "chicken leg raw", "grams": 1300}, {"number": 2, "food": "onion raw", "grams": 150},
+                                             {"number": 3, "food": "olive pickled", "grams": 20}]}
+        asked.append(prompt)
+        if "nearest" in prompt:
+            line = next(line for line in prompt.splitlines() if "breast, meat only, raw" in line)
+            return {"picks": [{"number": 1, "choice": int(line.split(".")[0])}, {"number": 2, "choice": 0}]}
+        return {"picks": [{"number": 1, "choice": 0}, {"number": 2, "choice": 1}, {"number": 3, "choice": 0}]}
+
+    monkeypatch.setattr(ai, "_chat", chat)
+    recipe = {"title": "Spit", "servings": 4, "ingredients": [{"text": "1,3 kg Hähnchen"}, {"text": "1 Zwiebel"}, {"text": "Oliven"}]}
+    estimate = nutrition.work_out(recipe)
+    assert len(asked) == 2 and "chicken leg raw" in asked[1] and "2. onion raw" not in asked[1] and "3. olive pickled" not in asked[1]
+    assert estimate["per_serving"]["kcal"] == round((1300 * 1.2 + 150 * 0.4) / 4) and estimate["matched"] == 2
+    assert nutrition.left_out(estimate) == []  # the olives are too few to matter
+    # nothing in the table is like it: then it says so
+    monkeypatch.setattr(ai, "_chat", lambda prompt, schema, timeout=0: chat(prompt.replace("nearest", ""), schema))
+    estimate = nutrition.work_out(recipe)
+    assert [item["text"] for item in nutrition.left_out(estimate)] == ["1,3 kg Hähnchen"] and estimate["items"][0]["grams"] == 1300
+
+
 def test_without_servings_the_ai_count_is_used(small_table, monkeypatch):
     monkeypatch.setattr(ai, "_chat", fake_ai(
         {"servings": 4, "items": [{"number": 1, "food": "rice raw", "grams": 400}]},

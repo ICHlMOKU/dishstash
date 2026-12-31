@@ -124,6 +124,9 @@ class Native {
 
   static Future<String?> androidVersion() => _ask<String>('androidVersion');
 
+  /// The number of it, set at start; 0 when the phone didn't say.
+  static int android = 0;
+
   /// Stops talking and listening.
   static Future<void> hush() => _ask<void>('hush');
 

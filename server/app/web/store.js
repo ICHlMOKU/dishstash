@@ -21,6 +21,7 @@ async function ask(method, path, body, { wait } = {}) {
   const form = body instanceof FormData;
   const began = performance.now();
   let response;
+  const until = () => Math.min(Number(response?.headers.get('retry-after')) || 0, 3600) * 1000; // how long it asked to wait
   try {
     response = await fetch(path, {
       method,
@@ -32,7 +33,7 @@ async function ask(method, path, body, { wait } = {}) {
     if ([502, 503, 504, 521, 522, 523, 524, 530].includes(response.status) && !(response.headers.get('content-type') ?? '').includes('json')) throw new Error(`the address answers, the server doesn't (${response.status})`);
   } catch (problem) {
     lost(method, path, problem);
-    throw new Refused("Can't reach the server. Check your connection and try again.", 0);
+    throw new Refused("Can't reach the server. Check your connection and try again.", 0, until());
   }
   let data = null;
   let ours = true;
@@ -55,7 +56,7 @@ async function ask(method, path, body, { wait } = {}) {
     say('You were signed out. Sign in again.');
   }
   if (response.status === 403 && message.startsWith('Choose your own password')) loadSession();
-  throw new Refused(message, response.status, Math.min(Number(response.headers.get('retry-after')) || 0, 3600) * 1000);
+  throw new Refused(message, response.status, until());
 }
 
 // Without a connection --------------------------------------------------------------------------------------------------

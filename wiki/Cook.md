@@ -6,7 +6,7 @@
 <img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/04e_recipe_nutrition.png" width="32%" alt="Nutrition">
 </p>
 
-The photo or video, the source (tap to open the original), times, then three tabs: **Ingredients**, **Steps** and **Notes**. The calories open the nutrition card.
+The photo or video, the source (tap to open the original), times, then three tabs: **Ingredients**, **Steps** and **Notes**. The calories open the nutrition card. When an ingredient that is a big part of the recipe isn't in the food table, the nearest food is used; if nothing is like it, the card says that the numbers are too low and what is missing.
 
 - **Servings:** − and + scale every amount, in the ingredients and in the steps ("Brown 5 pounds of beef" becomes 10 pounds at twice the servings). Only weights and volumes in the steps change: "cut into 4 pieces" and "cook for 10 minutes" stay as written.
 - **Grocery list:** **Add all** sends every ingredient; tap ingredients to tick only some, then **Add N to groceries**.
@@ -52,7 +52,7 @@ A recipe video in a language you don't speak? Play it, tap **Subtitles** and pic
 - **The first time takes a while.** The server listens to the video (recipes saved from this version on with **Read videos** switched on were listened to already), then the AI translates. You can watch meanwhile. After that they're kept, and open at once.
 - The language you picked comes by itself with the next video, if that one has it already. A new one is only made when you ask.
 - **What it needs:** an [AI](Smart-import), and one AI use per video and language. **As spoken** needs neither.
-- **Only what is said is translated.** Words written in the picture stay as they are, and a video with only music has no subtitles. The server can mishear a word, above all with loud music.
+- **Only what is said is translated.** For the ingredients and steps there is a [switch](#read-a-recipe-in-another-language) of their own. Words written in the picture stay as they are, and a video with only music has no subtitles. The server can mishear a word, above all with loud music.
 
 ### Ask while you cook
 
@@ -106,7 +106,13 @@ These are yours alone, also on recipes in a shared folder, and they are part of 
 
 ## Read a recipe in another language
 
-**Translate** on the recipe page (it needs an [AI](Smart-import)) puts the whole recipe in any of 18 languages, such as English, Spanish, French or German. The recipe itself doesn't change: the translation is kept beside it and opens at once the next time. Servings, units, cooking mode and the grocery list all follow the language you're reading. If the recipe is edited, it is translated again when you ask. A translation is one AI use.
+<p>
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/04q_language.png" width="40%" alt="A German recipe, read in English">
+</p>
+
+A recipe that was written in another language has a **switch right above its ingredients and steps**, such as **Deutsch | English**. Tap yours, and the title, ingredients, steps and notes change (it needs an [AI](Smart-import)). The button beside it has all 18 languages; for a recipe that is in your language already, that's **Translate** on the recipe page (on the web page: in the ⋯ menu).
+
+The recipe itself doesn't change: the translation is kept beside it and opens at once the next time. Each recipe opens the way you last read it on that phone or browser. The language offered is the one you picked last, or else your phone's own. Servings, units, cooking mode and the grocery list all follow the language you're reading. If the recipe is edited, it is translated again when you ask. A translation is one AI use.
 
 ## What can I cook?
 

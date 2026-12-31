@@ -24,7 +24,7 @@ class TickSent {
   /// There is nothing left to tick: the item is gone, or was changed into another.
   static const gone = TickSent._('gone');
 
-  /// Signed out, or the app knows there is no connection: it goes when that's back.
+  /// Not sent: signed out, the app knows there is no connection, or the server asked for a pause. It goes when that's over.
   static const noConnection = TickSent._('noConnection');
 
   /// No answer. Mostly that's the connection, but it can be about this one tick.
@@ -277,6 +277,9 @@ class Kept {
   bool _sending = false;
   int _refusals = 0;
   DateTime? _notBefore;
+
+  /// How often the server asked for a pause.
+  int _pauses = 0;
   Timer? _again;
 
   /// Ticks that couldn't be sent: how often, and not before when they're tried again.
@@ -299,11 +302,12 @@ class Kept {
     _tries[t] = (times, !answered && times == 1 ? null : now().add(_pause(max(1, times - 1))));
   }
 
-  /// All of them wait.
+  /// All of them wait, also what is ticked meanwhile. Never shorter than it was already.
   void _later(Duration wait) {
     _refusals++;
-    final pause = _pause(_refusals);
-    _notBefore = now().add(wait > pause ? wait : pause);
+    _pauses++;
+    final pause = _pause(_refusals), until = now().add(wait > pause ? wait : pause);
+    if (!_early(_notBefore) || until.isAfter(_notBefore!)) _notBefore = until;
   }
 
   /// Tries again when it's time to. Without a connection it's the connection coming back that does.
@@ -361,7 +365,8 @@ class Kept {
 
   Future<TickSent> _deliver(Map<String, dynamic> t, Future<TickSent> Function(Map<String, dynamic> tick) send) => _inTurn(t['item'] as int, () async {
         if (!_ticks.contains(t)) return TickSent.done;
-        final mine = times;
+        if (_early(_notBefore)) return TickSent.noConnection; // it waits with the others
+        final mine = times, before = _pauses;
         var went = await send(t);
         if (mine != times) return TickSent.noConnection; // signed out meanwhile
         if (went.name == 'newer') {
@@ -377,8 +382,8 @@ class Kept {
             _failed(t, answered: went != TickSent.noAnswer);
           default:
             if (went == TickSent.unsure) _lookAgain([t]);
-            _refusals = 0;
-            _notBefore = null;
+            // one that was on its way already when the server asked for a pause doesn't end it
+            if (_pauses == before) _refusals = 0;
             _tries.remove(t);
             _ofThisTime.remove(t);
             _ticks.remove(t); // this one, not a newer one for the same item
@@ -403,6 +408,7 @@ class Kept {
         if (went == TickSent.trouble && ++troubles < 2) continue;
         if (went == TickSent.trouble || went.name == 'later') _later(went.wait);
         if (const ['noConnection', 'noAnswer', 'trouble', 'later'].contains(went.name)) break;
+        troubles = 0; // it's about the ones that fail, not about all
         sent++;
       }
     } finally {

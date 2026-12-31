@@ -38,6 +38,13 @@ void main() {
     expect(splitAmount('1 block'), ('', '1 block'));
     expect(splitAmount('200 g canned tuna'), ('200 g', 'canned tuna'));
     expect(splitAmount('2 blocky potatoes'), ('2', 'blocky potatoes'));
+    expect(splitAmount('3 EL Salz'), ('3 EL', 'Salz'));
+    expect(splitAmount('1 TL Pfeffer'), ('1 TL', 'Pfeffer'));
+    expect(splitAmount('2 Esslöffel Öl'), ('2 Esslöffel', 'Öl'));
+    expect(splitAmount('750 gr Hackfleisch'), ('750 gr', 'Hackfleisch'));
+    expect(splitAmount('2 Scheiben Käse'), ('2 Scheiben', 'Käse'));
+    expect(splitAmount('2 échalotes'), ('2', 'échalotes'));
+    expect(scaleIngredient('3 EL Salz', 2), '6 EL Salz');
     expect(scaleIngredient('1 block cream cheese', 2), '2 blocks cream cheese');
     expect(scaleIngredient('1 loaf bread', 3), '3 loaves bread');
     expect(scaleIngredient('2 dashes hot sauce', 0.5), '1 dash hot sauce');
@@ -79,6 +86,8 @@ void main() {
     };
     expected.forEach((line, icon) => expect(ingredientIconName(line), icon, reason: line));
     expect(ingredientIcon('1 onion'), 'assets/ingredients/onion.png');
+    expect(ingredientIcon('1,3 kg Rinderoberschale', ['1.3 kg beef topside', '']), ingredientIcon('beef'));
+    expect(ingredientIcon('Dings', ['Zeug', '']), ingredientIcon('xyz'));
   });
 
   test('lines Persian text up on the right', () {

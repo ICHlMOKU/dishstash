@@ -62,7 +62,7 @@
 | 🎙️ **Hands-free** | Steps are read aloud in a natural voice while the phone listens: say "next", "back", "repeat", "ingredients" or "timer ten minutes" at any moment. |
 | 💬 **Ask while you cook** | "Can I use yogurt instead?" "How do I know it's done?" Tap **Ask**, or just say it: your AI answers with the recipe, your amounts and the step in front of it, and reads the answer aloud. |
 | 🧊 **What can I cook?** | Type what's at home and see which of your recipes fit, and what's missing. |
-| 🈯 **Translate** | Read a recipe in any of 18 languages; the original stays. |
+| 🈯 **Translate** | Read a recipe in any of 18 languages, with a switch right above its ingredients and steps; the original stays. |
 | ❤️ **Favourites and notes** | Favourites, how often you cooked it, and your own notes, seen only by you. |
 | 📶 **Without internet** | Recipes and grocery lists open with no signal, and ticks are sent later. |
 | 🏷️ **Categories by themselves** | Each recipe lands in its own kind: rice, kebabs, pizza, breads, sauces, cakes and more, all in the Folders tab. Move a recipe with a tap if it's in the wrong one. |
@@ -222,4 +222,4 @@ The parts made by others (the credits above, and the open-source libraries and p
 <sub>Made with ❤️ and saffron by <a href="https://github.com/ICHlMOKU">Armin (ICHlMOKU)</a></sub>
 </div>
 
-<!-- gone through for 1.37.0 -->
+<!-- gone through for 1.38.0 -->

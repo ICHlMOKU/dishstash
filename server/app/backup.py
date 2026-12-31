@@ -513,20 +513,26 @@ _last_moment = datetime.min
 
 
 def _reserve(kind: str) -> tuple[Path, Path]:
-    """A name no other backup has, later than every one given out before, and the file beside it to write in first."""
+    """A name no other backup has, with the time on the clock in it, and the file beside it to write in first."""
     global _last_moment
     with _names_lock:
-        moment = max(datetime.now(), _last_moment + timedelta(microseconds=1))
+        moment = datetime.now()
         while True:
             path = backup_dir() / f"dishstash-{moment:%Y-%m-%d-%H%M%S-%f}-{kind}.db"
             tmp = path.with_suffix(".part")
-            if not path.exists():
+            if moment != _last_moment and not path.exists():
                 try:
                     os.close(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
-                    _last_moment = moment
-                    return path, tmp
                 except FileExistsError:
                     pass
+                else:
+                    _last_moment = moment
+                    try:
+                        _is_next(path.name)
+                    except BaseException:
+                        clear_up(tmp)
+                        raise
+                    return path, tmp
             moment += timedelta(microseconds=1)
 
 
@@ -536,9 +542,61 @@ def _kind(name: str) -> str | None:
 
 
 def _made(name: str) -> tuple:
-    """When a backup was made, to put them in order: a name of before 1.33 only says the minute."""
+    """What a backup's name says of when it was made: before 1.33 only the minute."""
     match = NAME.match(name)
     return (match.group(1), match.group(2), match.group(3) or "", match.group(4) or "") if match else ("",)
+
+
+# Which backup came after which. The time in a name doesn't tell: the clock can have been put back, also while the server was
+# off (31 Dec: five restores, and the newest undo copy was the last on the list and the next to go). So each gets a number
+# above all others when it's made, in a file beside them.
+ORDER = "order.json"
+_order_unsaved: dict[str, dict[str, int]] = {}  # what couldn't be written, by the file it belongs in
+
+
+def _order() -> dict[str, int]:
+    file = backup_dir() / ORDER
+    try:
+        said = json.loads(file.read_text(encoding="utf-8"))
+        known = {name: number for name, number in said.items() if isinstance(number, int) and NAME.match(name)}
+    except (OSError, ValueError, AttributeError):
+        known = {}
+    return {**known, **_order_unsaved.get(str(file), {})}
+
+
+def _is_next(name: str) -> None:
+    """[name] is the newest from now on, also of those from before there were numbers, which go by the time in their names."""
+    here = [p.name for p in backup_dir().glob("dishstash-*.db") if _kind(p.name)]
+    known = _order()
+    if set(here) - set(known):
+        known = {old: number for number, old in enumerate(reversed(newest_first({*here, *known})), 1)}
+    known[name] = max(known.values(), default=0) + 1
+    known = dict(sorted(known.items(), key=lambda entry: entry[1])[-1000:])
+    file = backup_dir() / ORDER
+    tmp = file.with_suffix(".tmp")
+    try:
+        with tmp.open("w", encoding="utf-8") as out:
+            json.dump(known, out)
+            out.flush()
+            os.fsync(out.fileno())
+        tmp.replace(file)
+        _order_unsaved.pop(str(file), None)
+    except OSError:
+        log.exception("The order of the backups couldn't be saved; it's tried again with the next one")
+        _order_unsaved[str(file)] = known
+
+
+def newest_first(names) -> list[str]:
+    """By when they were made. One without a number (a copy in the cloud from another server, or from before there were numbers)
+    comes after the last numbered one that its name says is older."""
+    known = _order()
+
+    def place(name: str) -> tuple:
+        if name in known:
+            return known[name], 0, _made(name)
+        return max((number for other, number in known.items() if _made(other) <= _made(name)), default=0), 1, _made(name)
+
+    return sorted(names, key=place, reverse=True)
 
 
 # Never in a backup: anything that would let someone holding the file sign in or spend money as you.
@@ -649,11 +707,11 @@ def clear_up(database: Path) -> None:
 
 def _prune(new: Path | None = None) -> None:
     """Takes away the oldest of the kind of [new], a backup that is there and complete, so there are no more than are kept. Never
-    [new] itself: its name says an earlier time than the others when the server's clock was put back."""
+    [new] itself."""
     for kind in [_kind(new.name)] if new else KEEP:
-        others = sorted((p for p in backup_dir().glob("dishstash-*.db") if _kind(p.name) == kind and p != new), key=lambda p: _made(p.name), reverse=True)
+        others = newest_first(p.name for p in backup_dir().glob("dishstash-*.db") if _kind(p.name) == kind and p != new)
         for old in others[KEEP[kind] - bool(new):]:
-            quietly(old.unlink, missing_ok=True)
+            quietly((backup_dir() / old).unlink, missing_ok=True)
 
 
 def _to_cloud(path: Path) -> None:
@@ -668,10 +726,10 @@ def _to_cloud(path: Path) -> None:
         cloud.upload(cfg, f"backups/{path.name}", path)
         kept = cloud.list_keys(cfg, "backups/")
         for kind, keep in KEEP.items():
-            copies = sorted((k for k, _ in kept if _kind(k.removeprefix("backups/")) == kind and k != f"backups/{path.name}"),
-                            key=lambda k: _made(k.removeprefix("backups/")), reverse=True)
+            names = (k.removeprefix("backups/") for k, _ in kept)
+            copies = newest_first(name for name in names if _kind(name) == kind and name != path.name)
             for old in copies[keep - (kind == _kind(path.name)):]:
-                cloud.remove_object(cfg, old)
+                cloud.remove_object(cfg, f"backups/{old}")
         kept = cloud.list_keys(cfg, "backups/")
         settings.put("cloud_backup_bytes", str(sum(size for _, size in kept)))
         log.info("Copied backup %s to cloud storage", path.name)
@@ -702,7 +760,7 @@ def list_backups() -> list[dict]:
     for entry in found.values():
         day, clock, seconds, _ = _made(entry["name"])
         entry["when"] = f"{day} {clock[:2]}:{clock[2:]}" + (f":{seconds}" if seconds else "")
-    return sorted(found.values(), key=lambda e: _made(e["name"]), reverse=True)
+    return [found[name] for name in newest_first(found)]
 
 
 def local_copy(name: str) -> Path:
@@ -795,8 +853,7 @@ def _put_back(copy: sqlite3.Connection) -> None:
             log.exception("Going back to the database from before the restore failed")
             if not left:
                 db.replaced()  # what is there now isn't what anything was begun with
-                raise NoWayBack("Restoring failed half way, and the server couldn't go back either. Restart Dishstash, then restore "
-                                "the newest backup that was taken before a restore. Settings → Logs says what went wrong.") from exc
+                raise NoWayBack("Restoring failed half way, and the server couldn't go back either.") from exc
             time.sleep(0.5)
 
 
@@ -855,7 +912,9 @@ def _replace(source: sqlite3.Connection, lasting: bool) -> tuple[Path, list[str]
         _swap(source)
     except BaseException as exc:
         if isinstance(exc, NoWayBack):
-            raise  # the undo copy is what's left to go back to
+            # the undo copy is what's left to go back to
+            raise NoWayBack("Restoring failed half way, and the server couldn't go back either. Restart Dishstash, then restore the backup "
+                            f"{undo.name}, which was taken just before this. Settings → Logs says what went wrong.") from exc
         if db.times_replaced() == times:
             quietly(logins.not_set_aside, absent)
             clear_up(undo)
@@ -885,7 +944,7 @@ def save_upload(path: Path) -> Path:
 
 
 def last_backup() -> str:
-    names = sorted((p.name for p in backup_dir().glob("dishstash-*-auto.db")), key=_made, reverse=True)
+    names = newest_first(p.name for p in backup_dir().glob("dishstash-*-auto.db"))
     return names[0] if names else ""
 
 
@@ -918,7 +977,7 @@ def _every_hour() -> None:
 def _after_a_stop() -> None:
     """Whatever was being written when the server stopped is no use to anyone, and can have keys in it: a backup is only a backup
     once they are taken out."""
-    for left in (*backup_dir().glob("dishstash-*.part*"), *backup_dir().glob("dishstash-*.db-*"), *work_dir().glob("*")):
+    for left in (*backup_dir().glob("dishstash-*.part*"), *backup_dir().glob("dishstash-*.db-*"), *backup_dir().glob("*.tmp"), *work_dir().glob("*")):
         if left.is_file():
             quietly(left.unlink, missing_ok=True)
 

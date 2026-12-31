@@ -7,9 +7,11 @@ folder next to the photos and served from /videos.
 from __future__ import annotations
 
 import contextvars
+import json
 import logging
 import re
 import secrets
+import subprocess
 import time
 from pathlib import Path
 
@@ -20,7 +22,7 @@ from .images import BROWSER_UA
 
 log = logging.getLogger("dishstash.videos")
 
-MAX_BYTES = 150 * 1024 * 1024
+MAX_BYTES = 400 * 1024 * 1024
 MAX_SECONDS = 1800
 DOWNLOAD_SECONDS = 600  # a direct video download that takes longer than this is stopped
 
@@ -121,21 +123,81 @@ def download(video_url: str) -> str | None:
     kept = checked(target)
     if kept is None:
         return None
-    log.info("Saved the video from its link: %.1f MB", size / 1024 ** 2)
+    log.info("Saved the video from its link: %.1f MB in %.1f s\n%s", size / 1024 ** 2, time.monotonic() - started, in_words(facts(kept.name)))
     return kept.name
 
 
 def _format(platform: str) -> str:
     """Which of a post's files to save: one the phone can play, with picture and sound."""
-    whole = "best[ext=mp4][height<=1080]/best[ext=mp4]/best"
     if platform != "youtube":
-        return whole
+        return "best[ext=mp4][height<=1080]/best[ext=mp4]/best"
     # YouTube keeps picture and sound apart (one ready-made file is rare now, and small when there is one), so take
     # both and ffmpeg joins them: H.264 and AAC, which every phone plays, the sharpest that fits the size limit.
     room = f"{(MAX_BYTES - 30 * 1024 * 1024) // 1024 ** 2}M"  # leaves room for half an hour of sound
     fits = f"[filesize<?{room}][filesize_approx<?{room}]"
-    apart = [f"bv[vcodec^=avc1][height<={height}]{fits}+ba[acodec^=mp4a]" for height in (1080, 720, 480)]
-    return "/".join([*apart, whole])
+    ways = [way for height in (1080, 720, 480, 360) for way in (
+        f"bv[vcodec^=avc1][height<={height}]{fits}+ba[acodec^=mp4a]", f"b[ext=mp4][height<={height}]{fits}")]
+    # nothing is known to fit: the smallest picture still worth watching, and the download stops when it's too big after all
+    return "/".join([*ways, "b[ext=mp4][height<=480]", "w[ext=mp4]", "b"])
+
+
+class _TooBig(Exception):
+    pass
+
+
+def _stop_when_too_big(now: dict) -> None:
+    """For yt-dlp while it downloads. A video sent in many small parts has no size beforehand, so max_filesize can't hold it
+    back (31 Dec: 386 MB came in with a limit of 150)."""
+    if (now.get("downloaded_bytes") or 0) > MAX_BYTES:
+        raise _TooBig()
+
+
+def _clock(seconds: float) -> str:
+    minutes, rest = divmod(round(seconds), 60)
+    return f"{minutes} min {rest} s" if minutes else f"{rest} s"
+
+
+def facts(name: str) -> dict:
+    """What a saved video is: its size, how long, how sharp, and how many pictures a second. {} when it can't be read here."""
+    try:
+        file = path(name)
+        size = file.stat().st_size
+        said = json.loads(subprocess.run(
+            ["ffprobe", "-v", "error", "-protocol_whitelist", "file", "-show_entries",
+             "format=duration:stream=codec_type,codec_name,width,height,avg_frame_rate,r_frame_rate", "-of", "json", str(file)],
+            capture_output=True, text=True, timeout=30, check=True).stdout)
+        seconds = float(said.get("format", {}).get("duration") or 0)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {}
+    streams = said.get("streams") or []
+    picture = next((s for s in streams if s.get("codec_type") == "video"), {})
+    sound = next((s for s in streams if s.get("codec_type") == "audio"), {})
+    return {"bytes": size, "seconds": round(seconds, 1), "width": picture.get("width") or 0, "height": picture.get("height") or 0,
+            "rate": _rate(picture.get("avg_frame_rate")), "steady": _rate(picture.get("r_frame_rate")),
+            "picture": picture.get("codec_name") or "", "sound": sound.get("codec_name") or ""}
+
+
+def _rate(said) -> float:
+    try:
+        top, _, bottom = str(said or "0").partition("/")
+        return round(float(top) / float(bottom or 1), 2)
+    except (ValueError, ZeroDivisionError):
+        return 0.0
+
+
+def in_words(it: dict) -> str:
+    """ "1920 × 1080, 50 pictures a second, 11 min 38 s, 386 MB (4.6 Mbit/s), h264 with aac sound"."""
+    if not it:
+        return ""
+    rate = f"{it['rate']:g} pictures a second" if it["rate"] else ""
+    # made for a steady rate, but some are missing: that is seen as stutter on every player
+    if it["rate"] and it["steady"] and it["rate"] < it["steady"] * 0.9 and it["steady"] <= 120:
+        rate += f" of the {it['steady']:g} it was made for"
+    speed = f" ({it['bytes'] * 8 / it['seconds'] / 1e6:.1f} Mbit/s)" if it["seconds"] else ""
+    return ", ".join(part for part in (
+        f"{it['width']} × {it['height']}" if it["width"] else "", rate, _clock(it["seconds"]) if it["seconds"] else "",
+        f"{it['bytes'] / 1024 ** 2:.1f} MB{speed}",
+        f"{it['picture'] or 'no picture'} with {it['sound']} sound" if it["sound"] else f"{it['picture'] or 'no picture'}, no sound") if part)
 
 
 def _wanted(info: dict, *, incomplete: bool = False) -> str | None:
@@ -149,6 +211,7 @@ def _wanted(info: dict, *, incomplete: bool = False) -> str | None:
 
 
 TOO_LONG = f"the video is longer than {MAX_SECONDS // 60} minutes"
+TOO_BIG = f"the video is bigger than {MAX_BYTES // 1024 ** 2} MB"
 
 
 def download_with_ytdlp(page_url: str, platform: str) -> str | None:
@@ -159,6 +222,7 @@ def download_with_ytdlp(page_url: str, platform: str) -> str | None:
         _problem.set("the video downloader (yt-dlp) isn't installed on the server")
         return None
     stem = secrets.token_hex(12)
+    started = time.monotonic()
     options = {
         "quiet": True,
         "noplaylist": True,
@@ -167,6 +231,8 @@ def download_with_ytdlp(page_url: str, platform: str) -> str | None:
         "outtmpl": str(db.VIDEO_DIR / f"{stem}.%(ext)s"),
         "socket_timeout": 20,
         "max_filesize": MAX_BYTES,
+        "progress_hooks": [_stop_when_too_big],
+        "compat_opts": {"manifest-filesize-approx"},  # a size for one in many parts too, worked out from its bitrate and length
         "match_filter": _wanted,
         "ignore_no_formats_error": True,  # pictures in the same post don't stop its video from being saved
     }
@@ -189,6 +255,10 @@ def download_with_ytdlp(page_url: str, platform: str) -> str | None:
                 ydl.download([page_url])
             _problem.set("")
             break
+        except _TooBig:
+            log.info("Stopped the download of %s: it's bigger than %s MB", page_url, MAX_BYTES // 1024 ** 2)
+            _problem.set(TOO_BIG)
+            break
         except Exception as exc:
             log.info("yt-dlp couldn't download the video of %s (%s): %s", page_url,
                      "signed in" if signed_in else "not signed in", str(exc)[:300])
@@ -201,14 +271,15 @@ def download_with_ytdlp(page_url: str, platform: str) -> str | None:
     if not files:
         if not _problem.get():
             _problem.set({"long": TOO_LONG,
-                          "big": f"the video is bigger than {MAX_BYTES // 1024 ** 2} MB"}.get(said.skipped, "the post has no video in it"))
+                          "big": TOO_BIG}.get(said.skipped, "the post has no video in it"))
         log.info("No video saved from %s: %s", page_url, _problem.get())
         return None
     kept = checked(files[0])
     if kept is None:
         _problem.set("what came back wasn't a video")
         return None
-    log.info("Saved the video with yt-dlp: %.1f MB, %s", kept.stat().st_size / 1024 ** 2, kept.suffix.lstrip("."))
+    log.info("Saved the video with yt-dlp: %.1f MB, %s, in %.1f s\n%s", kept.stat().st_size / 1024 ** 2, kept.suffix.lstrip("."),
+             time.monotonic() - started, in_words(facts(kept.name)))
     return kept.name
 
 
@@ -223,3 +294,23 @@ def fetch(page_url: str, platform: str, video_url: str = "") -> str | None:
     if name:
         _problem.set("")
     return name
+
+
+def log_played(who: str, row, how: dict, it: dict, device: str) -> None:
+    """One line for a video somebody watched: how it ran on their screen, and what kind of video it is."""
+    slow = how["took"] >= 5 and how["played"] < how["took"] * 0.93
+    waited = how["waits"] > 0 and how["waited"] >= 1
+    choppy = how["pictures"] >= 100 and how["skipped"] > how["pictures"] * 0.1
+    bad = bool(how["problem"]) or slow or choppy or how["waited"] >= 3
+    said = [
+        how["problem"],
+        f"It ran slow: {_clock(how['played'])} of video took {_clock(how['took'])}" if slow else f"{_clock(how['played'])} watched" if how["played"] >= 1 else "",
+        f"It stopped {how['waits']} time{'' if how['waits'] == 1 else 's'} to wait for more of the video, {how['waited']:.1f} s in all" if waited else "It never had to wait for the video" if how["played"] >= 1 else "",
+        f"{how['skipped']:,} of {how['pictures']:,} pictures were skipped: this device can't keep up with the video" if choppy else "",
+        f"The picture was there after {how['began']:.1f} s" if how["began"] else "",
+    ]
+    playing.log(logging.WARNING if bad else logging.INFO, "%s watched the video of \"%s\" (recipe %s)\n%s", who, row["title"], row["id"],
+                "\n".join(part for part in (*said, in_words(it) or "The video is in cloud storage or gone, so it can't be measured here", device) if part))
+
+
+playing = logging.getLogger("dishstash.playing")

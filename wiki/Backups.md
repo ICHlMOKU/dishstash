@@ -28,7 +28,7 @@ The upload link works once, within 15 minutes, and the download link for an hour
 
 Settings → **Backups**.
 
-- **Every night** after 3 am (server time) the server copies its database: every account, recipe, folder, list, plan and setting. The last 7 are kept. So are the last 5 you made yourself, and the state before each of the last 3 restores; every one is a file of its own.
+- **Every night** after 3 am (server time) the server copies its database: every account, recipe, folder, list, plan and setting. The last 7 are kept. So are the last 5 you made yourself, and the state before each of the last 3 restores; every one is a file of its own. Which ones are the last goes by the order they were made in, also when the server's clock was changed in between.
 - **No secrets in backups:** no one's sign-in, no AI keys, no cloud storage secret or Google Drive, Dropbox and OneDrive sign-ins (nor the sign-in apps' secrets), and no Instagram, TikTok or Facebook sign-ins. Someone who gets hold of a backup file can't sign in as anyone or use your keys. Passwords are only there as scrambled versions that can't be turned back.
 - **With cloud storage connected for the server** ([Storage](Storage)), each copy goes there too (in `backups/`, counted toward your limit), so a dead disk loses nothing.
 - **Back up now** makes a copy straight away.

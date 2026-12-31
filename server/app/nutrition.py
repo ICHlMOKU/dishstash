@@ -19,7 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import ai, ai_providers, db, diets
+from . import ai, ai_providers, db, diets, logbook
 
 log = logging.getLogger("dishstash.nutrition")
 
@@ -83,6 +83,16 @@ PICK_PROMPT = """For each numbered food below, pick the database entry that is t
 
 {blocks}
 """
+
+
+NEAREST_PROMPT = """These foods are a big part of a recipe, and the exact food isn't in the database. For each one pick the
+entry that is nearest to it for calories, protein and fat: another cut of the same meat with about as much fat, another
+kind of the same cheese, bread or vegetable. Answer with the entry's number as choice, or 0 when nothing listed is
+like it.
+
+{blocks}
+"""
+HEAVY = 0.15  # a food that is this much of the recipe's weight can't just be left out
 
 
 @dataclass
@@ -176,6 +186,33 @@ def _servings(recipe: dict, answer: dict) -> int:
     return guessed if 0 < guessed <= 50 else 1
 
 
+def _pick(prompt: str, asked: dict[int, dict]) -> dict[int, int]:
+    """Which of its options the AI says each food is."""
+    if not asked:
+        return {}
+    blocks = []
+    for number, item in asked.items():
+        options = "\n".join(f"   {k + 1}. {food.description}" for k, food in enumerate(item["options"]))
+        blocks.append(f"{number}. {item['food']}\n{options}")
+    answer = ai._chat(prompt.format(blocks="\n\n".join(blocks)), PICK_SCHEMA, timeout=180.0)
+    picks: dict[int, int] = {}
+    for pick in answer.get("picks") or []:
+        try:
+            number, choice = int(pick.get("number")), int(pick.get("choice"))
+        except (TypeError, ValueError, AttributeError):
+            continue
+        if number in asked:
+            picks[number] = choice
+    return picks
+
+
+def left_out(estimate: dict) -> list[dict]:
+    """The foods that are missing from the numbers although they are a big part of the recipe."""
+    items = estimate.get("items") or []
+    whole = sum(item.get("grams") or 0 for item in items)
+    return [item for item in items if not item.get("food") and (item.get("grams") or 0) >= max(1, whole * HEAVY)]
+
+
 def work_out(recipe: dict) -> dict:
     """The nutrition estimate for a recipe dict with title, servings and ingredients ({"text"})."""
     lines = [str(item.get("text", "")).strip() for item in recipe.get("ingredients") or []]
@@ -206,18 +243,17 @@ def work_out(recipe: dict) -> dict:
             items[number] = {"food": food, "grams": grams, "options": search(food)}
 
     asked = {n: item for n, item in items.items() if item["options"]}
-    picks: dict[int, int] = {}
-    if asked:
-        blocks = []
-        for number, item in asked.items():
-            options = "\n".join(f"   {k + 1}. {food.description}" for k, food in enumerate(item["options"]))
-            blocks.append(f"{number}. {item['food']}\n{options}")
-        answer = ai._chat(PICK_PROMPT.format(blocks="\n\n".join(blocks)), PICK_SCHEMA, timeout=180.0)
-        for pick in answer.get("picks") or []:
-            try:
-                picks[int(pick.get("number"))] = int(pick.get("choice"))
-            except (TypeError, ValueError):
-                continue
+    picks = _pick(PICK_PROMPT, asked)
+    # 1.3 kg of meat that matched nothing made 72 kcal of a whole kebab (31 Dec): the big ones get the nearest food instead
+    whole = sum(item["grams"] for item in items.values())
+    heavy = {n: item for n, item in items.items()
+             if item["grams"] >= whole * HEAVY and not 1 <= picks.get(n, 0) <= len(item["options"])}
+    wider = {n: options for n, item in heavy.items() if (options := search(item["food"], 30))}
+    if wider:
+        for number, options in wider.items():
+            items[number]["options"] = options
+            picks.pop(number, None)
+        picks.update(_pick(NEAREST_PROMPT, {n: items[n] for n in wider}))
 
     totals = dict.fromkeys(NUTRIENTS, 0.0)
     breakdown = []
@@ -225,7 +261,7 @@ def work_out(recipe: dict) -> dict:
         item = items.get(number)
         choice = picks.get(number, 0)
         if item is None or not (1 <= choice <= len(item["options"])):
-            breakdown.append({"text": line, "food": "", "grams": item["grams"] if item else 0, "kcal": 0})
+            breakdown.append({"text": line, "food": "", "grams": round(item["grams"]) if item else 0, "kcal": 0})
             continue
         food = item["options"][choice - 1]
         share = item["grams"] / 100.0
@@ -320,18 +356,25 @@ def start(recipe_id: int, recipe: dict, user_id: int | None = None, refund=lambd
 
 def _run_for(recipe_id: int, recipe: dict, user_id: int | None, refund, asked: tuple | None, uid: str) -> None:
     """Work it out with the AI of the person who asked (theirs or the server's)."""
+    with logbook.own_task("nutrition"):
+        _run_asked(recipe_id, recipe, user_id, refund, asked, uid)
+
+
+def _run_asked(recipe_id: int, recipe: dict, user_id: int | None, refund, asked: tuple | None, uid: str) -> None:
+    where = f"\"{recipe.get('title') or ''}\" (recipe {recipe_id})"
+    log.info("Working out nutrition for %s: %s ingredients", where, len(recipe["ingredients"]))
     try:
         with ai_providers.acting_for(user_id, asked):
             _run(recipe_id, recipe, uid, refund)
     except ai.AIUnavailable as exc:
-        log.warning("Nutrition for recipe %s wasn't worked out: %s", recipe_id, exc)
+        log.warning("Nutrition for %s wasn't worked out: %s", where, exc, extra=logbook.ended("failed"))
         refund()
         _done(uid, "failed", str(exc))
     except db.Restored as exc:
         _done(uid, "failed", str(exc))
         raise
     except Exception as exc:  # the app is waiting for an answer, whatever went wrong
-        log.exception("Nutrition for recipe %s failed", recipe_id)
+        log.exception("Nutrition for %s failed", where, extra=logbook.ended("failed"))
         refund()
         _done(uid, "failed", f"Couldn't work out nutrition ({exc.__class__.__name__}).")
     finally:
@@ -359,15 +402,19 @@ def _run(recipe_id: int, recipe: dict, uid: str, refund=lambda: None) -> None:
     if estimate is None or kept is None or not db.execute(
             "UPDATE recipes SET nutrition_estimate = ? WHERE id = ? AND uid = ? AND ingredients = ? AND servings IS ?",
             (json.dumps(estimate), recipe_id, uid, kept["ingredients"], kept["servings"])).rowcount:
-        log.info("Nutrition for recipe %s isn't kept: the recipe was changed or deleted meanwhile", recipe_id)
+        log.warning("Nutrition for recipe %s isn't kept: the recipe was changed or deleted meanwhile", recipe_id, extra=logbook.ended("failed"))
         refund()
         _done(uid, "failed", "The recipe was changed meanwhile. Work it out again.")
         return
     diets.refresh(recipe_id)  # its carbs and protein tell keto and high protein better than the ingredients do
     each = estimate["per_serving"]
-    left_out = [item["text"] for item in estimate["items"] if not item["food"]]
-    log.info("Nutrition for recipe %s: %s kcal per serving, %s of %s ingredients matched\n%s",
-             recipe_id, each["kcal"], estimate["matched"], estimate["total"],
-             f"\"{recipe.get('title') or ''}\" · protein {each['protein']} g, carbs {each['carbs']} g, fat {each['fat']} g · "
-             f"{time.monotonic() - started:.1f} s" + (f"\nnot matched: {', '.join(left_out)[:300]}" if left_out else ""))
+    unknown = [item["text"] for item in estimate["items"] if not item["food"]]
+    missing = left_out(estimate)
+    log.log(logging.WARNING if missing else logging.INFO,
+            "Nutrition for \"%s\" (recipe %s): %s kcal per serving, %s of %s ingredients matched\n%s%s",
+            recipe.get("title") or "", recipe_id, each["kcal"], estimate["matched"], estimate["total"],
+            f"Too low: {', '.join(item['text'] for item in missing)[:200]} isn't counted\n" if missing else "",
+            f"serves {estimate.get('servings', 1)} · protein {each['protein']} g, carbs {each['carbs']} g, fat {each['fat']} g · "
+            f"{logbook.how_long(time.monotonic() - started)}" + (f"\nnot matched: {', '.join(unknown)[:300]}" if unknown else ""),
+            extra=logbook.ended("check" if missing else "done"))
     _done(uid, "done")

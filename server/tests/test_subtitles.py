@@ -350,7 +350,7 @@ def test_a_translation_of_someone_elses_recipe_by_ones_own_ai_is_never_kept_for_
         {"number": n, "text": "x"} for n in range(1, 4)]})
     row = db.one("SELECT * FROM recipes WHERE id = ?", (k.recipe,))
     switching(monkeypatch, guest, "server")
-    assert recipes._translate_for(guest, row, "fr")["title"] == "T"
+    assert recipes._translate_for({"id": guest, "display_name": "Guest"}, row, "fr")["title"] == "T"
     assert not db.all_rows("SELECT 1 FROM recipe_translations WHERE recipe_id = ?", (k.recipe,))
     db.execute("DELETE FROM users WHERE id = ?", (guest,))
 

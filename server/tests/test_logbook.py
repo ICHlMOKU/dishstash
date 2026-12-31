@@ -3,6 +3,7 @@ there after the server was restarted."""
 
 import json
 import logging
+import re
 
 import pytest
 from fastapi.testclient import TestClient
@@ -51,7 +52,8 @@ def test_saving_a_recipe_is_one_entry_with_its_steps(owner, with_ai):
     assert job["status"] == "done"
     assert lines[0]["message"] == "Saving pasted text for Logan" and lines[0]["source"] == "Saving"
     assert end["result"] == "saved" and end["level"] == "info"
-    assert end["message"].startswith('Saved "Spinach dip" (recipe ') and "\nRead by the AI, no video\n1 ingredients · 2 steps" in end["message"]
+    assert end["message"].startswith('Saved "Spinach dip" (recipe ') and "\nRead by the AI\nNo video\n1 ingredients · 2 steps · written in English" in end["message"]
+    assert re.search(r"\nTook [\d.]+ s", end["message"])
 
 
 def test_it_never_says_read_by_the_ai_when_the_ai_only_saw_the_video(owner, with_ai, monkeypatch):

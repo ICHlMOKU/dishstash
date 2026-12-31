@@ -32,7 +32,7 @@ void main() {
   });
 
   test('what needs a look, or came to nothing, is a problem', () {
-    for (final (result, problem) in [('saved', false), ('already', false), ('check', true), ('failed', true)]) {
+    for (final (result, problem) in [('saved', false), ('done', false), ('already', false), ('check', true), ('failed', true)]) {
       expect(logEntries([_line(0, 'x', task: 'a', result: result)]).single.isProblem, problem);
     }
     expect(logEntries([_line(0, 'x', level: 'warning')]).single.isProblem, isTrue);

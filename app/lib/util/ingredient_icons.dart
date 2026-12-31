@@ -124,5 +124,9 @@ String ingredientIconName(String text) {
   return _fallback;
 }
 
-/// The picture to show in front of an ingredient line.
-String ingredientIcon(String text) => 'assets/ingredients/${ingredientIconName(text)}.png';
+/// The picture to show in front of an ingredient line. [others] is the same food in other words, for a line in a language the
+/// pictures don't know.
+String ingredientIcon(String text, [List<String> others = const []]) {
+  final name = [text, ...others].map(ingredientIconName).firstWhere((name) => name != _fallback, orElse: () => _fallback);
+  return 'assets/ingredients/$name.png';
+}

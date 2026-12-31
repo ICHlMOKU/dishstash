@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../api/api.dart';
 import '../api/models.dart';
 import '../state/app_state.dart';
 import 'common.dart';
@@ -11,13 +12,21 @@ const recipeLanguages = {
   'ja': '日本語', 'ko': '한국어', 'vi': 'Tiếng Việt', 'id': 'Bahasa Indonesia',
 };
 
-/// Which language a recipe seems to be written in, for its voice and for what to offer: "fa", "ar", or "en" for
-/// anything in Latin letters.
+/// Which language a recipe is written in, for its voice and for what to offer: what the server says, or else "fa", "ar", or
+/// "en" for anything in Latin letters.
 String languageOf(Recipe recipe) {
+  if (recipeLanguages.containsKey(recipe.language)) return recipe.language;
   final text = [recipe.title, ...recipe.steps.map((s) => s.text), ...recipe.ingredients.map((i) => i.text)].join(' ');
   final eastern = RegExp('[\u0600-\u06FF]').allMatches(text).length;
   if (eastern * 2 < RegExp('[A-Za-z\u0600-\u06FF]').allMatches(text).length) return 'en';
   return RegExp('[پچژگکی]').hasMatch(text) ? 'fa' : 'ar';
+}
+
+/// The recipe's words in [language]: the ones that came with it, or new ones by the AI.
+Future<Map<String, dynamic>> translated(Api api, Recipe recipe, String language) async {
+  if (recipe.told[language] case final told?) return told;
+  // an AI on a small home server can take minutes over a long recipe
+  return Map<String, dynamic>.from(await api.post('/api/recipes/${recipe.id}/translate', {'language': language}, const Duration(minutes: 4)) as Map);
 }
 
 /// Picks a language and comes back with the translation, "" for the original, or null when closed.
@@ -47,10 +56,8 @@ class _TranslateSheetState extends State<_TranslateSheet> {
       _error = null;
     });
     try {
-      // an AI on a small home server can take minutes over a long recipe
-      final told = await AppScope.read(context).api.post(
-            '/api/recipes/${widget.recipe.id}/translate', {'language': language}, const Duration(minutes: 4));
-      if (mounted) Navigator.pop(context, (language, Map<String, dynamic>.from(told as Map)));
+      final told = await translated(AppScope.read(context).api, widget.recipe, language);
+      if (mounted) Navigator.pop(context, (language, told));
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -67,7 +74,7 @@ class _TranslateSheetState extends State<_TranslateSheet> {
     final ai = AppScope.of(context).aiEnabled;
     final written = languageOf(widget.recipe);
     final ready = widget.recipe.translations;
-    final codes = recipeLanguages.keys.where((code) => (code != written || written == 'en') && (ai || ready.contains(code))).toList()
+    final codes = recipeLanguages.keys.where((code) => (code != written || widget.recipe.language.isEmpty && written == 'en') && (ai || ready.contains(code))).toList()
       // the ones already made first: they open at once
       ..sort((a, b) => (ready.contains(a) ? 0 : 1).compareTo(ready.contains(b) ? 0 : 1));
     return SafeArea(

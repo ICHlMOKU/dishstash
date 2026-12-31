@@ -317,9 +317,12 @@ class _AmountStepper extends StatelessWidget {
 /// One ingredient, laid out like Osta: its picture, what it is, the amount in its own column, and a tick circle
 /// on the right for picking it for the grocery list.
 class _IngredientRow extends StatelessWidget {
-  const _IngredientRow({required this.text, required this.picked, required this.divider, required this.onTap});
+  const _IngredientRow({required this.text, required this.alsoCalled, required this.picked, required this.divider, required this.onTap});
 
   final String text;
+
+  /// The same food in other words, for its picture.
+  final List<String> alsoCalled;
   final bool picked;
   final bool divider;
   final VoidCallback onTap;
@@ -338,7 +341,7 @@ class _IngredientRow extends StatelessWidget {
           decoration: divider ? BoxDecoration(border: Border(bottom: BorderSide(color: scheme.outlineVariant))) : null,
           child: Row(
             children: [
-              Image.asset(ingredientIcon(name), width: 34, height: 34, excludeFromSemantics: true),
+              Image.asset(ingredientIcon(name, alsoCalled), width: 34, height: 34, excludeFromSemantics: true),
               const SizedBox(width: 12),
               Expanded(child: Text(name, textDirection: directionOf(name), style: theme.textTheme.bodyLarge)),
               if (amount.isNotEmpty)
