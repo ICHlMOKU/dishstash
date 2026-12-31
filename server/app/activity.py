@@ -160,7 +160,8 @@ def _named(words: str, known: dict[str, str]) -> str:
 
 
 SLOW = 4.0  # seconds after which a request that worked is worth a line
-_TAKES_ITS_TIME = re.compile(r"/api/(recipes/\d+/(translate|speech|cheaper|ask)|settings/|storage|me/storage|backups|imports/photos)")
+# how a video ran is told when it's closed; measuring that video wakes a sleeping disk, and nobody waits for it
+_TAKES_ITS_TIME = re.compile(r"/api/(recipes/\d+/(translate|speech|cheaper|ask|video/played)|settings/|storage|me/storage|backups|imports/photos)")
 
 
 def record(method: str, path: str, status: int, who: str | None, *, known: dict[str, str] | None = None,

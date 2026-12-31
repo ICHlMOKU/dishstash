@@ -20,6 +20,7 @@ Update the server first; the app then offers the same version by itself.
 - The admin hears of a new version half an hour after it came out, no longer an hour.
 
 ### Fixed
+- A short look at a video was marked as a problem in the log ("5 s of video took 5 s"), and so was the server noting it down.
 - The version at the top of the GitHub page could be an old one.
 
 ## [1.41.1] - 2027-01-01

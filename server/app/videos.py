@@ -307,7 +307,8 @@ def fetch(page_url: str, platform: str, video_url: str = "") -> str | None:
 
 def log_played(who: str, row, how: dict, it: dict, device: str) -> None:
     """One line for a video somebody watched: how it ran on their screen, and what kind of video it is."""
-    slow = how["took"] >= 5 and how["played"] < how["took"] * 0.93
+    # the first second or so never adds up exactly, so a short look at it isn't called slow for that
+    slow = how["took"] - how["played"] >= 2 and how["played"] < how["took"] * 0.93
     waited = how["waits"] > 0 and how["waited"] >= 1
     choppy = how["pictures"] >= 100 and how["skipped"] > how["pictures"] * 0.1
     bad = bool(how["problem"]) or slow or choppy or how["waited"] >= 3

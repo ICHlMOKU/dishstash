@@ -515,6 +515,8 @@ http.Client _fakeServer() {
       };
     } else if (request.method == 'PUT' && path.startsWith('/api/lists/1/items/')) {
       body = {'ok': true};
+    } else if (path == '/api/update') {
+      body = {'latest': '', 'soon': ''};
     } else if (path == '/api/health') {
       body = {'app': 'dishstash', 'version': '1.5.0-b2f6aee'};
     } else if (request.method == 'PUT' && path == '/api/settings/ai-order') {

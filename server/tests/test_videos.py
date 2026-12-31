@@ -92,6 +92,7 @@ def test_how_a_video_ran_is_a_line_in_the_log(owner, clip):
     assert fine["level"] == "info" and "It never had to wait" in fine["message"] and "after 0.8 s" in fine["message"]
     slow = played(played=30, took=60)
     assert slow["level"] == "warning" and "It ran slow: 30 s of video took 1 min 0 s" in slow["message"]
+    assert played(played=4.6, took=5.1, waits=1, waited=1.1)["level"] == "info"  # seen 1 Jan 2027: "5 s of video took 5 s"
     waiting = played(played=60, took=60, waits=3, waited=9.5)
     assert waiting["level"] == "warning" and "It stopped 3 times to wait for more of the video, 9.5 s in all" in waiting["message"]
     choppy = played(played=60, took=60, pictures=3000, skipped=1200)
