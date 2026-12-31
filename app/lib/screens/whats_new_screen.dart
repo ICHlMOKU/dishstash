@@ -1,8 +1,10 @@
 import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../native.dart';
+import '../state/app_state.dart';
 import '../util/app_log.dart';
 import '../util/changelog.dart';
 import '../widgets/common.dart';
@@ -11,6 +13,79 @@ import '../widgets/common.dart';
 const String changelogAsset = 'assets/CHANGELOG.md';
 
 const String _releasesUrl = 'https://github.com/ICHlMOKU/dishstash/releases';
+
+Future<List<ChangelogVersion>> _readChangelog(BuildContext context) => DefaultAssetBundle.of(context)
+    // read as bytes and decoded here: loadString hands files over 50 KB to a background isolate
+    .load(changelogAsset)
+    .then((data) => parseChangelog(utf8.decode(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes))));
+
+/// After an update, once: what's new. Nothing on a phone where Dishstash itself is new.
+Future<void> showWhatsNewOnce(BuildContext context, {String version = appVersion}) async {
+  final usedBefore = AppScope.read(context).usedBefore;
+  final prefs = await SharedPreferences.getInstance();
+  final seen = prefs.getString('news_seen');
+  if (seen == version || !context.mounted) return;
+  final List<ChangelogVersion> news;
+  try {
+    news = changesSince(await _readChangelog(context), seen, version);
+  } catch (e) {
+    AppLog.warning("What's new: couldn't read the changelog: $e");
+    return;
+  }
+  await prefs.setString('news_seen', version);
+  if (news.isEmpty || (seen == null && !usedBefore) || !context.mounted) return;
+  await openSheet<void>(context, (_) => _NewsSheet(news));
+}
+
+class _NewsSheet extends StatelessWidget {
+  const _NewsSheet(this.versions);
+
+  final List<ChangelogVersion> versions;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 12), child: Text("What's new", style: theme.textTheme.headlineSmall)),
+            Flexible(
+              child: ListView.separated(
+                shrinkWrap: true,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                itemCount: versions.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 12),
+                itemBuilder: (context, index) => _VersionCard(versions[index]),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () {
+                        final navigator = Navigator.of(context)..pop();
+                        navigator.push(MaterialPageRoute<void>(builder: (_) => const WhatsNewScreen()));
+                      },
+                      child: const Text('All versions'),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(child: FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Got it'))),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 /// About → What's new: every version, newest first, with what was added, changed and fixed.
 class WhatsNewScreen extends StatefulWidget {
@@ -26,10 +101,7 @@ class _WhatsNewScreenState extends State<WhatsNewScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // read as bytes and decoded here: loadString hands files over 50 KB to a background isolate
-    _versions ??= DefaultAssetBundle.of(context)
-        .load(changelogAsset)
-        .then((data) => parseChangelog(utf8.decode(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes))));
+    _versions ??= _readChangelog(context);
   }
 
   @override

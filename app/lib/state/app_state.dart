@@ -62,6 +62,9 @@ class AppState extends ChangeNotifier {
 
   bool get signedIn => server != null && token != null && user != null;
 
+  /// Somebody was signed in already when the app was opened, so it isn't new on this phone.
+  bool usedBefore = false;
+
   /// Opens what this phone kept. Whatever is wrong with it or with what answers, the app opens.
   Future<void> load() async {
     try {
@@ -95,6 +98,7 @@ class AppState extends ChangeNotifier {
       }
     }
     aiEnabled = prefs.getBool('ai_enabled') ?? false;
+    usedBefore = signedIn;
     units = Units.fromName(prefs.getString('units'));
     _readIn(prefs.getString('reading'));
     _api = null;
@@ -581,6 +585,21 @@ class AppState extends ChangeNotifier {
     } on ApiException {
       // it disappears from the server's list within a day anyway
     }
+  }
+
+  /// Stops saving this one. False when it was just saved after all: then it's on the list as saved.
+  Future<bool> cancelJob(ImportJob job) async {
+    final answer = await api.delete('/api/imports/${job.id}');
+    final cancelled = answer is Map && answer['cancelled'] == true;
+    if (cancelled) {
+      _watched.remove(job.id);
+      jobs = jobs.where((j) => j.id != job.id).toList();
+      AppLog.info('Cancelled saving a recipe', details: job.input);
+      notifyListeners();
+    } else {
+      await loadJobs();
+    }
+    return cancelled;
   }
 
   void _pollIfBusy() {

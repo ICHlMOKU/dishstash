@@ -22,4 +22,4 @@ Dishstash is free for anything that isn't commercial; selling it isn't allowed (
 
 What changed in each version: [CHANGELOG](https://github.com/ICHlMOKU/dishstash/blob/main/CHANGELOG.md).
 
-This guide is for Dishstash 1.38.0.
+This guide is for Dishstash 1.39.0.

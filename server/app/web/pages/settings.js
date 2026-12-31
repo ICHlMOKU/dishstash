@@ -13,6 +13,7 @@ import { MyStorage, ServerStorage } from './storage.js';
 import { Backups, ServerPeople } from './server.js';
 import { Logs } from './logs.js';
 import { HELP } from './guide.js';
+import { changelog, Version } from './news.js';
 
 const SECTIONS = [
   ['you', 'users', 'You', 'Name, password, units, look, where you are signed in', You],
@@ -196,35 +197,13 @@ function Files() {
       <input ref=${picker} type="file" accept=${apple ? undefined : '.zip,.paprikarecipes,.paprikarecipe,application/zip'} hidden onChange=${(event) => { if (event.target.files[0]) bring(event.target.files[0]); event.target.value = ''; }} /></section>`;
 }
 
-/** The changelog, as versions with their groups of points. */
-function versions(text) {
-  const out = [];
-  for (const raw of text.split('\n')) {
-    const head = /^## \[([^\]]+)\](?: - (.+))?/.exec(raw);
-    if (head) out.push({ version: head[1], date: head[2] ?? '', parts: [] });
-    else if (!out.length) continue;
-    else if (raw.startsWith('### ')) out.at(-1).parts.push({ title: raw.slice(4), points: [] });
-    else if (/^\s*- /.test(raw)) {
-      if (!out.at(-1).parts.length) out.at(-1).parts.push({ title: '', points: [] });
-      out.at(-1).parts.at(-1).points.push(raw.replace(/^\s*- /, ''));
-    } else if (raw.trim()) {
-      const points = out.at(-1).parts.at(-1)?.points;
-      if (points?.length) points[points.length - 1] += ` ${raw.trim()}`;
-      else if (!out.at(-1).parts.length) out.at(-1).lead = `${out.at(-1).lead ?? ''} ${raw.trim()}`;
-    }
-  }
-  return out;
-}
-const rich = (text) => text.split(/(\*\*[^*]+\*\*|`[^`]+`)/).map((bit) => (bit.startsWith('**') ? html`<b>${bit.slice(2, -2)}</b>` : bit.startsWith('`') ? bit.slice(1, -1) : bit.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')));
-
 function About() {
   const health = useData('/api/health');
   const [news, setNews] = useState(null);
   const [many, setMany] = useState(3);
-  useEffect(() => { fetch(new URL('../CHANGELOG.md', import.meta.url)).then((r) => (r.ok ? r.text() : ''), () => '').then((text) => setNews(versions(text))); }, []);
+  useEffect(() => { changelog().then(setNews); }, []);
   return html`<section><div class="who"><img class="about-icon" src=${new URL('../icons/icon-192.png', import.meta.url).pathname} alt="" /><div><strong>Dishstash ${(health.data?.version ?? '').split('-')[0]}</strong><small>Made by Armin (ICHlMOKU)</small></div></div>
       <p class="links"><a href="https://github.com/ICHlMOKU/dishstash" target="_blank" rel="noopener">Dishstash on GitHub</a><a href="/guide">Guide</a><a href="https://github.com/ICHlMOKU/dishstash/releases/latest" target="_blank" rel="noopener">Android app</a><a href="https://github.com/ICHlMOKU/dishstash/issues/new" target="_blank" rel="noopener">Report a problem</a><a href="/privacy" data-outside>Privacy policy</a><a href=${new URL('../LICENSES.txt', import.meta.url).pathname} target="_blank">Licences</a></p></section>
-    <section class="news"><h3>What's new</h3>${!news ? html`<${Spinner} />` : news.slice(0, many).map((v) => html`<article key=${v.version}><h4>${v.version}<small>${v.date && new Date(`${v.date}T12:00`).toLocaleDateString('en-AU', { day: 'numeric', month: 'long', year: 'numeric' })}</small></h4>${v.lead && html`<p>${rich(v.lead)}</p>`}
-      ${v.parts.map((part) => html`${part.title && html`<h5>${part.title}</h5>`}<ul>${part.points.map((point) => html`<li>${rich(point)}</li>`)}</ul>`)}</article>`)}
+    <section class="news"><h3>What's new</h3>${!news ? html`<${Spinner} />` : news.slice(0, many).map((v) => html`<${Version} key=${v.version} v=${v} />`)}
       ${news?.length > many && html`<${Button} onClick=${() => setMany(many + 10)}>Older versions</${Button}>`}</section>`;
 }

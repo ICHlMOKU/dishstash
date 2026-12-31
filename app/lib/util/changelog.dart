@@ -143,6 +143,19 @@ List<ChangelogVersion> parseChangelog(String text) {
   return versions;
 }
 
+/// Someone who was away for a year doesn't get a year of it at once.
+const _most = 5;
+
+/// What changed for someone who last saw version [seen], up to [now]: the versions after it. Someone who used Dishstash before it
+/// kept this ([seen] is null) sees the newest one. The web page does the same (server/app/web/logic/changelog.js).
+List<ChangelogVersion> changesSince(List<ChangelogVersion> all, String? seen, String now) {
+  final at = all.indexWhere((one) => one.version == now);
+  if (at < 0) return const [];
+  final last = all.indexWhere((one) => one.version == seen);
+  if (last >= 0 && last <= at) return const []; // the same, or gone back to an older one
+  return all.sublist(at, last < 0 ? at + 1 : (last < at + _most ? last : at + _most));
+}
+
 /// An item's text as runs of plain and **bold**, with `backticks` dropped.
 List<ChangelogRun> changelogRuns(String text) {
   final clean = text.replaceAll('`', '');

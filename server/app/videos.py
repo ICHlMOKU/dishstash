@@ -17,7 +17,7 @@ from pathlib import Path
 
 import httpx
 
-from . import cloud, db, media, net, settings
+from . import cancel, cloud, db, media, net, settings
 from .images import BROWSER_UA
 
 log = logging.getLogger("dishstash.videos")
@@ -107,6 +107,7 @@ def download(video_url: str) -> str | None:
                     return None
                 with target.open("wb") as out:
                     for chunk in response.iter_bytes(1 << 16):
+                        cancel.check()
                         size += len(chunk)
                         if size > MAX_BYTES:
                             raise ValueError("too big")
@@ -117,6 +118,9 @@ def download(video_url: str) -> str | None:
         log.info("Couldn't download the video from its link: %s", net.blocked_reason(exc) or exc)
         target.unlink(missing_ok=True)
         return None
+    except cancel.Cancelled:
+        target.unlink(missing_ok=True)
+        raise
     if not size:
         target.unlink(missing_ok=True)
         return None
@@ -231,7 +235,7 @@ def download_with_ytdlp(page_url: str, platform: str) -> str | None:
         "outtmpl": str(db.VIDEO_DIR / f"{stem}.%(ext)s"),
         "socket_timeout": 20,
         "max_filesize": MAX_BYTES,
-        "progress_hooks": [_stop_when_too_big],
+        "progress_hooks": [_stop_when_too_big, cancel.check],
         "compat_opts": {"manifest-filesize-approx"},  # a size for one in many parts too, worked out from its bitrate and length
         "match_filter": _wanted,
         "ignore_no_formats_error": True,  # pictures in the same post don't stop its video from being saved
@@ -250,11 +254,16 @@ def download_with_ytdlp(page_url: str, platform: str) -> str | None:
         return None
     for cookies in ytdlp_sign_ins(platform):  # the importing person's own sign-in, or the admin's when shared
         signed_in = {"cookiefile": str(cookies)} if cookies is not None else {}
+        cancel.check()
         try:
             with yt_dlp.YoutubeDL({**options, **signed_in}) as ydl:
                 ydl.download([page_url])
             _problem.set("")
             break
+        except cancel.Cancelled:
+            for left in db.VIDEO_DIR.glob(f"{stem}.*"):
+                left.unlink(missing_ok=True)
+            raise
         except _TooBig:
             log.info("Stopped the download of %s: it's bigger than %s MB", page_url, MAX_BYTES // 1024 ** 2)
             _problem.set(TOO_BIG)

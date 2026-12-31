@@ -106,13 +106,21 @@ const from = (job) => { try { return new URL(job.input).hostname.replace(/^(www|
 export function JobStrip() {
   const all = jobs.use();
   const dismiss = (job) => { jobs.set((now) => now.filter((j) => j.id !== job.id)); api.delete(`/api/imports/${job.id}`).catch(() => {}); };
+  const [stopping, setStopping] = useState(null);
+  const cancel = async (job) => {
+    setStopping(job.id);
+    const answer = await attempt(() => api.delete(`/api/imports/${job.id}`));
+    setStopping(null);
+    if (!answer) return;
+    if (answer.cancelled) { jobs.set((now) => now.filter((j) => j.id !== job.id)); say('Cancelled. Nothing was saved.'); } else { await followJobs(); say('It was too late to cancel. You can delete the recipe.'); }
+  };
   const shown = all.filter((job) => busy(job) || job.status === 'failed' || job.message);
   if (!shown.length) return null;
   return html`<div class="jobs">${shown.map((job) => html`<div class=${`job ${job.status}`} key=${job.id}>
     ${busy(job) ? html`<span class="spin big" />` : job.recipe ? html`<${Photo} src=${job.recipe.image} />` : html`<span class="job-icon"><${Icon} name="circle-alert" size=${22} /></span>`}
     <div><strong>${busy(job) ? `Saving from ${from(job)}…` : job.recipe ? html`<a href=${`/recipes/${job.recipe.id}`}>${job.recipe.title}</a>` : "Couldn't save it"}</strong>
       <small>${busy(job) ? 'You can keep using the page.' : job.message}</small></div>
-    ${!busy(job) && html`<${IconButton} icon="x" size=${18} label="Clear" onClick=${() => dismiss(job)} />`}</div>`)}</div>`;
+    ${busy(job) ? html`<${Button} small disabled=${stopping === job.id} onClick=${() => cancel(job)}>Cancel</${Button}>` : html`<${IconButton} icon="x" size=${18} label="Clear" onClick=${() => dismiss(job)} />`}</div>`)}</div>`;
 }
 
 // A link pasted anywhere on the page, or dropped on it, starts saving it.

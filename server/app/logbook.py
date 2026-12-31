@@ -31,8 +31,9 @@ from logging.handlers import RotatingFileHandler
 from . import db
 
 KEEP = 2000
-# how a task ended: a recipe saved, something else done, done but worth a look, it was there already, or nothing came of it
-RESULTS = ("saved", "done", "check", "already", "failed")
+# how a task ended: a recipe saved, something else done, done but worth a look, it was there already, somebody
+# cancelled it, or nothing came of it
+RESULTS = ("saved", "done", "check", "already", "cancelled", "failed")
 STOPPED = "The server was restarted before this was finished. Save the link again."
 STOPPED_ELSE = "The server was restarted before this was finished. Ask for it again."
 FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"

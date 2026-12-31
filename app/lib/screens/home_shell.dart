@@ -18,6 +18,7 @@ import 'groceries_tab.dart';
 import 'incoming.dart';
 import 'plan_tab.dart';
 import 'recipes_tab.dart';
+import 'whats_new_screen.dart';
 
 /// The four tabs: Recipes, Folders, Plan and Groceries.
 class HomeShell extends StatefulWidget {
@@ -39,6 +40,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) => _checkClipboard());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      // not over a link that was just shared to the app: then the next time it's opened
+      if (mounted && AppScope.read(context).pendingIncoming == null && !_handling) unawaited(showWhatsNewOnce(context));
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final api = AppScope.read(context).api;
       await EveningReminder.instance.load();

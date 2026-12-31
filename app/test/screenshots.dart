@@ -31,7 +31,9 @@ import 'package:dishstash/util/guide.dart';
 import 'package:dishstash/util/kept.dart';
 import 'package:dishstash/util/network_check.dart';
 import 'package:dishstash/util/units.dart';
+import 'package:dishstash/screens/whats_new_screen.dart';
 import 'package:dishstash/widgets/common.dart';
+import 'package:dishstash/widgets/import_jobs.dart';
 import 'package:dishstash/widgets/subtitles.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -343,6 +345,9 @@ final _questions = <Map<String, dynamic>>[];
 bool _looking = false;
 const _foundMoments = [{'at': 3.2, 'to': 12}];
 
+/// The recipe was saved the moment before somebody cancelled it.
+bool _tooLate = false;
+
 const _busyJob = {
   'id': 'job1',
   'kind': 'url',
@@ -627,6 +632,8 @@ http.Client _fakeServer() {
       body = _busyJob;
     } else if (path == '/api/imports') {
       body = [_busyJob];
+    } else if (request.method == 'DELETE' && path.startsWith('/api/imports/')) {
+      body = {'ok': true, 'cancelled': !_tooLate};
     } else if (path.startsWith('/api/imports/')) {
       body = _jobNow ?? _busyJob;
     } else if (path == '/api/folders') {
@@ -1104,6 +1111,28 @@ void main() {
     await state.loadJobs();
     expect(AppLog.lines.where((l) => l.message.startsWith('Imported "Garlic noodles"')), hasLength(1));
     _jobNow = null;
+    await _finish(tester, state);
+  });
+
+  testWidgets('saving can be cancelled, unless it was just saved', (tester) async {
+    await _prepare(tester);
+    final state = _state();
+    await tester.pumpWidget(_app(state, const Scaffold(body: ImportJobsStrip())));
+    await state.importLink('https://www.tiktok.com/@cook/video/1');
+    await tester.pump();
+    expect(find.text('Saving from TikTok video…'), findsOneWidget);
+    _tooLate = true;
+    await tester.tap(find.text('Cancel'));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.textContaining('too late to cancel'), findsOneWidget);
+    expect(state.jobs, hasLength(1));
+    _tooLate = false;
+    await tester.tap(find.text('Cancel'));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(state.jobs, isEmpty);
+    expect(find.text('Saving from TikTok video…'), findsNothing);
     await _finish(tester, state);
   });
 
@@ -1930,6 +1959,39 @@ void main() {
     final version = RegExp(r'^version:\s*([^+\s]+)', multiLine: true).firstMatch(File('pubspec.yaml').readAsStringSync())!.group(1);
     expect(find.byKey(ValueKey('version-$version')), findsOneWidget, reason: 'the newest version comes first');
     expect(find.byType(Card), findsWidgets, reason: 'one card per version');
+    await _finish(tester, state);
+  });
+
+  testWidgets("after an update what's new shows by itself, once", (tester) async {
+    await _prepare(tester);
+    final version = RegExp(r'^version:\s*([^+\s]+)', multiLine: true).firstMatch(File('pubspec.yaml').readAsStringSync())!.group(1)!;
+    final prefs = await SharedPreferences.getInstance();
+    final state = _state();
+    late BuildContext page;
+    await tester.pumpWidget(_app(state, Builder(builder: (context) {
+      page = context;
+      return const Scaffold();
+    })));
+    await _settle(tester);
+    Future<void> opened() async {
+      unawaited(showWhatsNewOnce(page, version: version));
+      await _settle(tester);
+    }
+
+    await prefs.remove('news_seen');
+    await opened();
+    expect(find.text('Got it'), findsNothing, reason: 'Dishstash is new on this phone');
+    expect(prefs.getString('news_seen'), version);
+    state.usedBefore = true;
+    await prefs.setString('news_seen', '1.38.0');
+    await opened();
+    expect(find.byKey(ValueKey('version-$version')), findsOneWidget);
+    expect(find.byKey(const ValueKey('version-1.38.0')), findsNothing, reason: 'that one was seen');
+    await _shoot(tester, '18b_after_an_update');
+    await tester.tap(find.text('Got it'));
+    await _settle(tester);
+    await opened();
+    expect(find.text('Got it'), findsNothing, reason: 'once');
     await _finish(tester, state);
   });
 

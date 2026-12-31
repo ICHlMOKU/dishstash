@@ -9,6 +9,7 @@ Settings → **Logs**, newest first. The first line of each entry says what happ
 | **Saved**, **Done** | All fine. |
 | **Check it** | It worked, but something is missing, or no AI read the recipe. The line under it says what. |
 | **Already saved** | You had that recipe. |
+| **Cancelled** | Someone tapped Cancel while it was being saved. Nothing was kept. |
 | **Not saved**, **Failed** | Nothing came of it, and why. |
 
 Tap it for every step on the way, with the seconds since it began. **Copy this one** copies that entry with its steps, which is the best thing to send when you ask for help.

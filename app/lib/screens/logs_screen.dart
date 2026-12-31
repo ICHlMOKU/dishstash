@@ -366,6 +366,7 @@ class _TaskRow extends StatelessWidget {
       'saved' => ('Saved', good),
       'done' => ('Done', good),
       'check' => ('Check it', _amber),
+      'cancelled' => ('Cancelled', scheme.onSurfaceVariant),
       'already' => ('Already saved', scheme.onSurfaceVariant),
       'failed' => (entry.isSaving ? 'Not saved' : 'Failed', scheme.error),
       _ => (entry.isSaving ? 'Saving…' : 'Working…', scheme.onSurfaceVariant),

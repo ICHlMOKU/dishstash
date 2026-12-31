@@ -30,7 +30,7 @@ To switch servers later: Settings → **Use a different server**.
 
 ## Update the app
 
-Download the newer APK from the Releases page and install it over the old one, and update the [server](Install-the-server#updating) too. Your recipes are on the server, so nothing is lost. Settings → **About Dishstash** shows the app's and the server's versions, and **What's new** lists every version and what changed in it.
+Download the newer APK from the Releases page and install it over the old one, and update the [server](Install-the-server#updating) too. Your recipes are on the server, so nothing is lost. Settings → **About Dishstash** shows the app's and the server's versions, and **What's new** lists every version and what changed in it. After an update it also shows by itself, once, in the app and on the web page.
 
 **Once, when you first install 1.10.0 or later:** the app is signed with its own release key instead of the old one, so Android won't install it over an older version ("App not installed"). Uninstall the old Dishstash, install the new one, connect and sign in: everything comes back from the server. After that, updates install over each other again.
 

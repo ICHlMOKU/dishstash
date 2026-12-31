@@ -6,7 +6,7 @@ import { api, say, session } from '../store.js';
 import { browser, facts, hide, lines as own, log, system } from '../log.js';
 
 const LEVELS = { warning: 'Problem', error: 'Error', critical: 'Error' };
-const RESULTS = { saved: 'Saved', check: 'Check it', done: 'Done', already: 'Already saved', failed: 'Not saved', working: 'Saving…' };
+const RESULTS = { saved: 'Saved', check: 'Check it', done: 'Done', already: 'Already saved', cancelled: 'Cancelled', failed: 'Not saved', working: 'Saving…' };
 const badge = (one) => (isSaving(one) ? RESULTS : { ...RESULTS, failed: 'Failed', working: 'Working…' })[one.result];
 const two = (n) => String(n).padStart(2, '0');
 function clock(text) {

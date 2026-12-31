@@ -26,7 +26,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from . import db, net, settings
+from . import cancel, db, net, settings
 
 log = logging.getLogger("dishstash.ai")
 
@@ -341,6 +341,7 @@ def _ask_again(provider: Provider, prompt: str, schema: dict, timeout: float, pi
     except NoAnswer as exc:
         log.warning("%s didn't answer (%s), asking once more", provider.name, exc)
         time.sleep(RETRY_PAUSE)
+        cancel.check()
         return ask(provider, prompt, schema, timeout / 3, **given)
 
 
@@ -352,6 +353,7 @@ def chat(prompt: str, schema: dict, timeout: float = 240.0, pictures: list[bytes
     problems = []
     whose = _whose()
     for provider in providers:
+        cancel.check()
         started = time.monotonic()
         _used.text = ""
         what = _purposes.get(id(schema), "")

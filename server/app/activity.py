@@ -27,7 +27,7 @@ _ACTIONS: list[tuple[str, str, str | None]] = [
     ("PUT", r"/api/me/password", None),
     ("POST", r"/api/imports", None),
     ("POST", r"/api/imports/photos", None),
-    ("DELETE", r"/api/imports/(\d+|[\w-]+)", "cleared an import from the list"),
+    ("DELETE", r"/api/imports/(\d+|[\w-]+)", None),
     ("POST", r"/api/recipes", None),
     ("PUT", r"/api/recipes/(\d+)", "edited recipe {0}"),
     ("DELETE", r"/api/recipes/(\d+)", "deleted recipe {0}"),

@@ -24,11 +24,12 @@ FRAME, EDGE = (8, 14, 13), (72, 92, 86)  # the phone, and the thin light line ar
 # name, screen, headline, the line under it, page colour, phone on the right
 SHOWS = [
     ("save", "03_recipe", "Share a post,\nget a recipe", "From Instagram, TikTok, YouTube or\na website. The video comes along.", NIGHT, True),
-    ("sorted", "06d_folders_diets", "It sorts\nitself", "By kind of dish and by diet, next to\nthe folders you make yourself.", SAGE, False),
-    ("cook", "05b_cooking_timer", "Cook with your\nhands full", "Steps are read aloud. Say next, back\nor timer, and keep stirring.", HONEY, True),
-    ("shop", "08_groceries", "One list for\neveryone", "Sorted by aisle, shared with family,\nand it works without signal.", NIGHT, False),
-    ("nutrition", "04n_nutrition", "Know what's\non your plate", "Calories, protein, carbs and fat,\nfor the servings you cook.", SAGE, True),
-    ("server", "11_smart_import", "Your server,\nyour AI", "Free Gemini, ChatGPT, Claude, or one\nthat runs at home.", NIGHT, False),
+    ("language", "04q_language", "Any language,\nin yours", "One tap turns a German recipe into\nEnglish. 18 languages, subtitles too.", HONEY, False),
+    ("sorted", "06d_folders_diets", "It sorts\nitself", "By kind of dish and by diet, next to\nthe folders you make yourself.", SAGE, True),
+    ("cook", "05b_cooking_timer", "Cook with your\nhands full", "Steps are read aloud. Say next, back\nor timer, and keep stirring.", NIGHT, False),
+    ("shop", "08_groceries", "One list for\neveryone", "Sorted by aisle, shared with family,\nand it works without signal.", HONEY, True),
+    ("nutrition", "04n_nutrition", "Know what's\non your plate", "Calories, protein, carbs and fat,\nfor the servings you cook.", SAGE, False),
+    ("server", "11_smart_import", "Your server,\nyour AI", "Free Gemini, ChatGPT, Claude, or one\nthat runs at home.", NIGHT, True),
 ]
 
 

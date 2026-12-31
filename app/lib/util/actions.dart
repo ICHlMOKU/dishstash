@@ -24,7 +24,7 @@ final List<(String, RegExp, String)> _actions = [
     ('POST', r'/api/backups/upload', 'Opened the page to restore the server from a file (in the browser)'),
     ('POST', r'/api/imports', 'Started importing a recipe'),
     ('POST', r'/api/imports/photos', 'Started importing a recipe from photos'),
-    ('DELETE', r'/api/imports/([\w-]+)', 'Cleared an import from the list'),
+    ('DELETE', r'/api/imports/([\w-]+)', ''),
     ('POST', r'/api/recipes', 'Wrote a new recipe'),
     ('PUT', r'/api/recipes/(\d+)', 'Edited recipe {0}'),
     ('DELETE', r'/api/recipes/(\d+)', 'Deleted recipe {0}'),

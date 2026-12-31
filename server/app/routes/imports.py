@@ -86,5 +86,8 @@ def get_import(job_id: str, user=Depends(auth.current_user)):
 
 @router.delete("/imports/{job_id}")
 def dismiss_import(job_id: str, user=Depends(auth.current_user)):
-    db.execute("DELETE FROM jobs WHERE id = ? AND user_id = ? AND status IN ('done','failed')", (job_id, user["id"]))
-    return {"ok": True}
+    """Takes one that ended off the list, or cancels one that is waiting or going on."""
+    cancelled = jobs.stop(job_id, user["id"])
+    if not cancelled:
+        db.execute("DELETE FROM jobs WHERE id = ? AND user_id = ? AND status IN ('done','failed')", (job_id, user["id"]))
+    return {"ok": True, "cancelled": cancelled}

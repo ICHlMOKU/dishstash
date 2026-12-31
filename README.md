@@ -30,6 +30,8 @@
 
 **Dishstash is a self-hosted recipe app: an Android app and a web page for every other device, plus a small server that runs in Docker on any machine you keep on (a Linux server, a NAS such as Unraid, TrueNAS, Synology or QNAP, a mini PC, or a Raspberry Pi with a 64-bit system). Share a post to it and it becomes a clean recipe with its video, nutrition and a one-tap grocery list. Your recipes, your server, no subscription.**
 
+**🌍 Found a great recipe in a language you can't read?** Save it anyway. One tap turns the ingredients and steps into yours, and the video gets subtitles, in any of 18 languages. The original stays too.
+
 <div align="center">
 
 [✨ Features](#-features) • [📸 Screens](#-screens) • [📥 Install](#-install) • [⚙️ Settings](#%EF%B8%8F-settings) • [🏗️ How it works](#%EF%B8%8F-how-it-works) • [📖 Guide](https://github.com/ICHlMOKU/dishstash/wiki)
@@ -51,10 +53,12 @@
 | Feature | What it does |
 | --- | --- |
 | 📲 **Save from anywhere** | In Instagram, TikTok, YouTube, Facebook, Pinterest or your browser, tap Share → Dishstash. Or paste a link or recipe text, scan a cookbook page with the camera or from photos, or write a recipe yourself. |
+| 🌍 **Read it in your language** | A German döner, an Italian ragù, a Korean stew: a switch right above the ingredients and steps, such as **Deutsch \| English**, turns the whole recipe into yours. 18 languages. The original stays, and servings, units, groceries and hands-free cooking follow the language you read. |
+| 💬 **Subtitles for every video** | Tap **Subtitles** and read what's said in the video in any of 18 languages, in time with the picture. |
 | 💻 **In the browser too** | The whole app on a computer, tablet or iPhone, settings included. Open your server's address, and add it to the home screen: it opens without internet and timers ring with it closed. |
 | 🎬 **Videos kept** | The post's video is saved on your server and plays at the top of the recipe. What's said in it is written down and read together with the caption. |
 | ✨ **Smart import** | Ollama, Gemini, Claude or ChatGPT turn messy captions, videos (what's said and the words on the screen) and scanned pages into clean recipes, in the post's own language. Use one or several: the top one is asked first and the next takes over if it fails. |
-| 🌍 **Any language** | With an AI, any language. Without one, English, Spanish, French, German, Italian, Portuguese, Turkish and a few more. |
+| 🈯 **Saves from any language** | With an AI, any language. Without one, English, Spanish, French, German, Italian, Portuguese, Turkish and a few more. |
 | ⚖️ **Your units** | Amounts as written, metric or US, switched right on the recipe page. Servings scale up and down. |
 | 🥗 **Nutrition** | Calories, protein, carbs and fat per serving, from the USDA FoodData Central table built into the server (an AI weighs the ingredients). |
 | 👩‍🍳 **Cooking mode** | One step at a time in big type, and the screen stays on. |
@@ -62,7 +66,6 @@
 | 🎙️ **Hands-free** | Steps are read aloud in a natural voice while the phone listens: say "next", "back", "repeat", "ingredients" or "timer ten minutes" at any moment. |
 | 💬 **Ask while you cook** | "Can I use yogurt instead?" "How do I know it's done?" Tap **Ask**, or just say it: your AI answers with the recipe, your amounts and the step in front of it, and reads the answer aloud. |
 | 🧊 **What can I cook?** | Type what's at home and see which of your recipes fit, and what's missing. |
-| 🈯 **Translate** | Read a recipe in any of 18 languages, with a switch right above its ingredients and steps; the original stays. |
 | ❤️ **Favourites and notes** | Favourites, how often you cooked it, and your own notes, seen only by you. |
 | 📶 **Without internet** | Recipes and grocery lists open with no signal, and ticks are sent later. |
 | 🏷️ **Categories by themselves** | Each recipe lands in its own kind: rice, kebabs, pizza, breads, sauces, cakes and more, all in the Folders tab. Move a recipe with a tap if it's in the wrong one. |
@@ -72,7 +75,6 @@
 | 📅 **Plan my week** | Say what you feel like ("light on Monday, eating out Friday"), pick a diet or a time limit, and the week is filled from your own recipes, with dishes that share ingredients so you buy less. Swap what you don't like, then send the whole week to a grocery list. |
 | 🌙 **The evening before** | "Tonight, for tomorrow: soak the beans." The plan shows what has to be soaked, marinated or thawed, and a reminder comes in the evening, at your time. |
 | 🎬 **See a step in the video** | A **See it** button on the steps plays just that bit of the saved video, over and over, also while you cook. |
-| 💬 **Subtitles in your language** | A video in German, Italian or Korean? Tap **Subtitles** and read what's said in any of 18 languages, in time with the video. |
 | 💸 **Make it cheaper** | The AI suggests cheaper ingredient swaps; switch each on or off and apply. |
 | 🔗 **Share a recipe** | A link anyone can open; people with Dishstash can save it. |
 | 👥 **People and limits** | Add family and friends. Per person: AI uses per day, storage, and whether they can use your AI. Anyone can use their own AI keys instead. |
@@ -85,6 +87,10 @@
 ## 📸 Screens
 
 <img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/show/save.png" width="100%" alt="Share a post, get a recipe: from Instagram, TikTok, YouTube or a website, with its video">
+
+<br>
+
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/show/language.png" width="100%" alt="Any language, in yours: one tap turns a German recipe into English, with subtitles for the video too">
 
 <br>
 
@@ -222,4 +228,4 @@ The parts made by others (the credits above, and the open-source libraries and p
 <sub>Made with ❤️ and saffron by <a href="https://github.com/ICHlMOKU">Armin (ICHlMOKU)</a></sub>
 </div>
 
-<!-- gone through for 1.38.0 -->
+<!-- gone through for 1.39.0 -->

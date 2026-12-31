@@ -17,7 +17,7 @@ from urllib.parse import quote, urlparse
 import httpx
 from bs4 import BeautifulSoup
 
-from .. import db, logins, net, settings
+from .. import cancel, db, logins, net, settings
 from ..images import BROWSER_UA
 from . import ImportFailed
 
@@ -642,7 +642,7 @@ def transcribe(media: Path) -> str:
     try:
         model = _get_whisper()
         segments, info = model.transcribe(str(media), vad_filter=True, beam_size=1)
-        said = [(float(segment.start), float(segment.end), segment.text.strip()) for segment in segments]
+        said = [(float(segment.start), float(segment.end), segment.text.strip()) for segment in segments if not cancel.check()]
         text = " ".join(words for _, _, words in said)
         with _heard_lock:
             while len(_heard) >= 4:

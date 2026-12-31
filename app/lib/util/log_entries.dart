@@ -16,7 +16,7 @@ class LogEntry {
   /// Saving a recipe, rather than something else the server takes several steps for.
   bool get isSaving => head.task.startsWith('save-');
 
-  /// "saved", "done", "check", "already", "failed" or "working"; empty for a single line.
+  /// "saved", "done", "check", "already", "cancelled", "failed" or "working"; empty for a single line.
   String get result => !isTask
       ? ''
       : head.result.isEmpty

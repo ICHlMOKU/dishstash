@@ -21,10 +21,36 @@ class ImportJobsStrip extends StatelessWidget {
   }
 }
 
-class _JobCard extends StatelessWidget {
-  const _JobCard({required this.job});
+class _JobCard extends StatefulWidget {
+  _JobCard({required this.job}) : super(key: ValueKey(job.id));
 
   final ImportJob job;
+
+  @override
+  State<_JobCard> createState() => _JobCardState();
+}
+
+class _JobCardState extends State<_JobCard> {
+  bool _cancelling = false;
+
+  ImportJob get job => widget.job;
+
+  Future<void> _cancel() async {
+    final state = AppScope.read(context);
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _cancelling = true);
+    try {
+      final cancelled = await state.cancelJob(job);
+      final text = cancelled ? 'Cancelled. Nothing was saved.' : 'It was too late to cancel. You can delete the recipe.';
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(text), behavior: SnackBarBehavior.floating));
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _cancelling = false);
+    }
+  }
 
   String _label() {
     final input = job.input;
@@ -108,7 +134,13 @@ class _JobCard extends StatelessWidget {
                     }
                   },
                 ),
-              if (!job.busy)
+              if (job.busy)
+                TextButton(
+                  key: ValueKey('cancel-${job.id}'),
+                  onPressed: _cancelling ? null : _cancel,
+                  child: Text(_cancelling ? 'Cancelling…' : 'Cancel'),
+                )
+              else
                 IconButton(tooltip: 'Dismiss', icon: const Icon(Icons.close), onPressed: () => state.dismissJob(job)),
             ],
           ),

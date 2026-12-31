@@ -14,6 +14,7 @@ import { TimerBar } from './pages/timers.js';
 import { Invite, NewPassword, SaveShared, Setup, SignIn } from './pages/account.js';
 import { Install, Settings } from './pages/settings.js';
 import { Guide } from './pages/guide.js';
+import { opened, WhatsNew } from './pages/news.js';
 import { offline, sync, waiting } from './kept.js';
 import { apple, installed, log, secure } from './log.js';
 import { Avatar } from './pages/people.js';
@@ -101,13 +102,14 @@ function App() {
     const found = pattern.exec(where.pathname);
     if (found) { page = show(found[1], where.searchParams); at = menu; break; }
   }
-  return html`<${Shell} user=${now.user} at=${at}>${page || (where.pathname === '/save' ? null : html`<${Empty} icon="search" title="There's no page here" action=${html`<${Button} href="/">Go to your recipes</${Button}>`} />`)}</${Shell}><${SaveWindow} /><${TimerBar} /><${Toast} />`;
+  return html`<${Shell} user=${now.user} at=${at}>${page || (where.pathname === '/save' ? null : html`<${Empty} icon="search" title="There's no page here" action=${html`<${Button} href="/">Go to your recipes</${Button}>`} />`)}</${Shell}><${SaveWindow} />${where.pathname !== '/save' && html`<${WhatsNew} />`}<${TimerBar} /><${Toast} />`;
 }
 
 async function start() {
   failed.set(null);
   try {
     await loadSession();
+    opened();
   } catch (problem) {
     failed.set(problem instanceof Refused ? problem.message : 'Something went wrong while starting.');
   }

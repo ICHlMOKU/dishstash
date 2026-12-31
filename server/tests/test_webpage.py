@@ -150,6 +150,12 @@ def test_how_a_video_ran_is_counted_like_in_the_app():
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_whats_new_after_an_update():
+    done = subprocess.run(["node", str(SERVER / "tests" / "web" / "changelog.mjs")], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stdout[-3000:] + done.stderr[-3000:]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
 def test_the_log_is_put_together_like_in_the_app():
     done = subprocess.run(["node", str(SERVER / "tests" / "web" / "entries.mjs")], capture_output=True, text=True, timeout=60)
     assert done.returncode == 0, done.stdout[-3000:] + done.stderr[-3000:]

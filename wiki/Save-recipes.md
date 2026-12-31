@@ -1,6 +1,6 @@
 ## From another app
 
-In Instagram, TikTok, Facebook, YouTube, Pinterest or your browser, tap **Share → Dishstash**. The recipe is read on your server in the background; a card on the Recipes tab shows its progress, and the recipe opens when it's done.
+In Instagram, TikTok, Facebook, YouTube, Pinterest or your browser, tap **Share → Dishstash**. The recipe is read on your server in the background; a card on the Recipes tab shows its progress, and the recipe opens when it's done. Wrong link? Tap **Cancel** on the card: nothing is saved, and it doesn't count as an AI use.
 
 ## Finding recipes
 

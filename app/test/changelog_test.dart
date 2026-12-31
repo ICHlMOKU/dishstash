@@ -69,6 +69,19 @@ void main() {
     expect(changelogRuns('Unclosed **bold'), const [ChangelogRun('Unclosed '), ChangelogRun('bold')]);
   });
 
+  test('after an update: the versions since the one that was seen last', () {
+    final all = [for (var n = 9; n >= 1; n--) ChangelogVersion('1.$n.0', null, '', const [])];
+    List<String> since(String? seen, String now) => [for (final one in changesSince(all, seen, now)) one.version];
+    expect(since('1.8.0', '1.9.0'), ['1.9.0']);
+    expect(since('1.6.0', '1.9.0'), ['1.9.0', '1.8.0', '1.7.0']);
+    expect(since('1.1.0', '1.9.0'), ['1.9.0', '1.8.0', '1.7.0', '1.6.0', '1.5.0']);
+    expect(since(null, '1.9.0'), ['1.9.0']);
+    expect(since('0.1.0', '1.9.0'), ['1.9.0']);
+    expect(since('1.9.0', '1.9.0'), isEmpty);
+    expect(since('1.9.0', '1.7.0'), isEmpty, reason: 'an older one was put back');
+    expect(since('1.8.0', 'dev'), isEmpty);
+  });
+
   test('dates read the way people say them', () {
     expect(changelogDate(DateTime(2026, 12, 19)), '19 Dec 2026');
     expect(changelogDate(DateTime(2027, 1, 3)), '3 Jan 2027');

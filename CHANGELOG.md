@@ -3,6 +3,15 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.39.0] - 2026-12-31
+
+Update the server first, then the app on every phone.
+
+### Added
+- **Cancel** on a recipe that is being saved, in the app and on the web page. The download and the listening stop, nothing is kept, and
+  it doesn't count as an AI use.
+- **What's new shows by itself, once, after every update**, in the app and on the web page. It's also under Settings → About, as before.
+
 ## [1.38.0] - 2026-12-31
 
 From using it for real: a choppy video, a recipe in another language, and a log that didn't say why. And the four points of a sixth

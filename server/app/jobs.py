@@ -9,7 +9,7 @@ import secrets
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from . import ai, ai_providers, categories, db, diets, images, language, logbook, logins, moments, quota, settings, store, translate, videos
+from . import ai, ai_providers, cancel, categories, db, diets, images, language, logbook, logins, moments, quota, settings, store, translate, videos
 from .importers import ImportFailed, pipeline
 
 log = logging.getLogger("dishstash.jobs")
@@ -51,6 +51,7 @@ class Busy(Exception):
 def start(user_id: int, kind: str, label: str, payload, folder_id: int | None = None) -> str:
     with db.transaction():  # counted and added in one go, so many sent at once can't all get in
         job_id = _add(user_id, kind, label, folder_id)
+        cancel.expect(job_id)
     _executor.submit(db.belonging(_run), job_id, user_id, kind, payload, folder_id)
     return job_id
 
@@ -72,6 +73,15 @@ def _add(user_id: int, kind: str, label: str, folder_id: int | None) -> str:
         (job_id, user_id, kind, label[:500], folder_id, stamp, stamp),
     )
     return job_id
+
+
+def stop(job_id: str, user_id: int) -> bool:
+    """Cancels an import that is waiting or going on. False when it isn't: it ended, or its recipe is saved already."""
+    # the recipe and its number here are written in one go, so it's either cancelled or saved, never both
+    gone = db.execute("DELETE FROM jobs WHERE id = ? AND user_id = ? AND status IN ('queued', 'working') AND recipe_id IS NULL", (job_id, user_id)).rowcount
+    if gone:
+        cancel.ask(job_id)
+    return bool(gone)
 
 
 KIND_WORDS = {"url": "a link", "text": "pasted text", "photo": "photos"}
@@ -104,7 +114,11 @@ def _what_came_out(recipe) -> str:
 
 def _run(job_id: str, user_id: int, kind: str, payload, folder_id: int | None) -> None:
     with logbook.task(f"save-{job_id}"), logbook.timing():
-        _save(job_id, user_id, kind, payload, folder_id)
+        cancel.begin(job_id)
+        try:
+            _save(job_id, user_id, kind, payload, folder_id)
+        finally:
+            cancel.end(job_id)
 
 
 def _save(job_id: str, user_id: int, kind: str, payload, folder_id: int | None) -> None:
@@ -112,12 +126,19 @@ def _save(job_id: str, user_id: int, kind: str, payload, folder_id: int | None) 
     label = payload if kind == "url" else KIND_WORDS.get(kind, kind)
     started = time.monotonic()
     link = f"\n{str(label)[:200]}" if kind == "url" else ""
+    if cancel.was_asked(job_id):  # while it waited its turn
+        log.info("%s cancelled saving %s before it began%s", who, KIND_WORDS.get(kind, kind), link, extra={"result": "cancelled"})
+        return
     log.info("Saving %s for %s%s", KIND_WORDS.get(kind, kind), who, link)
     # the importing person's AI: their own keys, the server's, or none when the admin turned it off for them
     with ai_providers.acting_for(user_id), logins.acting_for(user_id):
         _work(job_id, user_id, kind, payload, folder_id)
     row = db.one("SELECT status, message, recipe_id FROM jobs WHERE id = ?", (job_id,))
     if row is None:
+        if cancel.was_asked(job_id):
+            log.info("%s cancelled saving %s\nNothing was saved%s\n%s", who, KIND_WORDS.get(kind, kind), link,
+                     logbook.took(time.monotonic() - started), extra={"result": "cancelled"})
+        db.reset_connection()
         return
     if row["status"] == "failed":
         log.warning("Couldn't save %s for %s\n%s%s\n%s", KIND_WORDS.get(kind, kind), who, row["message"], link,
@@ -165,6 +186,9 @@ def _work(job_id: str, user_id: int, kind: str, payload, folder_id: int | None) 
         else:
             raise ImportFailed("Unknown import type.")
         recipe = store.storable(recipe)
+        if cancel.was_asked(job_id):
+            videos.delete(recipe.get("video"))
+            cancel.check()
 
         existing = _saved(user_id, recipe)
         if existing:
@@ -177,10 +201,13 @@ def _work(job_id: str, user_id: int, kind: str, payload, folder_id: int | None) 
                     image = images.download(recipe["image_url"], referer=recipe.get("source_url") or None)
             with db.transaction():  # the same link shared twice, read at the same time, is one recipe
                 if db.one("SELECT 1 FROM jobs WHERE id = ? AND user_id = ? AND status = 'working'", (job_id, user_id)) is None:
+                    cancel.check()
                     # a backup was put back meanwhile: this number can be somebody else's account in it
                     raise ImportFailed("A backup was restored while this was importing. Try again.")
                 existing = _saved(user_id, recipe)
                 recipe_id = None if existing else store.insert_recipe(user_id, recipe, image)
+                if recipe_id:
+                    db.execute("UPDATE jobs SET recipe_id = ? WHERE id = ?", (recipe_id, job_id))  # too late to cancel now
             saved = not existing
         except BaseException:
             videos.delete(recipe.get("video"))
@@ -207,6 +234,8 @@ def _work(job_id: str, user_id: int, kind: str, payload, folder_id: int | None) 
                 if path is not None:
                     path.unlink(missing_ok=True)
         raise
+    except cancel.Cancelled:
+        pass  # what was fetched is deleted already
     except ImportFailed as exc:
         _set(job_id, status="failed", message=str(exc))
     except Exception as exc:  # anything unexpected still ends the job cleanly

@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import re
 
-from .. import adverts, ai, ai_providers, logbook, misheard, quota, screen, settings, videos
+from .. import adverts, ai, ai_providers, cancel, logbook, misheard, quota, screen, settings, videos
 from ..parts import DONE_HEADING, SPOKEN_HEADING, WRITTEN_HEADING
 from ..text_parser import find_urls, has_recipe, parse_text
 from . import ImportFailed, ocr, social, web
@@ -42,6 +42,7 @@ def _ai_on() -> bool:
 
 def _structure(text: str, hint: str = "", title_hint: str | None = None) -> dict | None:
     """Use the AI when it's set up; otherwise (or if it fails) read the text with simple rules."""
+    cancel.check()
     text = misheard.put_right(text)
     answered = failed = False
     if _ai_on():
@@ -129,6 +130,7 @@ def import_social(url: str, platform: str) -> dict:
         PLATFORM_NAMES.get(platform, platform), post.url, len(post.caption or ""),
         ("video link found" if post.video_url else "video") if post.is_video else "no video",
     )
+    cancel.check()
     if post.is_video and not quota.videos_ok():
         quota.note("Saved without its video: the storage limit is reached.")
         video = None
