@@ -326,7 +326,8 @@ void main() {
       left.add(tick['item'] as int);
       return TickSent.done;
     });
-    expect((left, kept.waiting.value), ([1, 3], 0));
+    expect(left, [1, 3]);
+    expect(kept.waiting.value, 0);
     await kept.clear();
   });
 
@@ -642,7 +643,8 @@ Future<void> _day(int seed, Directory folder, void Function(DateTime) setTime) a
         final there = saved.waiting.value;
         await stop(saved);
         if (there == kept.waiting.value) wanted.updateAll((_, pick) => (checked: pick.checked, unsaved: false));
-      } else {
+      } else if (File('${folder.path}/ticks.json') case final file when file.existsSync() && file.readAsStringSync().contains('"device":"')) {
+        // a phone that never could save anything has another name each time it's opened, so late ones can't be told apart
         story.add('full');
         inTheWay.createSync();
       }
