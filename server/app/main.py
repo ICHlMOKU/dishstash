@@ -269,6 +269,8 @@ def privacy():
         "admin or the person chose, to be read, translated or read aloud, or to answer a question about it.</li>"
         "<li>When cloud storage is connected, recipe photos and videos (and, for the server's storage, its backups) "
         "go to that storage.</li>"
+        "<li>To see whether there is a newer Dishstash, this server asks GitHub for the newest version when its admin opens Dishstash "
+        "(the admin can switch that off), and the Android app downloads its update from GitHub. Nothing about you is sent along.</li>"
         "</ul>"
         "<p>Hands-free cooking uses the microphone only while it is switched on. The phone's or browser's own speech "
         "recognition does the listening (a browser may send the sound to its maker for that); Dishstash records nothing "

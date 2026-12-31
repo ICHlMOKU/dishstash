@@ -173,7 +173,8 @@ class AppUpdate extends ChangeNotifier {
       final whole = answer.contentLength ?? 0;
       var got = 0;
       await for (final bytes in answer.stream.timeout(const Duration(seconds: 60))) {
-        if (got == 0 && (bytes.length < 2 || bytes[0] != 0x50 || bytes[1] != 0x4B)) throw _Wrong("What came back isn't the app. Are you on a Wi-Fi with a sign-in page?");
+        if (bytes.isEmpty) continue;
+        if (got == 0 && bytes.first != 0x50) throw _Wrong("What came back isn't the app. Are you on a Wi-Fi with a sign-in page?");
         out.add(bytes);
         got += bytes.length;
         final now = whole > 0 ? got / whole : 0.0;

@@ -77,7 +77,7 @@ void main() {
     expect(urls, isEmpty, reason: 'nothing is fetched before a tap');
     await update.start();
     expect(urls, ['https://github.com/ICHlMOKU/dishstash/releases/download/v1.42.0/Dishstash-1.42.0.apk']);
-    expect((asked, update.step), (['installUpdate Dishstash-1.42.0.apk'], UpdateStep.installing));
+    expect([asked.single, update.step], ['installUpdate Dishstash-1.42.0.apk', UpdateStep.installing]);
     expect(File('${folder.path}/update/Dishstash-1.42.0.apk').readAsBytesSync(), apk);
   });
 
@@ -86,7 +86,7 @@ void main() {
     final update = app([good()]);
     await update.serverHas('1.42.0');
     await update.start();
-    expect((asked, update.step), (<String>[], UpdateStep.allow));
+    expect([asked.length, update.step], [0, UpdateStep.allow]);
     await update.start();
     expect(asked, ['allow']);
     await update.cameBack();
@@ -113,7 +113,7 @@ void main() {
     }
     expect(asked, isEmpty);
     await update.start();
-    expect((update.problem, asked), ('', ['installUpdate Dishstash-1.42.0.apk']));
+    expect([update.problem, asked.single], ['', 'installUpdate Dishstash-1.42.0.apk']);
   });
 
   test('by itself: only when that was picked, on Wi-Fi, allowed, and after the app was left', () async {
@@ -121,7 +121,7 @@ void main() {
     final update = app([good(), good()], urls);
     await update.serverHas('1.42.0');
     await update.left();
-    expect((urls, asked), (<String>[], <String>[]), reason: 'not picked');
+    expect([...urls, ...asked], isEmpty, reason: 'not picked');
     await update.setByItself(true);
     NetworkWatch.onWifi = false;
     await update.serverHas('1.42.0');
@@ -133,7 +133,7 @@ void main() {
     allowed = true;
     await update.serverHas('1.42.0');
     await update.serverHas('1.42.0');
-    expect((urls.length, asked), (1, <String>[]), reason: 'fetched once, and not installed under your hands');
+    expect([urls.length, asked.length], [1, 0], reason: 'fetched once, and not installed under your hands');
     needsTap = true;
     await update.left();
     expect(asked, isEmpty, reason: 'this phone wants a tap');
