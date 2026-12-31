@@ -19,12 +19,13 @@ class UpdateCard extends StatelessWidget {
         final theme = Theme.of(context);
         final small = theme.textTheme.bodySmall;
         final busy = update.step == UpdateStep.loading || update.step == UpdateStep.installing;
-        return Container(
+        return Card(
           key: const ValueKey('update-card'),
           margin: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-          decoration: BoxDecoration(color: theme.colorScheme.primaryContainer, borderRadius: BorderRadius.circular(18)),
-          child: Column(
+          color: theme.colorScheme.primaryContainer,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+            child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text('Dishstash ${update.version} is ready', style: theme.textTheme.titleMedium),
@@ -65,6 +66,7 @@ class UpdateCard extends StatelessWidget {
               ],
               UpdateSwitch(update: update),
             ],
+          ),
           ),
         );
       },
