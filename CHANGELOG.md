@@ -3,6 +3,16 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.41.1] - 2027-01-01
+
+Update the server first; the app then offers the same version by itself.
+
+### Fixed
+- **Diets of recipes in another language.** Dishstash knew its foods in English and left a German or Spanish recipe to the AI's guess, so
+  a doner of beef, spices and one onion wasn't keto. It now goes by what each ingredient is in English, and works out your saved recipes
+  again when the server starts. Diets you picked yourself stay.
+- A big recipe counted as one serving is no longer refused as keto when its carbs are next to nothing beside the meat.
+
 ## [1.41.0] - 2026-12-31
 
 Update the server first. This version of the app has to be installed by hand once more; from then on it can update itself.

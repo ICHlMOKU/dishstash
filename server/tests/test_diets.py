@@ -221,3 +221,95 @@ def test_older_ai_answers_are_asked_again_when_there_are_more_diets(clients, mon
     row = db.one("SELECT diets, diets_from FROM recipes WHERE id = ?", (recipe,))
     assert row["diets_from"] == "unclear" and "vegan" in json.loads(row["diets"])  # kept until there's a new answer
     assert settings.get("diets_known") == ",".join(diets.NAMES)
+
+
+# as saved on 31 Dec 2026: only "gluten free" and the like, although it is meat with one onion
+DONER = ["750 gr Rindfleisch aus der Keule", "550 gr Rinderhackfleisch", "54 g Salz", "20 g Paprika", "3 g Oregano", "2 g Pfeffer",
+         "2-4 g Kreuzkümmel", "1 Zwiebel"]
+IN_ENGLISH = ["750 gr beef from the leg", "550 gr ground beef", "54 g salt", "20 g paprika", "3 g oregano", "2 g pepper", "2-4 g cumin", "1 onion"]
+STEPS = ["Das Fleisch in dünne Scheiben schneiden und mit den Gewürzen mischen.", "Auf den Spieß stecken und für 2 Stunden grillen."]
+MEATY = {"keto_carnivore", "keto", "low_carb", "paleo", "gluten_free", "dairy_free"}
+
+
+def test_a_recipe_in_another_language_is_judged_by_what_it_is_in_english():
+    def judged(lines, meant, estimate=None):
+        return set(diets.work_out([{"text": line} for line in lines], estimate, [], "Döner", "kebab", dict(zip(lines, meant)))[0])
+
+    assert MEATY <= judged(DONER, IN_ENGLISH) and "carnivore" not in judged(DONER, IN_ENGLISH)
+    # the whole spit as one serving has more than 10 g of carbs, which is next to nothing of its calories
+    assert MEATY | {"high_protein"} <= judged(DONER, IN_ENGLISH, numbers(16, 5, 270, matched=8, total=8, kcal=2700))
+    # "Paprika" can be the vegetable, and five onions are more than a little
+    assert "keto_carnivore" not in judged(["500 g Rind", "3 rote Paprika"], ["500 g beef", "3 red bell peppers"])
+    assert "keto_carnivore" not in judged(["500 g Rind", "5 Zwiebeln"], ["500 g beef", "5 onions"])
+    assert "nut_free" not in judged(["500 g Rind", "50 g Haselnüsse"], ["500 g beef", "50 g hazelnuts"])
+    assert "keto" not in judged(["500 g Rind", "300 g Kartoffeln"], ["500 g beef", "300 g potatoes"])
+
+
+def test_the_translation_and_the_nutrition_say_what_the_ingredients_are(clients, monkeypatch):  # noqa: F811
+    owner, _ = clients
+    recipe = owner.post("/api/recipes", json={"title": "Döner", "category": "kebab", "ingredients": DONER, "steps": STEPS}).json()["id"]
+    db.execute("UPDATE recipes SET diets_ai = '[\"gluten_free\"]' WHERE id = ?", (recipe,))
+    diets.refresh(recipe)
+    assert owner.get(f"/api/recipes/{recipe}").json()["diets"] == ["gluten_free"]
+
+    lines = [*IN_ENGLISH, "Slice the meat.", "Grill it."]
+    monkeypatch.setattr(ai, "_chat", lambda *_, **__: {"title": "Doner", "description": "", "notes": "", "lines": [
+        {"number": i, "text": line} for i, line in enumerate(lines, start=1)]})
+    settings.put("ollama_url", "http://ollama.local:11434")
+    settings.put("ollama_model", "gemma3:4b")
+    try:
+        assert owner.post(f"/api/recipes/{recipe}/translate", json={"language": "en"}).status_code == 200
+    finally:
+        settings.put("ollama_url", "")
+        settings.put("ollama_model", "")
+    now = owner.get(f"/api/recipes/{recipe}").json()
+    assert MEATY <= set(now["diets"]) and now["diets_from"] == "rules"
+
+    db.execute("DELETE FROM recipe_translations WHERE recipe_id = ?", (recipe,))
+    names = ["beef leg raw", "ground beef raw", "table salt", "paprika powder", "oregano dried", "black pepper", "cumin seed", "onion raw"]
+    estimate = {**numbers(4, 1, 65, matched=6, total=8, kcal=675), "items": [{"text": t, "name": n, "food": ""} for t, n in zip(DONER, names)]}
+    db.execute("UPDATE recipes SET nutrition_estimate = ? WHERE id = ?", (json.dumps(estimate), recipe))
+    diets.refresh(recipe)
+    assert MEATY <= set(owner.get(f"/api/recipes/{recipe}").json()["diets"])
+
+
+def test_the_ai_is_asked_once_what_foreign_ingredients_are(clients, monkeypatch):  # noqa: F811
+    owner, _ = clients
+    recipe = owner.post("/api/recipes", json={"title": "Döner", "category": "kebab", "ingredients": DONER, "steps": STEPS}).json()["id"]
+    english = owner.post("/api/recipes", json={"title": "Stew", "category": "stew", "ingredients": ["500g beef", "2 tbsp gochujang", "1 onion"],
+                                               "steps": ["Heat the oil in a pot and add the beef.", "Mix with the salt and cook for 60 minutes."]}).json()["id"]
+    db.execute("UPDATE recipes SET diets_ai = '[]' WHERE id IN (?, ?)", (recipe, english))
+    asked = []
+
+    def answer(prompt, schema, timeout=0):
+        asked.append(prompt)
+        found = []
+        for line in prompt.split("RECIPES:")[1].splitlines():
+            if line.strip():
+                foods = [{"line": i, "english": said} for i, said in enumerate([said for said in IN_ENGLISH if "oregano" not in said and "paprika" not in said], start=1)]
+                found.append({"number": int(line.split(".")[0]), "category": "other", "diets": [], "foods": foods if "Zwiebel" in line else []})
+        return {"recipes": found}
+
+    monkeypatch.setattr(ai, "_chat", answer)
+    settings.put("ollama_url", "http://ollama.local:11434")
+    settings.put("ollama_model", "gemma3:4b")
+    try:
+        categories.sort_saved()
+        now = owner.get(f"/api/recipes/{recipe}").json()
+        assert MEATY <= set(now["diets"]) and now["diets_from"] == "rules"
+        assert owner.get(f"/api/recipes/{english}").json()["diets_from"] == "ai"  # in English there is nothing to say in English
+        line = next(line for p in asked for line in p.splitlines() if "Rinderhack" in line)
+        assert "IN ENGLISH: 1) 750 gr Rindfleisch aus der Keule 2)" in line and "20 g Paprika" not in line.split("IN ENGLISH: ")[1]
+        copy = owner.post(f"/api/recipes/{recipe}/copy").json()["id"]
+        assert MEATY <= set(owner.get(f"/api/recipes/{copy}").json()["diets"])
+        # an AI that leaves the foods out isn't asked about them at every start
+        db.execute("UPDATE recipes SET diets_foods = NULL WHERE id = ?", (recipe,))
+        monkeypatch.setattr(ai, "_chat", lambda prompt, *_, **__: asked.append(prompt) or {"recipes": [{"number": 1, "category": "other", "diets": ["gluten_free"]}]})
+        categories.sort_saved()
+        assert owner.get(f"/api/recipes/{recipe}").json()["diets_from"] == "ai"
+        asked.clear()
+        categories.sort_saved()
+        assert not any("Rinderhack" in p for p in asked)
+    finally:
+        settings.put("ollama_url", "")
+        settings.put("ollama_model", "")

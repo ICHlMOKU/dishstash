@@ -119,7 +119,7 @@ def create_recipe(data: dict = Body(...), user=Depends(auth.current_user)):
     # its photo and video are this server's own files, which only an upload or an import adds
     data = {**{key: value for key, value in data.items() if key not in ("video", "image")}, "source_kind": data.get("source_kind") or "manual",
             "category_from": "you" if isinstance(kind, str) and kind in categories.NAMES else "",
-            "diets": None, "diets_from": "", "diets_ai": None}
+            "diets": None, "diets_from": "", "diets_ai": None, "diets_foods": None}
     recipe_id = store.insert_recipe(user["id"], data)
     row = db.one("SELECT title, ingredients, steps FROM recipes WHERE id = ?", (recipe_id,))
     log.info("%s wrote a new recipe: \"%s\" (recipe %s)\n%s ingredients · %s steps", user["display_name"], row["title"], recipe_id,

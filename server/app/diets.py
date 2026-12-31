@@ -3,7 +3,8 @@
 Unlike a category there can be several. What decides, in this order:
 1. What the person picked, which nothing changes afterwards.
 2. The ingredients: every food this file knows says what it is (meat, dairy, gluten, starch…). When every line is known
-   that settles it, without an AI.
+   that settles it, without an AI. It knows them in English and Persian; a line in another language counts as what it is
+   in English: in the recipe's translation, in what the AI called it for the nutrition, or as the AI is asked for it.
 3. With lines it doesn't know, the AI's answer, but never against a line it does know: a recipe with chicken isn't
    vegetarian, whatever the AI said.
 Carbs and protein come from the nutrition estimate once there is one, as amounts matter: a teaspoon of sugar in a pot
@@ -15,7 +16,7 @@ from __future__ import annotations
 import json
 import re
 
-from . import db, fridge
+from . import db, fridge, language
 
 NAMES = {
     "carnivore": "Carnivore", "keto_carnivore": "Keto carnivore", "keto": "Keto", "low_carb": "Low carb", "low_calorie": "Low calorie",
@@ -33,6 +34,8 @@ _NO_MEAL = {"bread", "sauce", "dessert", "drink", "pickle", "snack"}
 # With flour, sugar or rice in it, few grams can just mean a small piece (one garlic bread ball has 10 g), so there the
 # carbs may also only be this share of the calories.
 KETO_SHARE = 0.10
+# Without any of those, this small a share is keto however big a serving is: a whole kebab counted as one serving.
+TINY_SHARE = 0.05
 LOW_SHARE = 0.26
 
 # These are made of dough, pasta or rice. With none among the ingredients the recipe came in without it (seen 27 Dec: a
@@ -218,14 +221,14 @@ _NUMBER = re.compile(r"(\d+(?:[.,]\d+)?)?\s*([½¼¾⅓⅔])?(?:\s*/\s*(\d+))?")
 _PARTS = {"½": .5, "¼": .25, "¾": .75, "⅓": .33, "⅔": .67}
 
 
-def _is_little(line: str) -> bool:
+def _is_little(line: str, english: str = "") -> bool:
     low = line.lower().replace("\u200c", " ").translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")).strip()
     found = _NUMBER.match(low)
     whole, part, under = found.groups()
     if not whole and not part:
         return True
     much = float((whole or "0").replace(",", ".")) / (float(under) or 1 if under else 1) + _PARTS.get(part, 0)
-    rest, plain = low[found.end():].strip(), fridge._plain(line)
+    rest, plain = low[found.end():].strip(), fridge._plain(f"{line} {english}")
     if re.match(r"(?:kg|kilo|کیلو)", rest):
         much, rest = much * 1000, "g"
     if re.match(r"(?:g|gr|gram|grams|ml|گرم)\b", rest):
@@ -235,10 +238,11 @@ def _is_little(line: str) -> bool:
     return much <= 3 or not _COUNTED.search(plain)
 
 
-def _only_seasoned(lines: list[str], kinds: list[str | None]) -> bool:
+def _only_seasoned(lines: list[str], kinds: list[str | None], english: list[str]) -> bool:
     """Every plant food in it is there for the taste, and there's only a little of it."""
-    for line, kind in zip(lines, kinds):
-        if "p" in (kind or "") and not (_is_little(line) and "p" not in (what_is(_SEASONING.sub(" ", _text([line]))) or "")):
+    for line, kind, meant in zip(lines, kinds, english):
+        others = [what_is(_SEASONING.sub(" ", _text([said]))) or "" for said in (line, meant)]
+        if "p" in (kind or "") and not (_is_little(line, meant) and "p" not in "".join(others)):
             return False
     return True
 
@@ -329,26 +333,36 @@ def _counted_all(estimate: dict) -> bool:
     return bool(items) and all(item.get("food") or what_is(str(item.get("text") or "")) == "" for item in items)
 
 
+def _kind(line: str, english: str) -> str | None:
+    """What a line is, by its own words and by its English ones: "rote Paprika" sounds like the spice and is a pepper."""
+    found = [kind for kind in (what_is(line), what_is(english) if english else None) if kind is not None]
+    return "".join(sorted(set("".join(found)))) if found else None
+
+
 def work_out(ingredients: list[dict], estimate: dict | None, said: list[str] | None, title: str = "",
-             category: str = "") -> tuple[list[str], str]:
-    """The diets, and what they rest on: "rules", "ai", or "unclear" while an AI could still tell more."""
+             category: str = "", english: dict[str, str] | None = None) -> tuple[list[str], str]:
+    """The diets, and what they rest on: "rules", "ai", or "unclear" while an AI could still tell more. [english]: what
+    ingredient lines in another language say in English."""
     lines = [str(item.get("text", "")).strip() for item in ingredients if isinstance(item, dict)]
     lines = [line for line in lines if line]
     if not lines:
         return [], "rules"
-    kinds = [what_is(line) for line in lines]
+    meant = [(english or {}).get(line, "") for line in lines]
+    kinds = [_kind(line, other) for line, other in zip(lines, meant)]
+    in_english = [other or line for line, other in zip(lines, meant)]
+    both = lines + [other for other in meant if other]
     clear = all(kind is not None for kind in kinds)
     has = set("".join(kind or "" for kind in kinds))
-    mediterranean, could_be = _mediterranean(lines)
-    everything = _text([title, *lines])
+    mediterranean, could_be = _mediterranean(in_english)
+    everything = _text([title, *both])
     allowed = {
         "carnivore": not has & set("pcgh") and bool(has & set("mfe")),
-        "keto_carnivore": not has & set("cgh") and bool(has & set("mfe")) and category not in _NO_MEAL and _only_seasoned(lines, kinds),
+        "keto_carnivore": not has & set("cgh") and bool(has & set("mfe")) and category not in _NO_MEAL and _only_seasoned(lines, kinds, meant),
         "keto": "c" not in has,
         "low_carb": "c" not in has,
         "low_calorie": False,
         "high_protein": False,
-        "paleo": not has & set("dg") and _none_of(_NOT_PALEO, _PALEO, _text(lines)),
+        "paleo": not has & set("dg") and _none_of(_NOT_PALEO, _PALEO, _text(both)),
         "mediterranean": mediterranean,
         "pescatarian": "m" not in has,
         "vegetarian": not has & set("mf"),
@@ -377,14 +391,14 @@ def work_out(ingredients: list[dict], estimate: dict | None, said: list[str] | N
         else:
             share = carbs * 4 / calories if calories > 0 else 1.0
             starchy = "c" in has or not clear
-            for name, ok in (("keto", carbs <= KETO_CARBS and (not starchy or share <= KETO_SHARE)),
+            for name, ok in (("keto", share <= KETO_SHARE and carbs <= KETO_CARBS if starchy else carbs <= KETO_CARBS or share <= TINY_SHARE),
                              ("low_carb", carbs <= LOW_CARBS and (not starchy or share <= LOW_SHARE)),
                              ("low_calorie", 0 < calories <= FEW_CALORIES and category not in _NO_MEAL),
                              ("high_protein", protein >= MUCH_PROTEIN)):
                 fits.discard(name)
                 if ok:
                     fits.add(name)
-    if category in _DOUGH and not has & set("cg") and not _INSTEAD.search(f"{title} {' '.join(lines)}".lower().replace("\u200c", " ")):
+    if category in _DOUGH and not has & set("cg") and not _INSTEAD.search(f"{title} {' '.join(both)}".lower().replace("\u200c", " ")):
         fits -= {"keto", "low_carb", "gluten_free", "carnivore", "keto_carnivore", "paleo", "low_calorie"}
     if category in _DOUGH | {"dessert"} and not has & set("cg"):
         fits -= {"egg_free", "nut_free"}  # nor about what else was in it
@@ -408,15 +422,48 @@ def _json(text, default):
         return default
 
 
+def _in_english(row) -> dict[str, str]:
+    """What this recipe's ingredient lines say in English, as far as anything here tells."""
+    from . import translate  # which itself needs the AI, and that the diets
+
+    found = {}
+    for item in (_json(row["nutrition_estimate"], None) or {}).get("items") or []:
+        if isinstance(item, dict) and item.get("name"):
+            found[str(item.get("text") or "")] = str(item["name"])
+    found.update({line: said for line, said in _asked(row).items() if said})
+    if kept := translate.saved(row, "en"):
+        for line, said in zip(_json(row["ingredients"], []), kept.get("ingredients") or []):
+            found[str(line.get("text", "")).strip()] = str(said.get("text") or "")
+    return found
+
+
+def _asked(row) -> dict[str, str]:
+    kept = _json(row["diets_foods"], {})
+    return {str(line): str(said) for line, said in kept.items()} if isinstance(kept, dict) else {}
+
+
+def unknown(row, english: dict[str, str] | None = None) -> list[str]:
+    """The ingredient lines of a recipe in another language that this file can't place: the AI is asked what they are."""
+    lines = [str(item.get("text", "")).strip() for item in _json(row["ingredients"], []) if isinstance(item, dict)]
+    lines = [line for line in lines if line]
+    english = _in_english(row) if english is None else english
+    found = [line for line in lines if _kind(line, english.get(line, "")) is None]
+    written = language.of(row)
+    return found if written not in ("", "en") or (not written and len(found) * 2 > len(lines)) else []
+
+
 def refresh(recipe_id: int, forget_ai: bool = False) -> None:
     """Works a recipe's diets out again, after its ingredients or nutrition changed. [forget_ai]: what the AI said was
     about other ingredients."""
-    row = db.one("SELECT title, category, ingredients, nutrition_estimate, diets_ai, diets_from FROM recipes WHERE id = ?", (recipe_id,))
+    row = db.one("SELECT * FROM recipes WHERE id = ?", (recipe_id,))
     if row is None or row["diets_from"] == "you":
         return
     said = None if forget_ai or row["diets_ai"] is None else valid(row["diets_ai"])
+    english = _in_english(row)
     diets, how = work_out(_json(row["ingredients"], []), _json(row["nutrition_estimate"], None), said,
-                          row["title"], row["category"])
+                          row["title"], row["category"], english)
+    if how == "ai" and set(unknown(row, english)) - set(_asked(row)):
+        how = "unclear"  # it said which diets, not yet what the lines are, and that tells better
     db.execute("UPDATE recipes SET diets = ?, diets_from = ?, diets_ai = ? WHERE id = ? AND diets_from != 'you'",
                (json.dumps(diets), how, None if said is None else json.dumps(said), recipe_id))
 

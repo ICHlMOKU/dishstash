@@ -65,7 +65,7 @@ def test_per_serving_numbers_come_from_the_table_times_the_grams(small_table, mo
     assert estimate["per_serving"]["carbs"] == pytest.approx(150 * 9.34 / 100 / 2, abs=0.1)
     assert estimate["daily_percent"] == 23
     assert estimate["matched"] == 3 and estimate["total"] == 4
-    assert estimate["items"][0] == {"text": "سینه مرغ نیم کیلو", "food": "Chicken, broilers or fryers, breast, meat only, raw", "grams": 500, "kcal": 600}
+    assert estimate["items"][0] == {"text": "سینه مرغ نیم کیلو", "name": "chicken breast raw", "food": "Chicken, broilers or fryers, breast, meat only, raw", "grams": 500, "kcal": 600}
     assert estimate["items"][3]["food"] == ""  # not in the table: left out rather than guessed
     assert "Onions, raw" in chat.pick_prompt and "1. سینه مرغ نیم کیلو" in chat.weigh_prompt
 

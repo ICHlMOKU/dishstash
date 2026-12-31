@@ -248,13 +248,14 @@ def insert_recipe(user_id: int, data: dict, image: str | None = None) -> int:
     with db.transaction():  # all of it, or nothing
         cursor = db.execute(
             "INSERT INTO recipes (id, owner_id, title, description, image, video, source_url, source_kind, author, servings, "
-            "yields_text, prep_minutes, cook_minutes, total_minutes, ingredients, steps, nutrition, notes, category, category_from, diets, diets_from, diets_ai, created_at, updated_at) "
+            "yields_text, prep_minutes, cook_minutes, total_minutes, ingredients, steps, nutrition, notes, category, category_from, diets, diets_from, diets_ai, diets_foods, created_at, updated_at) "
             f"VALUES ({db.next_id('recipes')}, :owner, :title, :description, :image, :video, :source_url, :source_kind, :author, :servings, :yields_text, "
-            ":prep_minutes, :cook_minutes, :total_minutes, :ingredients, :steps, :nutrition, :notes, :category, :category_from, :diets, :diets_from, :diets_ai, :stamp, :stamp)",
+            ":prep_minutes, :cook_minutes, :total_minutes, :ingredients, :steps, :nutrition, :notes, :category, :category_from, :diets, :diets_from, :diets_ai, :diets_foods, :stamp, :stamp)",
             {**values, "owner": user_id, "image": image, "video": video, "stamp": stamp,
              "category": kind, "category_from": how,
              "diets": json.dumps(diets.valid(data.get("diets")) if picked else []), "diets_from": "you" if picked else "",
-             "diets_ai": None if said is None else json.dumps(diets.valid(said))},
+             "diets_ai": None if said is None else json.dumps(diets.valid(said)),
+             "diets_foods": foods if isinstance(foods := data.get("diets_foods"), str) else None},  # a copy keeps what its lines are
         )
         diets.refresh(int(cursor.lastrowid))
         cloud.queue("images", image, user_id)

@@ -492,7 +492,8 @@ def bring_up_to_date(c: sqlite3.Connection) -> None:
     if "category_from" not in columns:
         c.execute("ALTER TABLE recipes ADD COLUMN category_from TEXT NOT NULL DEFAULT ''")
     # which diets it fits (a list), what that rests on, and what the AI said about it (empty: not asked)
-    for column, kind in (("diets", "TEXT NOT NULL DEFAULT '[]'"), ("diets_from", "TEXT NOT NULL DEFAULT ''"), ("diets_ai", "TEXT")):
+    for column, kind in (("diets", "TEXT NOT NULL DEFAULT '[]'"), ("diets_from", "TEXT NOT NULL DEFAULT ''"), ("diets_ai", "TEXT"),
+                         ("diets_foods", "TEXT")):  # what ingredient lines in another language are in English, as the AI said
         if column not in columns:
             c.execute(f"ALTER TABLE recipes ADD COLUMN {column} {kind}")
     # where in its video each step is (moments.py)

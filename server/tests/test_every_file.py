@@ -82,7 +82,7 @@ OURS = {
                  "diets_ai": ["vegan"], "author": "Sam", "servings": 4, "yields_text": "", "prep_minutes": 5, "cook_minutes": 10, "total_minutes": 15,
                  "ingredients": [{"text": "1 cup lentils", "group": "Soup"}], "steps": [{"text": "Boil.", "group": None}], "nutrition": {"Calories": "200"},
                  "nutrition_estimate": {"per_serving": {"kcal": 200, "protein": 9.5, "fat": 1, "carbs": 30, "fiber": 5, "sugar": 2, "sodium": 100}, "servings": 4, "daily_percent": 10, "matched": 1, "total": 1,
-                                        "items": [{"text": "1 cup lentils", "food": "Lentils, raw", "grams": 192, "kcal": 676}], "source": "USDA", "made_at": "2026-12-01T00:00:00Z"},
+                                        "items": [{"text": "1 cup lentils", "name": "lentils raw", "food": "Lentils, raw", "grams": 192, "kcal": 676}], "source": "USDA", "made_at": "2026-12-01T00:00:00Z"},
                  "notes": "Salt it", "image": "images/a.jpg", "video": "videos/a.mp4", "mine": {"favourite": True, "my_note": "Yum", "cooked_at": ["2026-12-01T18:00:00Z"]}},
                 {"title": "The other one", "ingredients": ["1 egg"], "steps": ["Fry."]}],
     "folders": [{"name": "Family", "recipes": [0, 1]}], "lists": [{"name": "Shop", "items": [{"name": "milk", "amount": "1 l", "category": "Dairy & eggs", "checked": 0, "recipe_title": "Soup"}]}],
@@ -202,7 +202,7 @@ def test_a_backup_from_an_older_version_is_brought_up_to_date(app_module, tmp_pa
     path = tmp_path / "old.db"
     with sqlite3.connect(path) as old:
         db.conn().backup(old)
-        for table, columns in (("recipes", ("video", "nutrition_estimate", "category_from", "diets_from", "diets_ai", "step_moments")),
+        for table, columns in (("recipes", ("video", "nutrition_estimate", "category_from", "diets_from", "diets_ai", "diets_foods", "step_moments")),
                                ("users", ("ai_daily_limit", "storage_limit_mb", "ai_source", "must_change_password", "ai_allowed"))):
             for column in columns:
                 old.execute(f"ALTER TABLE {table} DROP COLUMN {column}")

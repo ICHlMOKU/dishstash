@@ -12,7 +12,7 @@ import json
 import logging
 import time
 
-from . import ai, ai_providers, db, logbook
+from . import ai, ai_providers, db, diets, logbook
 
 log = logging.getLogger("dishstash.translate")
 
@@ -146,6 +146,8 @@ def make(row, language: str, keep: bool = True, who: str = "") -> dict:
                 "created_at = excluded.created_at",
                 (row["id"], language, json.dumps(result, ensure_ascii=False), made_from, db.now()),
             )
+            if language == "en":
+                diets.refresh(row["id"])  # its foods are known now
         log.info("Translated %s into %s%s\n\"%s\" · %s ingredients · %s steps · %s%s", where, LANGUAGES[language], f" for {who}" if who else "",
                  result["title"], len(ingredients), len(steps), logbook.how_long(time.monotonic() - started),
                  " · at the second try" if attempt > 1 else "", extra=logbook.ended("done"))
