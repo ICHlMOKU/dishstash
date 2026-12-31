@@ -397,9 +397,9 @@ class Kept {
   /// Sends the waiting ticks with [send], oldest first and what didn't work before last. What can't be sent stays, for when the
   /// connection is back or, when the server is there but in trouble, for longer and longer.
   Future<void> sendTicks(Future<TickSent> Function(Map<String, dynamic> tick) send) async {
+    if (!_ticksSaved) _saveTicks(); // perhaps there's room by now, also when it's too early to send them
     if (_sending || _ticks.isEmpty || _early(_notBefore)) return;
     _sending = true;
-    if (!_ticksSaved) _saveTicks(); // perhaps there's room by now
     var sent = 0, troubles = 0;
     try {
       _setAsideUnsure();

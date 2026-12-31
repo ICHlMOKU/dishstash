@@ -459,6 +459,17 @@ void main() {
       }
     });
 
+    test('there is room again while the server asked for a pause: what is ticked is saved, though not sent', () async {
+      final kept = await again();
+      await kept.deliver(kept.tick(1, 5, true, uid: 'aaa', name: 'Milk'), (_) async => const TickSent.later(Duration(minutes: 1)));
+      final inTheWay = Directory('${folder.path}/ticks.json.new')..createSync();
+      kept.tick(1, 5, false, uid: 'aaa', name: 'Milk');
+      inTheWay.deleteSync();
+      await kept.sendTicks((_) async => fail('too early'));
+      expect((await waiting(await again())).single['checked'], isFalse);
+      await kept.clear();
+    });
+
     test('days in which everything goes wrong at random end with what was picked last', () async {
       for (var seed = 1; seed <= 1500; seed++) {
         await _day(seed, folder, (to) => time = to);
