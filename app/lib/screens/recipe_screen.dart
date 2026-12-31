@@ -322,7 +322,7 @@ class _RecipeScreenState extends State<RecipeScreen> {
     }
   }
 
-  /// The language offered beside the one it was written in, or null when there's nothing to choose.
+  /// The language offered beside the one it was written in, or null when it's in yours already.
   String? _otherLanguage(Recipe recipe, AppState state) {
     if (_translating ?? _language case final now?) return now;
     final mine = recipeLanguages.containsKey(state.myLanguage) ? state.myLanguage : 'en';
@@ -473,8 +473,6 @@ class _RecipeScreenState extends State<RecipeScreen> {
                         label: recipe.cooked == 0 ? 'I cooked it' : cookedTimes(recipe.cooked),
                         onTap: _cooked,
                       ),
-                      // with something to choose it's a switch above the ingredients and steps
-                      if (other == null && state.aiEnabled) _ActionPill(icon: Icons.translate_rounded, label: 'Translate', onTap: _translate),
                       if (state.aiEnabled) _ActionPill(icon: Icons.savings_outlined, label: 'Make it cheaper', onTap: actions.makeCheaper),
                       if (estimate != null || state.aiEnabled)
                         _ActionPill(
@@ -497,7 +495,7 @@ class _RecipeScreenState extends State<RecipeScreen> {
                   const SizedBox(height: 24),
                   _Sections(labels: sections, selected: section, onSelect: (index) => setState(() => _section = index)),
                   const SizedBox(height: 16),
-                  if (other != null)
+                  if (state.aiEnabled || other != null)
                     LanguageSwitch(
                       written: original.language,
                       other: other,

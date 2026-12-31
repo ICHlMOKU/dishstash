@@ -868,11 +868,11 @@ class NutritionEstimate {
     return [for (final item in items) if (item.food.isEmpty && item.grams >= max(1, whole * 0.15)) item];
   }
 
-  /// The numbers for what is being cooked: [factor] times the recipe, shared between [servings], or the whole
-  /// recipe when [servings] is null. Per serving stays the same when servings and ingredients grow together; the
+  /// The numbers for what is being cooked: [factor] times the recipe, shared between [servings]. A recipe that doesn't say how
+  /// many it serves ([servings] is null) is for as many as the AI made of it, so every place shows the same number. Per serving stays the same when servings and ingredients grow together; the
   /// whole recipe ([wholeKcal]) grows with them.
   NutritionEstimate forCooking({required double factor, int? servings}) {
-    final share = servings == null || servings < 1 ? 1 : servings;
+    final share = max(1, servings ?? (factor * this.servings).round());
     final by = factor * (this.servings < 1 ? 1 : this.servings) / share;
     if ((by - 1).abs() < 0.0001 && share == this.servings) return this;
     final kcalNow = kcal * by;

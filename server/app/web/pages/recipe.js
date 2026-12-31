@@ -84,7 +84,6 @@ export function Recipe({ id }) {
     { icon: 'sticky-note', label: recipe.my_note ? 'Change your note' : 'Add a note', run: () => setOpen('note') },
     { icon: 'share-2', label: 'Share a link', run: () => setOpen('share') },
     null,
-    ai && { icon: 'languages', label: told ? 'Read in another language' : 'Translate', run: () => setOpen('translate') },
     ai && { icon: 'piggy-bank', label: 'Make it cheaper', run: () => setOpen('cheaper') },
     ai && (recipe.can_edit || !original.nutrition_estimate) && { icon: 'chart-pie', label: original.nutrition_estimate ? 'Work out nutrition again' : 'Nutrition', run: () => { nutrition.start(); setTab('notes'); } },
     ai && null,
@@ -242,7 +241,7 @@ function Translate({ recipe, now, onPick, onClose }) {
   const own = (code, name) => { try { return new Intl.DisplayNames([code], { type: 'language' }).of(code); } catch { return name; } };
   return html`<${Dialog} title="Translate" onClose=${onClose}><p>The recipe itself doesn't change. A translation is kept, so it opens at once next time.</p>
     ${now && html`<${Button} icon="undo-2" onClick=${() => onPick(null)}>Show the original</${Button}>`}
-    ${data ? html`<div class="pick-list two">${Object.entries(data.languages).map(([code, name]) => html`<button type="button" disabled=${busy} onClick=${() => pick(code)}><span><bdi class="cap">${own(code, name)}</bdi><small>${name.replace(/ \(.*/, '')}</small></span>
+    ${data ? html`<div class="pick-list two">${Object.entries(data.languages).filter(([code]) => code !== recipe.language).map(([code, name]) => html`<button type="button" disabled=${busy} onClick=${() => pick(code)}><span><bdi class="cap">${own(code, name)}</bdi><small>${name.replace(/ \(.*/, '')}</small></span>
       ${busy === code ? html`<span class="spin" />` : recipe.translations.includes(code) && html`<${Icon} name="check" class="on" />`}</button>`)}</div>` : html`<${Spinner} />`}
     ${busy && html`<p class="hint">Translating. This can take half a minute.</p>`}</${Dialog}>`;
 }

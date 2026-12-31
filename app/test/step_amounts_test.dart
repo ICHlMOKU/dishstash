@@ -62,13 +62,20 @@ void main() {
       expect(eight.dailyPercent, 21);
     });
 
-    test('no servings: the whole recipe times the multiplier', () {
+    test('for one: twice the recipe is for two', () {
       final whole = NutritionEstimate(kcal: 1000, protein: 50, fat: 40, carbs: 100, dailyPercent: 50);
       final doubled = whole.forCooking(factor: 2);
-      expect(doubled.kcal, 2000);
-      expect(doubled.protein, 100);
-      expect(doubled.dailyPercent, 100);
-      expect(doubled.servings, 1);
+      expect(doubled.kcal, 1000);
+      expect(doubled.wholeKcal, 2000);
+      expect(doubled.servings, 2);
+    });
+
+    test('a recipe that does not say its servings: per serving, as many as the AI made of it', () {
+      expect(perServing.forCooking(factor: 1).kcal, 412);
+      final doubled = perServing.forCooking(factor: 2);
+      expect((doubled.kcal, doubled.servings, doubled.wholeKcal), (412, 8, 3296));
+      final half = perServing.forCooking(factor: 0.5);
+      expect((half.kcal, half.servings), (412, 2));
     });
 
     test('the same servings: unchanged', () {

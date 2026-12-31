@@ -3,6 +3,16 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.40.0] - 2026-12-31
+
+### Changed
+- **Every recipe has the language switch** above its ingredients, steps and notes, also one that is in your own language: tap **Any
+  language** and pick one of 18.
+
+### Fixed
+- **Calories are per serving everywhere.** For a recipe that doesn't say how many it serves, the top showed one serving and the button
+  the whole recipe.
+
 ## [1.39.0] - 2026-12-31
 
 Update the server first, then the app on every phone.

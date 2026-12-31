@@ -267,7 +267,7 @@ input[type=checkbox]:checked { opacity: 1; border-color: var(--saffron); backgro
 .recipe-kinds { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
 .recipe-kinds .pill { min-height: 38px; font-size: .875rem; }
 .recipe-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 28px; }
-.language { margin-bottom: 26px; } .language-row { display: flex; align-items: center; gap: 10px; } .language-row .segments button { padding: 0 24px; } .language .hint { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.language { margin-bottom: 26px; } .language .segments button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 0 20px; } .language .hint { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
 .my-note { display: flex; gap: 12px; margin-top: 20px; padding: 14px 18px; border-radius: 18px; background: var(--glow); color: var(--on-glow); text-align: start; white-space: pre-wrap; }
 .my-note .icon { margin-top: 3px; }
 .tabs { display: none; }
@@ -657,7 +657,7 @@ code { font: 600 .875em/1.5 ui-monospace, Menlo, Consolas, monospace; background
   .lead { font-size: 1rem; } .facts { gap: 12px 28px; margin-top: 20px; } .facts dd { font-size: 1.0625rem; }
   .recipe-actions .button { flex: 1; } .wide-only { display: none; }
   .tabs { display: block; position: sticky; top: 8px; z-index: 4; margin-bottom: 24px; }
-  .language { margin-bottom: 20px; } .language-row .segments { flex: 1; display: flex; } .language-row .segments button { flex: 1; min-width: 0; padding: 0 8px; }
+  .language { margin-bottom: 20px; } .language .segments { display: flex; } .language .segments button { flex: 1; min-width: 0; padding: 0 8px; }
   .tabs .segments { display: flex; box-shadow: 0 6px 24px rgb(22 32 28 / .1); } .tabs .segments button { flex: 1; min-height: 44px; }
   .recipe-body { display: block; }
   .recipe-body[data-tab=ingredients] > :not(.ingredients), .recipe-body[data-tab=steps] > :not(.method), .recipe-body[data-tab=notes] > :not(.notes) { display: none; }

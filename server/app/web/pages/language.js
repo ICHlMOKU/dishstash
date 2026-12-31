@@ -1,6 +1,6 @@
 // A recipe in another language: the switch above its ingredients and steps, and which one it was last read in.
 import { html, useEffect, useState } from '../lib.js';
-import { Icon, IconButton, Segments } from '../ui.js';
+import { Icon, Segments } from '../ui.js';
 import { api, attempt, remember, session, useData } from '../store.js';
 
 export const ownName = (code, otherwise = code) => { try { const name = new Intl.DisplayNames([code], { type: 'language' }).of(code); return name[0].toUpperCase() + name.slice(1); } catch { return otherwise; } };
@@ -50,8 +50,10 @@ export function useReading(original) {
 
 export function LanguageSwitch({ written, reading, onMore }) {
   const { language, other, working, pick } = reading;
-  if (!other) return null;
-  return html`<div class="language"><div class="language-row"><${Segments} label="Language" value=${working ?? language ?? ''} onChange=${(next) => !working && pick(next || null)} options=${[['', written ? ownName(written) : 'Original'], [other, ownName(other)]]} />
-      ${session.get()?.ai_enabled && html`<${IconButton} icon="languages" size=${19} label="Another language" disabled=${!!working} onClick=${onMore} />`}</div>
+  const ai = session.get()?.ai_enabled;
+  if (!other && !ai) return null;
+  const options = [['', written ? ownName(written) : 'Original'], other && [other, ownName(other)], ai && ['+', html`<${Icon} name="languages" size=${17} />${other ? 'More' : 'Any language'}`]].filter(Boolean);
+  const choose = (next) => { if (working) return; if (next === '+') onMore(); else pick(next || null); };
+  return html`<div class="language"><${Segments} label="Language" value=${working ?? language ?? ''} onChange=${choose} options=${options} />
     ${working ? html`<p class="hint"><span class="spin" /> Translating into ${ownName(working)}. You can keep reading.</p>` : language && html`<p class="hint"><${Icon} name="languages" size=${15} /> Translated by AI. The recipe itself stays as it was written.</p>`}</div>`;
 }

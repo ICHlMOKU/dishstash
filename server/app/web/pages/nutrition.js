@@ -44,8 +44,8 @@ export function NutritionCard({ estimate, written, factor, servings, working, on
       ${onStart && html`<p class="hint">${working ? 'Weighing the ingredients. This takes up to a minute.' : 'Calories, protein, carbs and fat, worked out from the ingredients.'}</p><${Button} icon="chart-pie" busy=${working} onClick=${onStart}>Work it out</${Button}>`}</div>`;
   }
   const per = estimate.per_serving ?? {};
-  // the same rule as the phone: more servings of more food is the same per serving
-  const share = servings ? Math.max(1, Math.round(servings * factor)) : 1;
+  // the same rule as the phone: more servings of more food is the same per serving. A recipe that doesn't say how many it serves is for as many as the AI made of it
+  const share = Math.max(1, Math.round((servings || estimate.servings || 1) * factor));
   const by = factor * Math.max(1, estimate.servings ?? 1) / share;
   const { kcal = 0, protein = 0, fat = 0, carbs = 0, fiber = 0, sugar = 0, sodium = 0 } = Object.fromEntries(Object.entries(per).map(([name, value]) => [name, Number(value) * by]));
   const sum = carbs * 4 + protein * 4 + fat * 9 || 1;

@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'translate_sheet.dart';
 
-/// Above a recipe's ingredients and steps: as it was written, or in your language. A third button has all the others.
+/// Above a recipe's ingredients, steps and notes, on every recipe: as it was written, in your language, or in any other.
 class LanguageSwitch extends StatelessWidget {
   const LanguageSwitch({
     super.key,
@@ -17,8 +17,8 @@ class LanguageSwitch extends StatelessWidget {
   /// The language it was written in, or empty when nobody knows for sure.
   final String written;
 
-  /// The language it can be read in instead.
-  final String other;
+  /// The language offered beside it, or null when it's in yours already.
+  final String? other;
 
   /// What is shown now, or null for the recipe as it was written.
   final String? showing;
@@ -30,35 +30,41 @@ class LanguageSwitch extends StatelessWidget {
   final ValueChanged<String?> onPick;
   final VoidCallback onMore;
 
+  static const _more = '+';
+
+  static Widget _label(String text) => Text(text, maxLines: 1, overflow: TextOverflow.ellipsis);
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final name = recipeLanguages[other]!;
+    final other = this.other, name = recipeLanguages[other] ?? '';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: SegmentedButton<String>(
-                key: const ValueKey('language-switch'),
-                showSelectedIcon: false,
-                segments: [
-                  ButtonSegment(value: '', label: Text(recipeLanguages[written] ?? 'Original', overflow: TextOverflow.ellipsis)),
-                  ButtonSegment(value: other, label: Text(name, overflow: TextOverflow.ellipsis)),
-                ],
-                selected: {working ? other : showing ?? ''},
-                onSelectionChanged: working ? null : (picked) => onPick(picked.first.isEmpty ? null : picked.first),
+        SizedBox(
+          width: double.infinity,
+          child: SegmentedButton<String>(
+            key: const ValueKey('language-switch'),
+            showSelectedIcon: false,
+            segments: [
+              ButtonSegment(value: '', label: _label(recipeLanguages[written] ?? 'Original')),
+              if (other != null) ButtonSegment(value: other, label: _label(name)),
+              ButtonSegment(
+                value: _more,
+                icon: const Icon(Icons.translate_rounded, size: 18),
+                label: _label(other == null ? 'Any language' : 'More'),
+                tooltip: 'Read it in any language',
               ),
-            ),
-            const SizedBox(width: 8),
-            IconButton.filledTonal(
-              key: const ValueKey('other-languages'),
-              tooltip: 'Another language',
-              onPressed: working ? null : onMore,
-              icon: const Icon(Icons.translate_rounded),
-            ),
-          ],
+            ],
+            selected: {working ? other! : showing ?? ''},
+            onSelectionChanged: working
+                ? null
+                : (picked) => switch (picked.first) {
+                      _more => onMore(),
+                      '' => onPick(null),
+                      final language => onPick(language),
+                    },
+          ),
         ),
         if (working) ...[
           const SizedBox(height: 10),

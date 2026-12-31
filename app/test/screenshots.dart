@@ -960,7 +960,7 @@ void main() {
     await open();
     expect(find.byKey(const ValueKey('language-switch')), findsOneWidget);
     expect(find.text('Deutsch'), findsOneWidget);
-    expect(find.text('Translate'), findsNothing, reason: 'the switch takes its place');
+    expect(find.text('More'), findsOneWidget, reason: 'all the other languages');
     expect(find.text('61 kcal'), findsNothing, reason: 'the flour is missing from it');
     expect(find.text('Calories'), findsNothing);
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -520));
@@ -1407,9 +1407,9 @@ void main() {
     await _settle(tester);
     expect(find.text('Cooked once'), findsOneWidget);
 
-    await tester.ensureVisible(find.text('Translate'));
+    await tester.ensureVisible(find.text('Any language'));
     await _settle(tester);
-    await tester.tap(find.text('Translate'));
+    await tester.tap(find.text('Any language'));
     await _settle(tester);
     await tester.tap(find.text('فارسی'));
     await _settle(tester);

@@ -53,7 +53,7 @@
 | Feature | What it does |
 | --- | --- |
 | 📲 **Save from anywhere** | In Instagram, TikTok, YouTube, Facebook, Pinterest or your browser, tap Share → Dishstash. Or paste a link or recipe text, scan a cookbook page with the camera or from photos, or write a recipe yourself. |
-| 🌍 **Read it in your language** | A German döner, an Italian ragù, a Korean stew: a switch right above the ingredients and steps, such as **Deutsch \| English**, turns the whole recipe into yours. 18 languages. The original stays, and servings, units, groceries and hands-free cooking follow the language you read. |
+| 🌍 **Read it in your language** | A German döner, an Italian ragù, a Korean stew: a switch on every recipe, such as **Deutsch \| English \| More**, turns its ingredients, steps and notes into any of 18 languages. The original stays, and servings, units, groceries and hands-free cooking follow the language you read. |
 | 💬 **Subtitles for every video** | Tap **Subtitles** and read what's said in the video in any of 18 languages, in time with the picture. |
 | 💻 **In the browser too** | The whole app on a computer, tablet or iPhone, settings included. Open your server's address, and add it to the home screen: it opens without internet and timers ring with it closed. |
 | 🎬 **Videos kept** | The post's video is saved on your server and plays at the top of the recipe. What's said in it is written down and read together with the caption. |
@@ -228,4 +228,4 @@ The parts made by others (the credits above, and the open-source libraries and p
 <sub>Made with ❤️ and saffron by <a href="https://github.com/ICHlMOKU">Armin (ICHlMOKU)</a></sub>
 </div>
 
-<!-- gone through for 1.39.0 -->
+<!-- gone through for 1.40.0 -->

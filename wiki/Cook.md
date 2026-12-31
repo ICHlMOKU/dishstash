@@ -110,7 +110,11 @@ These are yours alone, also on recipes in a shared folder, and they are part of 
 <img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/04q_language.png" width="40%" alt="A German recipe, read in English">
 </p>
 
-A recipe that was written in another language has a **switch right above its ingredients and steps**, such as **Deutsch | English**. Tap yours, and the title, ingredients, steps and notes change (it needs an [AI](Smart-import)). The button beside it has all 18 languages; for a recipe that is in your language already, that's **Translate** on the recipe page (on the web page: in the ⋯ menu).
+Every recipe has a **language switch right above its ingredients, steps and notes**. Tap a language, and the title, ingredients, steps and notes change (it needs an [AI](Smart-import)):
+
+- A recipe in another language than yours offers yours at once: **Deutsch | English | More**.
+- A recipe in your own language has **Any language** beside it.
+- **More** and **Any language** open all 18.
 
 The recipe itself doesn't change: the translation is kept beside it and opens at once the next time. Each recipe opens the way you last read it on that phone or browser. The language offered is the one you picked last, or else your phone's own. Servings, units, cooking mode and the grocery list all follow the language you're reading. If the recipe is edited, it is translated again when you ask. A translation is one AI use.
 
