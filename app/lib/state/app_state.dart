@@ -458,6 +458,7 @@ class AppState extends ChangeNotifier {
   /// One that only just came out: it can take a while until the server can have it.
   String serverUpdateSoon = '';
   DateTime? _looked;
+  bool _closed = false;
 
   bool get showsServerUpdate => serverUpdate.isNotEmpty && serverUpdate != _hiddenServerUpdate && user?.isAdmin == true;
 
@@ -482,19 +483,24 @@ class AppState extends ChangeNotifier {
         final had = AppUpdate.instance.serverHas('${health['version'] ?? ''}');
         tapped ? unawaited(had) : await had;
       }
-      if (user?.isAdmin != true) return true;
+    } on ApiException catch (e) {
+      if (tapped) AppLog.warning("Couldn't look for an update: ${e.message}");
+      return false;
+    }
+    if (user?.isAdmin != true) return true;
+    try {
       final said = await api.get(tapped ? '/api/update?now=true' : '/api/update');
       _hiddenServerUpdate = (await SharedPreferences.getInstance()).getString('server_update_hidden') ?? '';
+      if (_closed) return true;
       final before = serverUpdate;
       serverUpdate = said is Map ? '${said['latest'] ?? ''}' : '';
       serverUpdateSoon = said is Map ? '${said['soon'] ?? ''}' : '';
       if (serverUpdate.isNotEmpty && serverUpdate != before) AppLog.info('Dishstash $serverUpdate is out; the server has ${AppUpdate.instance.onServer}');
       notifyListeners();
-      return true;
-    } on ApiException catch (e) {
-      if (tapped) AppLog.warning("Couldn't look for an update: ${e.message}");
-      return false; // no connection, or a server of before 1.41: the next time
+    } on ApiException {
+      // a server of before 1.41 doesn't know
     }
+    return true;
   }
 
   /// The server's address and version, for the top of the log.
@@ -702,6 +708,7 @@ class AppState extends ChangeNotifier {
 
   @override
   void dispose() {
+    _closed = true;
     _poller?.cancel();
     kept.offline.removeListener(_onConnection);
     super.dispose();
