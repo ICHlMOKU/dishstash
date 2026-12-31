@@ -1,9 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../screens/updates_screen.dart';
 import '../util/app_update.dart';
 
 /// "Dishstash 1.41.0 is ready", when the server has a newer version than this app. Nothing when it hasn't. On the first page it can
-/// be put away; under About ([always]) it's there until it's installed.
+/// be put away; under Updates ([always]) it's there until it's installed.
 class UpdateCard extends StatelessWidget {
   UpdateCard({super.key, this.always = false, AppUpdate? update}) : update = update ?? AppUpdate.instance;
 
@@ -26,7 +27,7 @@ class UpdateCard extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
             child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text('Dishstash ${update.version} is ready', style: theme.textTheme.titleMedium),
               const SizedBox(height: 4),
@@ -35,7 +36,7 @@ class UpdateCard extends StatelessWidget {
                   UpdateStep.loading => 'Downloading… ${(update.progress * 100).round()}%',
                   UpdateStep.installing => 'Installing. Dishstash closes for a moment; then open it again.',
                   UpdateStep.allow => 'Android asks this once: on the next page, switch on "Allow from this source" for Dishstash, and come back.',
-                  _ => 'Your server has it already. You have ${update.current}.',
+                  _ => update.downloaded ? "It's downloaded and only has to be installed. You have ${update.current}." : 'Your server has it already. You have ${update.current}.',
                 },
                 style: small,
               ),
@@ -50,49 +51,30 @@ class UpdateCard extends StatelessWidget {
                 const SizedBox(height: 8),
               ] else ...[
                 const SizedBox(height: 10),
-                Row(
+                Wrap(
+                  spacing: 8,
                   children: [
                     FilledButton(
                       key: const ValueKey('update-now'),
                       onPressed: update.start,
-                      child: Text(update.step == UpdateStep.allow ? 'Open that page' : 'Update'),
+                      child: Text(update.step == UpdateStep.allow ? 'Open that page' : update.downloaded ? 'Install' : 'Update'),
                     ),
                     if (!always) ...[
-                      const SizedBox(width: 8),
                       TextButton(onPressed: update.hide, child: const Text('Not now')),
+                      TextButton(
+                        key: const ValueKey('update-options'),
+                        onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const UpdatesScreen())),
+                        child: const Text('Options'),
+                      ),
                     ],
                   ],
                 ),
               ],
-              UpdateSwitch(update: update),
             ],
           ),
           ),
         );
       },
-    );
-  }
-}
-
-/// "Update by itself from now on".
-class UpdateSwitch extends StatelessWidget {
-  UpdateSwitch({super.key, AppUpdate? update, this.padding = EdgeInsets.zero}) : update = update ?? AppUpdate.instance;
-
-  final AppUpdate update;
-  final EdgeInsets padding;
-
-  @override
-  Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: update,
-      builder: (context, _) => SwitchListTile(
-        key: const ValueKey('update-by-itself'),
-        contentPadding: padding,
-        title: const Text('Update by itself'),
-        subtitle: const Text("On Wi-Fi, when you're not using the app, and never before your server"),
-        value: update.byItself,
-        onChanged: update.setByItself,
-      ),
     );
   }
 }

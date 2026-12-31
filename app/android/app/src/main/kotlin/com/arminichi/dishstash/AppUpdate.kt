@@ -198,7 +198,12 @@ class UpdateReceiver : BroadcastReceiver() {
     private fun replaced(context: Context) {
         val prefs = AppUpdate.prefs(context)
         val justNow = System.currentTimeMillis() - prefs.getLong("at", 0) in 0..15 * 60 * 1000L
-        if (prefs.getBoolean("asked", false) && justNow && CookTimers.mayNotify(context)) AppUpdate.sayUpdated(context)
+        when {
+            !justNow -> Unit // installed by hand
+            !prefs.getBoolean("asked", false) -> UpdateWatch.sayInstalled(context)
+            CookTimers.mayNotify(context) -> AppUpdate.sayUpdated(context)
+        }
+        UpdateWatch.again(context)
         prefs.edit().clear().apply()
         File(context.noBackupFilesDir, "update").deleteRecursively()
     }

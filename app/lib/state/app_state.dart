@@ -299,6 +299,9 @@ class AppState extends ChangeNotifier {
     _poller?.cancel();
     await _forgetSeen();
     await EveningReminder.instance.forget();
+    _looked = null;
+    serverUpdate = serverUpdateSoon = '';
+    await AppUpdate.instance.watch('');
     await _save();
   }
 
@@ -451,6 +454,9 @@ class AppState extends ChangeNotifier {
   /// A newer Dishstash than the server has, for its admin; or ''.
   String serverUpdate = '';
   String _hiddenServerUpdate = '';
+
+  /// One that only just came out: it can take a while until the server can have it.
+  String serverUpdateSoon = '';
   DateTime? _looked;
 
   bool get showsServerUpdate => serverUpdate.isNotEmpty && serverUpdate != _hiddenServerUpdate && user?.isAdmin == true;
@@ -462,20 +468,32 @@ class AppState extends ChangeNotifier {
   }
 
   /// Whether the server has a newer version than this app and, for its admin, whether there is a newer one than the server has.
-  Future<void> lookForUpdate() async {
+  /// [tapped]: somebody wants to know now. False when the server didn't answer.
+  Future<bool> lookForUpdate({bool tapped = false}) async {
     final now = DateTime.now(), looked = _looked;
-    if (!signedIn || (looked != null && now.difference(looked).abs() < const Duration(minutes: 5))) return;
+    if (!signedIn) return false;
+    if (!tapped && looked != null && now.difference(looked).abs() < const Duration(minutes: 5)) return true;
+    if (looked == null) await AppUpdate.instance.watch(server ?? '', admin: user?.isAdmin == true);
     _looked = now;
     try {
       final health = await api.get('/api/health');
-      if (health is Map) await AppUpdate.instance.serverHas('${health['version'] ?? ''}');
-      if (user?.isAdmin != true) return;
-      final said = await api.get('/api/update');
+      if (health is Map) {
+        // a download it starts goes on by itself
+        final had = AppUpdate.instance.serverHas('${health['version'] ?? ''}');
+        tapped ? unawaited(had) : await had;
+      }
+      if (user?.isAdmin != true) return true;
+      final said = await api.get(tapped ? '/api/update?now=true' : '/api/update');
       _hiddenServerUpdate = (await SharedPreferences.getInstance()).getString('server_update_hidden') ?? '';
+      final before = serverUpdate;
       serverUpdate = said is Map ? '${said['latest'] ?? ''}' : '';
+      serverUpdateSoon = said is Map ? '${said['soon'] ?? ''}' : '';
+      if (serverUpdate.isNotEmpty && serverUpdate != before) AppLog.info('Dishstash $serverUpdate is out; the server has ${AppUpdate.instance.onServer}');
       notifyListeners();
-    } on ApiException {
-      // no connection, or a server of before 1.41: the next time
+      return true;
+    } on ApiException catch (e) {
+      if (tapped) AppLog.warning("Couldn't look for an update: ${e.message}");
+      return false; // no connection, or a server of before 1.41: the next time
     }
   }
 

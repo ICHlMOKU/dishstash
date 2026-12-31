@@ -69,7 +69,14 @@ class MainActivity : FlutterActivity() {
 
     override fun onStart() {
         super.onStart()
+        UpdateWatch.inFront = true
         AppUpdate.notNow(applicationContext) // never closes the app under somebody
+        UpdateWatch.seen(applicationContext)
+    }
+
+    override fun onStop() {
+        UpdateWatch.inFront = false
+        super.onStop()
     }
 
     /** Copying it takes a moment, so not on the thread that draws. */
@@ -191,6 +198,36 @@ class MainActivity : FlutterActivity() {
                 }
                 // Android wanted a tap for the last one it was to do by itself
                 "updateNeedsTap" -> result.success(AppUpdate.prefs(this).getBoolean("needsTap", false))
+                "watchUpdates" -> {
+                    UpdateWatch.set(
+                        applicationContext,
+                        call.argument<String>("server") ?: "",
+                        call.argument<String>("mode") ?: "tell",
+                        call.argument<Boolean>("admin") ?: false,
+                    )
+                    result.success(null)
+                }
+                "leftOpen" -> {
+                    UpdateWatch.left(applicationContext, call.argument<Boolean>("open") ?: false)
+                    result.success(null)
+                }
+                "takeUpdateNotes" -> result.success(UpdateWatch.takeNotes(applicationContext))
+                "notificationsOn" -> result.success(CookTimers.mayNotify(this))
+                "notificationSettings" -> {
+                    result.success(try {
+                        startActivity(
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName)
+                            } else {
+                                Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+                            },
+                        )
+                        true
+                    } catch (e: android.content.ActivityNotFoundException) {
+                        false
+                    })
+                }
                 "setEvenings" -> {
                     Evenings.set(applicationContext, call.argument<String>("evenings") ?: "[]")
                     result.success(null)

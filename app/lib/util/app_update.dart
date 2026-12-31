@@ -31,6 +31,17 @@ bool isNewer(String one, String other) {
   return false;
 }
 
+/// What happens when the server has a newer version.
+enum UpdateMode {
+  tell('Tell me', 'A notification on this phone. You tap Update.'),
+  download('Download on Wi-Fi, then ask', "It's downloaded already when you're told, so installing takes a moment."),
+  install('Install automatically', "Downloads on Wi-Fi and installs when you're not using the app. Needs Android 12 or newer.");
+
+  const UpdateMode(this.label, this.detail);
+
+  final String label, detail;
+}
+
 enum UpdateStep { none, ready, loading, allow, installing }
 
 class AppUpdate extends ChangeNotifier {
@@ -40,7 +51,7 @@ class AppUpdate extends ChangeNotifier {
 
   static final instance = AppUpdate();
 
-  static const _byItself = 'update_by_itself', _hidden = 'update_hidden';
+  static const _byItself = 'update_by_itself', _mode = 'update_mode', _checks = 'update_checks', _hidden = 'update_hidden';
 
   final String current;
   final http.Client _client;
@@ -55,19 +66,56 @@ class AppUpdate extends ChangeNotifier {
   /// Why it didn't work, to show; or ''.
   String problem = '';
 
-  /// From now on without asking: it's downloaded on Wi-Fi and installed when the app isn't used.
-  bool byItself = false;
+  /// What to do with one from now on.
+  UpdateMode mode = UpdateMode.tell;
 
-  /// "Not now" was tapped for this version. It's still under Settings → About.
+  /// Looks a few times a day, also when the app is closed.
+  bool checks = true;
+
+  /// What the server had, the last time it answered; and when that was.
+  String onServer = '';
+  DateTime? looked;
+
+  /// It's on this phone already and only has to be installed.
+  bool downloaded = false;
+
+  /// "Not now" was tapped for this version. It's still under Settings → Updates.
   bool hidden = false;
 
   String get url => 'https://github.com/ICHlMOKU/dishstash/releases/download/v$version/Dishstash-$version.apk';
+
+  String _server = '';
+  bool _admin = false;
+
+  Future<void> _load() async {
+    final prefs = await SharedPreferences.getInstance();
+    final kept = prefs.getString(_mode);
+    // 1.41 had only a switch, "Update by itself"
+    mode = UpdateMode.values.asNameMap()[kept] ?? (prefs.getBool(_byItself) ?? false ? UpdateMode.install : UpdateMode.tell);
+    checks = prefs.getBool(_checks) ?? true;
+  }
+
+  /// Signed in to this [server]: the phone looks there from now on, also with the app closed. Signed out: an empty one.
+  Future<void> watch(String server, {bool admin = false}) async {
+    _server = server;
+    _admin = admin;
+    await _load();
+    for (final note in await Native.takeUpdateNotes()) {
+      AppLog.info('While Dishstash was closed, $note');
+    }
+    await _watch();
+  }
+
+  Future<void> _watch() => Native.watchUpdates(server: checks ? _server : '', mode: mode.name, admin: _admin);
 
   /// What the server says it is: "1.41.0-5befcb6".
   Future<void> serverHas(String said) async {
     final its = said.split('-').first;
     final prefs = await SharedPreferences.getInstance();
-    byItself = prefs.getBool(_byItself) ?? false;
+    await _load();
+    if (its != onServer) AppLog.info('Looked for an update: the server has ${its.isEmpty ? 'no version' : its}, this app is $current');
+    onServer = its;
+    looked = DateTime.now();
     if (!isNewer(its, current)) {
       if (version.isNotEmpty) {
         version = '';
@@ -81,20 +129,35 @@ class AppUpdate extends ChangeNotifier {
       version = its;
       step = UpdateStep.ready;
       problem = '';
-      AppLog.info('The server has Dishstash $its, this app is $current');
     }
     hidden = prefs.getString(_hidden) == version;
+    downloaded = await _downloaded() != null;
     notifyListeners();
-    if (byItself && step == UpdateStep.ready && NetworkWatch.onWifi && await Native.mayInstall() && await _downloaded() == null) {
-      await _download(quiet: true);
-    }
+    await _fetch();
   }
 
-  Future<void> setByItself(bool on) async {
-    byItself = on;
+  /// Downloads it before it's asked for, when that was picked.
+  Future<void> _fetch() async {
+    if (mode == UpdateMode.tell || version.isEmpty || step != UpdateStep.ready || !NetworkWatch.onWifi || downloaded) return;
+    if (mode == UpdateMode.install && !await Native.mayInstall()) return;
+    await _download(quiet: true);
+  }
+
+  Future<void> setMode(UpdateMode to) async {
+    mode = to;
     notifyListeners();
-    await (await SharedPreferences.getInstance()).setBool(_byItself, on);
-    AppLog.info(on ? 'Updates install by themselves from now on' : 'Updates wait for a tap from now on');
+    await (await SharedPreferences.getInstance()).setString(_mode, to.name);
+    AppLog.info('When there is an update: ${to.label}');
+    await _watch();
+    await _fetch();
+  }
+
+  Future<void> setChecks(bool on) async {
+    checks = on;
+    notifyListeners();
+    await (await SharedPreferences.getInstance()).setBool(_checks, on);
+    AppLog.info(on ? 'Looks for updates by itself from now on' : "Doesn't look for updates by itself any more");
+    await _watch();
   }
 
   Future<void> hide() async {
@@ -136,7 +199,7 @@ class AppUpdate extends ChangeNotifier {
 
   /// The app was left with nothing open in it. Installs in a while, when that was picked and nothing is going on.
   Future<void> left() async {
-    if (!byItself || version.isEmpty || step != UpdateStep.ready || CookTimers.instance.timers.any((timer) => !timer.done)) return;
+    if (mode != UpdateMode.install || version.isEmpty || step != UpdateStep.ready || CookTimers.instance.timers.any((timer) => !timer.done)) return;
     final file = await _downloaded();
     if (file == null || !await Native.mayInstall() || await Native.updateNeedsTap()) return;
     AppLog.info('Dishstash $version installs in ten minutes, unless the app is opened again');
@@ -160,6 +223,7 @@ class AppUpdate extends ChangeNotifier {
     if (folder == null) return false;
     final part = File('${folder.path}/$version.part');
     step = UpdateStep.loading;
+    downloaded = false;
     progress = 0;
     notifyListeners();
     final clock = Stopwatch()..start();
@@ -190,6 +254,7 @@ class AppUpdate extends ChangeNotifier {
       await part.rename('${folder.path}/Dishstash-$version.apk');
       AppLog.info('Downloaded Dishstash $version', details: '${(got / 1024 / 1024).toStringAsFixed(1)} MB in ${clock.elapsed.inSeconds} s');
       step = UpdateStep.ready;
+      downloaded = true;
       notifyListeners();
       return true;
     } catch (e) {

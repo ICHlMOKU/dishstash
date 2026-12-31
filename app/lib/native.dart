@@ -146,6 +146,22 @@ class Native {
   /// Android wanted a tap for an update it was to do by itself.
   static Future<bool> updateNeedsTap() async => await _ask<bool>('updateNeedsTap') ?? false;
 
+  /// Looks for a newer version a few times a day, also when the app is closed. Not any more with an empty [server].
+  static Future<void> watchUpdates({required String server, required String mode, required bool admin}) =>
+      _ask<void>('watchUpdates', {'server': server, 'mode': mode, 'admin': admin});
+
+  /// The app was left with something open in it, such as a recipe being written.
+  static Future<void> leftOpen(bool open) => _ask<void>('leftOpen', {'open': open});
+
+  /// What looking for updates did while the app was closed, once.
+  static Future<List<String>> takeUpdateNotes() async => [for (final note in await _ask<List<Object?>>('takeUpdateNotes') ?? const <Object?>[]) '$note'];
+
+  /// Whether this app may show messages, without asking for it.
+  static Future<bool> notificationsOn() async => await _ask<bool>('notificationsOn') ?? false;
+
+  /// The phone's page where they are switched on.
+  static Future<bool> notificationSettings() async => await _ask<bool>('notificationSettings') ?? false;
+
   static Future<String?> androidVersion() => _ask<String>('androidVersion');
 
   /// The number of it, set at start; 0 when the phone didn't say.

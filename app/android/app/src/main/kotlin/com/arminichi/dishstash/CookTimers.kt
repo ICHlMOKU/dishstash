@@ -28,6 +28,7 @@ object CookTimers {
 
     fun start(context: Context, id: Int, label: String, endsAt: Long) {
         channel(context)
+        if (endsAt > lastEnds(context)) prefs(context).edit().putLong("ends", endsAt).apply()
         val alarms = context.getSystemService(AlarmManager::class.java)
         val ring = intent(context, ACTION_RING, id, label)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarms.canScheduleExactAlarms()) {
@@ -36,6 +37,11 @@ object CookTimers {
             alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, endsAt, ring)
         }
     }
+
+    private fun prefs(context: Context) = context.getSharedPreferences("timers", Context.MODE_PRIVATE)
+
+    /** When the last of the timers that were started ends, also one that was cancelled: no update installs before. */
+    fun lastEnds(context: Context): Long = prefs(context).getLong("ends", 0L)
 
     fun cancel(context: Context, id: Int) {
         context.getSystemService(AlarmManager::class.java).cancel(intent(context, ACTION_RING, id, ""))
