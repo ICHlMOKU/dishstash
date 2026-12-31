@@ -1215,6 +1215,8 @@ void main() {
     // Picking ingredients turns the bottom bar into one clear button, and tapping it sends just those.
     await tester.tap(find.text('Ingredients'));
     await _settle(tester);
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -160));
+    await _settle(tester);
     await tester.tap(find.text('salmon fillets, in pieces'));
     await tester.tap(find.text('large shallot, sliced'));
     await _shoot(tester, '04d_recipe_picked');
