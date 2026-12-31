@@ -458,6 +458,7 @@ class AppState extends ChangeNotifier {
   /// One that only just came out: it can take a while until the server can have it.
   String serverUpdateSoon = '';
   DateTime? _looked;
+  bool _closed = false;
 
   bool get showsServerUpdate => serverUpdate.isNotEmpty && serverUpdate != _hiddenServerUpdate && user?.isAdmin == true;
 
@@ -490,6 +491,7 @@ class AppState extends ChangeNotifier {
     try {
       final said = await api.get(tapped ? '/api/update?now=true' : '/api/update');
       _hiddenServerUpdate = (await SharedPreferences.getInstance()).getString('server_update_hidden') ?? '';
+      if (_closed) return true;
       final before = serverUpdate;
       serverUpdate = said is Map ? '${said['latest'] ?? ''}' : '';
       serverUpdateSoon = said is Map ? '${said['soon'] ?? ''}' : '';
@@ -706,6 +708,7 @@ class AppState extends ChangeNotifier {
 
   @override
   void dispose() {
+    _closed = true;
     _poller?.cancel();
     kept.offline.removeListener(_onConnection);
     super.dispose();
