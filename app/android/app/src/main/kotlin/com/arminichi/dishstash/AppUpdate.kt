@@ -163,14 +163,18 @@ class UpdateReceiver : BroadcastReceiver() {
             }
             PackageInstaller.STATUS_SUCCESS -> Unit
             PackageInstaller.STATUS_FAILURE_ABORTED -> AppUpdate.tell?.invoke("cancelled")
-            else -> AppUpdate.tell?.invoke(
-                when (status) {
-                    PackageInstaller.STATUS_FAILURE_STORAGE -> "storage"
-                    PackageInstaller.STATUS_FAILURE_CONFLICT, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> "conflict"
-                    PackageInstaller.STATUS_FAILURE_BLOCKED -> "blocked"
-                    else -> intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "error $status"
-                },
-            )
+            else -> {
+                // by itself it would only fail the same way each time the app is left, so from now on it waits for a tap
+                if (!intent.getBooleanExtra("asked", false)) AppUpdate.prefs(context).edit().putBoolean("needsTap", true).apply()
+                AppUpdate.tell?.invoke(
+                    when (status) {
+                        PackageInstaller.STATUS_FAILURE_STORAGE -> "storage"
+                        PackageInstaller.STATUS_FAILURE_CONFLICT, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> "conflict"
+                        PackageInstaller.STATUS_FAILURE_BLOCKED -> "blocked"
+                        else -> intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "error $status"
+                    },
+                )
+            }
         }
     }
 
