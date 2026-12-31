@@ -173,7 +173,8 @@ class _Facts extends StatelessWidget {
       ('Cook', minutesText(recipe.cookMinutes)),
       if (!both) ('Total', minutesText(recipe.totalMinutes)),
       if (recipe.servings != null) ('Serves', '${recipe.servings}') else ('Makes', recipe.yieldsText),
-      if (recipe.nutritionEstimate != null) ('Calories', '${recipe.nutritionEstimate!.kcal.round()}'),
+      // without its biggest ingredients the number would be far too low
+      if (recipe.nutritionEstimate case final estimate? when estimate.leftOut.isEmpty) ('Calories', '${estimate.kcal.round()}'),
     ].where((fact) => fact.$2.isNotEmpty).toList();
     if (facts.isEmpty) return const SizedBox.shrink();
     final theme = Theme.of(context);

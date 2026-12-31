@@ -955,6 +955,7 @@ void main() {
     expect(find.text('Deutsch'), findsOneWidget);
     expect(find.text('Translate'), findsNothing, reason: 'the switch takes its place');
     expect(find.text('61 kcal'), findsNothing, reason: 'the flour is missing from it');
+    expect(find.text('Calories'), findsNothing);
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -520));
     await _settle(tester);
     expect(find.text('3 EL'), findsOneWidget);
