@@ -47,3 +47,11 @@ def owner(app_module):
     client = TestClient(app_module.app)
     assert client.post("/api/auth/login", json={"username": name, "password": "secret123"}).status_code == 200
     return client
+
+
+@pytest.fixture(autouse=True)
+def nobodys_website(monkeypatch):
+    """No test looks somebody's profile or website up on the real internet."""
+    from app.importers import creator_site
+
+    monkeypatch.setattr(creator_site, "_get", lambda client, url, headers=None: (url, ""))

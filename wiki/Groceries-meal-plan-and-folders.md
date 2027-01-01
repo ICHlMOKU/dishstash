@@ -37,13 +37,26 @@ The list is yours alone, also when you add to a list you share.
 
 The **Plan** tab: pick a day and a meal (breakfast, lunch, dinner, snack), then a recipe or just type a meal. Move meals between days, and **Add this week to groceries** sends the whole week's ingredients to a list.
 
+### Nutrition for your day and week
+
+<p>
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/07e_week_nutrition.png" width="32%" alt="The week's nutrition">&nbsp;&nbsp;
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/07f_target.png" width="32%" alt="Your target for a day">
+</p>
+
+Under each day the plan adds up the calories, protein and net carbs of its meals, one serving of each. The card on top is a day on average. Tap it to set **your own target**: calories at most, protein at least, net carbs at most, or only the ones you count. Then each day says what is left, or what is too much.
+
+- **Net carbs** are carbs without the fibre, as keto counts them.
+- **"1 meal not counted":** its nutrition isn't known yet. Open the recipe and tap **Nutrition** once. A recipe whose website gives its calories counts already.
+- The target is yours alone. The numbers are estimates: for a medical diet, go by your doctor or dietitian.
+
 ### The evening before
 
 <p>
 <img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/07d_evening_before.png" width="40%" alt="The reminder the evening before">
 </p>
 
-When a planned recipe says to soak, marinate or rest something overnight (or for four hours or more), or has frozen meat, fish or pastry in it, the plan shows that under the meal. Tap the **bell** at the top of the Plan page to be reminded too: in the evening, at the time you pick, you get "Tonight, for tomorrow" with what to do. On evenings with nothing to do you hear nothing.
+When a planned recipe says to soak, marinate or rest something overnight (or for four hours or more), or has frozen meat, fish or pastry in it, the plan shows that under the meal. Tap the **bell** at the top of the Plan page to be reminded too: in the evening, at the time you pick, you get "Tonight, for tomorrow" with what to do. It also tells you what [goes off tomorrow](Cook#use-it-before-it-goes-off). On evenings with nothing to do you hear nothing.
 
 - It goes by the recipe's own words, without an AI, in English and a few other languages.
 - **On the phone:** it needs permission to show notifications. The phone looks ahead two weeks each time you open Dishstash, so after changing the plan in a browser, open the app once.
@@ -74,6 +87,16 @@ The **Folders** tab has your own folders at the top, under **My folders**. Below
 Tap **New folder**, then **Add recipes** you saved, or save new ones straight into it.
 
 Put someone else's shared recipe into one of your folders, and your own copy goes in: it stays yours, whatever they do with theirs.
+
+### A folder as a cookbook
+
+Open a folder → ⋮ → **Print as a cookbook**: a cover with its name and a list of what's in it, then every recipe on its own page with its photo. The same window saves it as a PDF, to keep or send. Up to 300 recipes.
+
+## On your Home Screen
+
+The widget shows **tonight's dinner** with its photo and **what's still to buy**, without opening Dishstash. Tap the dinner for its recipe, or the list to open it.
+
+Add it in Settings → This phone → **Home Screen widget**, or hold an empty spot on your Home Screen, tap Widgets and pick Dishstash. Make it taller to see more of the list. It looks for news every half hour and whenever you leave the app; away from your server it shows what it knew last. Signing out empties it.
 
 ## Sharing with family
 

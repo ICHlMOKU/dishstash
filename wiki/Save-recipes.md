@@ -6,6 +6,12 @@ In Instagram, TikTok, Facebook, YouTube, Pinterest or your browser, tap **Share 
 
 The **Recipes** tab opens with your latest recipe across the top and the few you saved before it. **See all** at the bottom opens every recipe in order of name: tap a kind of dish on top to see only those, or hold the handle at the right edge and drag to a letter. Search looks in names and ingredients. The **filter button** beside it narrows the list down (favourites, with video, 30 minutes or less, where it was saved from) and changes the order; the page then says what's picked, and **Show all** clears it. For kinds of dishes and diets, see the **Folders** tab ([below](#categories)).
 
+### "Recipe on my website", "link in bio"
+
+Many videos only say where the recipe is. Dishstash looks there for you: it opens a link or website named in the caption, or else the one on the creator's Instagram or TikTok profile (also through a page of links such as Linktree), finds the dish by its name, and takes the full recipe from there. It keeps the video, and the recipe's notes say which page it came from.
+
+It doesn't always work: some creators' sites can't be searched, or keep recipes behind a payment or an app. Instagram may also want [your sign-in](#instagram-tiktok-and-facebook-sign-in) to show a profile. Then the recipe is read from the video as usual. If you find the page yourself, open it and tap **Share → Dishstash**.
+
 ## Inside Dishstash
 
 <p>
@@ -67,8 +73,8 @@ The **Folders** tab lists these under **By diet**. A recipe has one category but
 
 Tap one to open it, then a kind of dish at its top to narrow it down: **Keto**, then **Sauces & dips**, shows your keto sauces.
 
-- **How it decides:** Dishstash knows several hundred foods and checks every ingredient. A recipe in another language is judged by what its ingredients are in English: from its translation when there is one, otherwise the [AI](Smart-import) is asked once. The AI also has a say about foods Dishstash doesn't know.
-- **Nutrition makes it better.** Without it, any sugar, rice or flour rules out keto, whatever the amount. Tap **Nutrition** on a recipe once and the real numbers per serving decide: a teaspoon of sugar in a big stew is still keto. **High protein** and **Low calorie** only show after that.
+- **How it decides:** Dishstash knows thousands of foods and checks every ingredient. A recipe in another language is judged by what its ingredients are in English: from its translation when there is one, otherwise the [AI](Smart-import) is asked once. The AI also has a say about foods Dishstash doesn't know.
+- **Nutrition makes it better.** Without it, a teaspoon or two of sugar or flour in the whole dish still counts as keto, more doesn't. Tap **Nutrition** on a recipe once and the real numbers per serving decide. **High protein** and **Low calorie** only show after that.
 - **Wrong?** Open the recipe, tap its diets, change them and **Save**. What you pick stays. **Let Dishstash pick** undoes it.
 
 > These are for finding recipes, not a safety check. With an allergy or coeliac disease, always read the labels yourself.

@@ -3,6 +3,29 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.44.0] - 2027-01-02
+
+Update the server first; the app then offers the same version by itself.
+
+### Added
+- **Home Screen widget:** tonight's dinner and your grocery list. Settings → This phone → **Home Screen widget**.
+- **Nutrition for your day and week:** the meal plan adds up calories, protein and net carbs, with your own target.
+- **Use it before it goes off:** tap a food under **What's at home?** and give it a date. Recipes that use it come first, and the
+  reminder the evening before tells you, with a recipe to use it in.
+- **Stars and your own photos** each time you cook something, and **Most stars** as an order.
+- **Print or save as PDF:** a recipe as you see it, or a whole folder as a cookbook.
+- **Cooking steps on your watch**, with **Next** and the step's timer, on any Wear OS watch. Nothing to install on it.
+- **"Recipe on my website", "link in bio":** Dishstash looks on the creator's website for the dish and takes the full recipe from there,
+  with the video.
+
+### Changed
+- What's at home is kept with your account, so the phone and the browser have the same list.
+
+### Fixed
+- **Diets know far more ingredients**, checked with 88,000 lines from real recipes. "Juice of half a lemon" counted as sugary juice and
+  "serrano or jalapeño" wasn't known, so some recipes weren't keto that are. All saved recipes are sorted again after the update.
+- A teaspoon or two of sugar or flour in a whole dish no longer rules out keto.
+
 ## [1.43.0] - 2027-01-01
 
 Update the server first; the app then offers the same version by itself.

@@ -6,7 +6,7 @@
 
 ### Every recipe you save from Instagram, TikTok and the web, in one place, on your own server.
 
-<a href="https://github.com/ICHlMOKU/dishstash/releases/latest"><img src="https://img.shields.io/badge/version-v1.43.0-E39B12?style=for-the-badge" alt="Latest version"></a>
+<a href="https://github.com/ICHlMOKU/dishstash/releases/latest"><img src="https://img.shields.io/badge/version-v1.44.0-E39B12?style=for-the-badge" alt="Latest version"></a>
 <a href="https://github.com/ICHlMOKU/dishstash/releases/latest"><img src="https://img.shields.io/badge/Android-Download_APK-3F6B1F?style=for-the-badge&logo=android&logoColor=white" alt="Download the Android app"></a>
 <a href="https://github.com/ICHlMOKU/dishstash/pkgs/container/dishstash"><img src="https://img.shields.io/badge/Docker-ghcr.io-2496ED?style=for-the-badge&logo=docker&logoColor=white" alt="Docker image"></a>
 <a href="unraid/dishstash.xml"><img src="https://img.shields.io/badge/Unraid-template-F15A2C?style=for-the-badge&logo=unraid&logoColor=white" alt="Unraid template"></a>
@@ -56,17 +56,21 @@
 | 🌍 **Read it in your language** | A German döner, an Italian ragù, a Korean stew: a switch on every recipe, such as **Deutsch \| English \| More**, turns its ingredients, steps and notes into any of 18 languages. The original stays, and servings, units, groceries and hands-free cooking follow the language you read. |
 | 💬 **Subtitles for every video** | Tap **Subtitles** and read what's said in the video in any of 18 languages, in time with the picture. |
 | 💻 **In the browser too** | The whole app on a computer, tablet or iPhone, settings included. Open your server's address, and add it to the home screen: it opens without internet and timers ring with it closed. |
+| 🔎 **"Link in bio"? Found** | When a video only says the recipe is on the creator's website, Dishstash goes there, finds the dish and takes the full recipe, with the video. |
 | 🎬 **Videos kept** | The post's video is saved on your server and plays at the top of the recipe. What's said in it is written down and read together with the caption. |
 | ✨ **Smart import** | Ollama, Gemini, Claude or ChatGPT turn messy captions, videos (what's said and the words on the screen) and scanned pages into clean recipes, in the post's own language. Use one or several: the top one is asked first and the next takes over if it fails. |
 | 🈯 **Saves from any language** | With an AI, any language. Without one, English, Spanish, French, German, Italian, Portuguese, Turkish and a few more. |
 | ⚖️ **Your units** | Amounts as written, metric or US, switched right on the recipe page. Servings scale up and down. |
 | 🥗 **Nutrition** | Calories, protein, carbs and fat per serving, from the USDA FoodData Central table built into the server (an AI weighs the ingredients). |
+| 🎯 **Your day and week** | The meal plan adds up calories, protein and net carbs, and says what's left of your own target. |
 | 👩‍🍳 **Cooking mode** | One step at a time in big type, and the screen stays on. |
 | ⏱️ **Timers** | A step that says how long gets a **Start 10 min** button, and **Set a timer** is there on every other one. Run several at once; they ring with the app closed too. |
+| ⌚ **On your watch** | The step you're at, a **Next** button and the timers on your wrist, with any Wear OS watch and nothing to install on it. |
 | 🎙️ **Hands-free** | Steps are read aloud in a natural voice while the phone listens: say "next", "back", "repeat", "ingredients" or "timer ten minutes" at any moment. |
 | 💬 **Ask while you cook** | "Can I use yogurt instead?" "How do I know it's done?" Tap **Ask**, or just say it: your AI answers with the recipe, your amounts and the step in front of it, and reads the answer aloud. |
 | 🧊 **What can I cook?** | Type what's at home and see which of your recipes fit, and what's missing. |
-| ❤️ **Favourites and notes** | Favourites, how often you cooked it, and your own notes, seen only by you. |
+| 🥬 **Use it before it goes off** | Give a food its date. Recipes that use it come first, and the evening before you get a reminder with an idea. |
+| ⭐ **Stars and your own photos** | Rate it and take a picture each time you cook it. With favourites, how often you cooked it and your notes, all seen only by you. |
 | 📶 **Without internet** | Recipes and grocery lists open with no signal, and ticks are sent later. |
 | 🏷️ **Categories by themselves** | Each recipe lands in its own kind: rice, kebabs, pizza, breads, sauces, cakes and more, all in the Folders tab. Move a recipe with a tap if it's in the wrong one. |
 | 🥑 **Diets by themselves** | Sixteen of them, worked out from the ingredients: carnivore, keto, low carb, low calorie, high protein, paleo, Mediterranean, pescatarian, vegetarian, vegan, and free of gluten, dairy, egg, nuts, or pork and alcohol. Combine them with a category: keto sauces, vegan breads. |
@@ -76,6 +80,8 @@
 | 🌙 **The evening before** | "Tonight, for tomorrow: soak the beans." The plan shows what has to be soaked, marinated or thawed, and a reminder comes in the evening, at your time. |
 | 🎬 **See a step in the video** | A **See it** button on the steps plays just that bit of the saved video, over and over, also while you cook. |
 | 💸 **Make it cheaper** | The AI suggests cheaper ingredient swaps; switch each on or off and apply. |
+| 🏠 **Home Screen widget** | Tonight's dinner and your grocery list, without opening the app. |
+| 🖨️ **Print or PDF** | One recipe in the servings and units you cook it in, or a whole folder as a cookbook with a cover. |
 | 🔗 **Share a recipe** | A link anyone can open; people with Dishstash can save it. |
 | 👥 **People and limits** | Add family and friends. Per person: AI uses per day, storage, and whether they can use your AI. Anyone can use their own AI keys instead. |
 | ☁️ **Cloud storage** | Keep videos and photos in Backblaze B2, Cloudflare R2, Google Drive, Dropbox or OneDrive instead of the server's disk, with a limit and a warning at 80%. Each person can also keep theirs in their own Google Drive, Dropbox or OneDrive. |
@@ -231,4 +237,4 @@ The parts made by others (the credits above, and the open-source libraries and p
 <sub>Made with ❤️ and saffron by <a href="https://github.com/ICHlMOKU">Armin (ICHlMOKU)</a></sub>
 </div>
 
-<!-- gone through for 1.43.0 -->
+<!-- gone through for 1.44.0 -->

@@ -26,7 +26,11 @@ class _PhoneTilesState extends State<PhoneTiles> {
   Future<void> _look() async {
     final watch = await Wrist.ready();
     final widget = await Native.canAddWidget();
-    if (mounted) setState(() => (_watch, _widget) = (watch, widget));
+    if (!mounted) return;
+    setState(() {
+      _watch = watch;
+      _widget = widget;
+    });
   }
 
   Future<void> _switch(bool on) async {

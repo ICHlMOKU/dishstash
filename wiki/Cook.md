@@ -11,6 +11,7 @@ The photo or video, the source (tap to open the original), times, then three tab
 - **Servings:** − and + scale every amount, in the ingredients and in the steps ("Brown 5 pounds of beef" becomes 10 pounds at twice the servings). Only weights and volumes in the steps change: "cut into 4 pieces" and "cook for 10 minutes" stay as written.
 - **Grocery list:** **Add all** sends every ingredient; tap ingredients to tick only some, then **Add N to groceries**.
 - **Pictures** in front of ingredients are matched from the ingredient's name.
+- **Print or save as PDF:** in the menu (⋮). It prints what is on the screen: your servings, units and language. The same window saves it as a PDF. A whole folder prints as [a cookbook](Groceries-meal-plan-and-folders#a-folder-as-a-cookbook).
 
 ## Units
 
@@ -72,6 +73,14 @@ When a step has a time in it ("simmer for 20 minutes"), a **Start 20 min** butto
 
 The first timer asks to show notifications. If you say no, your phone's own Clock app runs the timer instead.
 
+### On your watch
+
+With a watch that runs Wear OS, such as a Pixel Watch, the step you're at shows on your wrist while you cook, with a **Next** button and, on a step with a time, **Start 10 min**. A running timer counts down there, and your watch tells you when it's done. There is nothing to install on the watch: it comes through the phone, so keep the phone near.
+
+- It is on by itself once Dishstash may show notifications. Turn it off under Settings → This phone → **Cooking steps on your watch**.
+- **Nothing on your wrist?** In the watch's app on your phone, look under Notifications whether Dishstash is allowed.
+- Without a watch, the same message is in the phone's notifications and on its lock screen.
+
 ### Hands-free
 
 Tap the **microphone** at the top. Dishstash reads each step aloud and listens all the while, so you can speak at any moment, also in the middle of a step: it stops reading and does it. Say:
@@ -96,13 +105,20 @@ The listening is your phone's own: which languages it understands depends on the
 
 **The voice** is an AI's when ChatGPT or Google Gemini is switched on in [Smart import](Smart-import) (the first of the two in your order). It reads in the recipe's language. Reading a whole recipe counts as one AI use, and each step is kept on the server, so cooking it again costs nothing. ChatGPT's voice costs a few cents per recipe the first time; Gemini's is free on its free tier. ChatGPT's reading is checked against the step, so a wrong number is never read out. Claude and Ollama have no voice: with only those, or without a connection, your phone reads with the best voice it has. When the AI's voice fails, your phone reads at once instead, and the AI's voice is tried again a little later. (Better ones can be added in Android's settings under Text-to-speech output.)
 
-## Favourites, "I cooked it" and your own note
+## Favourites, stars, photos and your own note
+
+<p>
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/04p_stars.png" width="32%" alt="Stars after cooking">&nbsp;&nbsp;
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/04q_when_you_cooked_it.png" width="32%" alt="Each time you cooked it">
+</p>
 
 - The **heart** at the top of a recipe makes it a favourite. To see only those, tap the **filter button** beside the search on the Recipes tab and pick **Favourites**.
-- **I cooked it** counts how often you made it and when you last did (tap it again to add one or take the last one back). **Most cooked**, behind the same button, shows your regulars first.
+- **I cooked it** counts how often you made it, and asks how it was: one to five **stars**, and a **photo** of how yours turned out. Both can wait, or stay empty. Tap it again to add another time or take the last one back.
+- **Notes → When you cooked it** has every time with its stars and photo. Tap one to change it. The recipe's own stars are the average.
+- **Most cooked** and **Most stars**, behind the filter button, put your regulars and your best ones first.
 - **Notes → Add your own note** is for what you'd change next time.
 
-These are yours alone, also on recipes in a shared folder, and they are part of your export.
+These are yours alone, also on recipes in a shared folder, and they are part of your export. Your photos count towards your storage.
 
 ## Read a recipe in another language
 
@@ -124,7 +140,18 @@ The recipe itself doesn't change: the translation is kept beside it and opens at
 <img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/19_what_can_i_cook.png" width="40%" alt="What can I cook?">
 </p>
 
-The **What's at home?** button on the Recipes tab. Type what you have (**chicken, rice, onions**), and your recipes are listed with the fewest missing ingredients first. The basket button puts only what's missing on your grocery list. What is [always at home](Groceries-meal-plan-and-folders#always-at-home) is never missing (the house at the top changes that list). It uses no AI.
+The **What's at home?** button on the Recipes tab. Type what you have (**chicken, rice, onions**), and your recipes are listed with the fewest missing ingredients first. The basket button puts only what's missing on your grocery list. What is [always at home](Groceries-meal-plan-and-folders#always-at-home) is never missing (the house at the top changes that list). It uses no AI. The list is kept with your account, so it is the same on your phone and in a browser.
+
+### Use it before it goes off
+
+<p>
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/19b_when_it_goes_off.png" width="32%" alt="When does it go off?">&nbsp;&nbsp;
+<img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/19c_use_it_up.png" width="32%" alt="Recipes that use it come first">
+</p>
+
+Tap a food on that list and say when it goes off: in a few days, or the day on the pack. What goes off in the next three days stands out, and the recipes that use it come first. With the [reminder the evening before](Groceries-meal-plan-and-folders#the-evening-before) switched on you're told the evening before, with one of your recipes that uses it. Eaten? Tap it and **It's gone**.
+
+The day on a pack is a guide, not a promise: smell and look before you eat something, and throw out meat and fish past its use-by date.
 
 ## Without internet
 
