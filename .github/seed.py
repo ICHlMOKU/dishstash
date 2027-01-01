@@ -36,7 +36,7 @@ for name,ns in(('Sunday lunch',(8,2,5,1)),('Quick dinners',(4,3)),('Something sw
 L=call('GET','/api/lists')[0]
 call('POST',f'/api/lists/{L["id"]}/recipes',dict(recipe_id=ids[1],factor=1)); call('POST',f'/api/lists/{L["id"]}/items',dict(text='2 l milk\nbread\n1 kg potatoes\ndish soap'))
 x=call('GET',f'/api/lists/{L["id"]}')
-for i in x['items'][:2]: call('PUT',f'/api/lists/{L["id"]}/items/{i["id"]}',dict(checked=True))
+
 t=datetime.date.today(); mon=t-datetime.timedelta(days=t.weekday())
 for d,s,n in((0,'Dinner',4),(1,'Dinner',3),(2,'Lunch',6),(2,'Dinner',2),(4,'Dinner',1),(5,'Breakfast',8),(6,'Lunch',5),(6,'Snack',7)):
     call('POST','/api/plan',dict(day=str(mon+datetime.timedelta(days=d)),slot=s,recipe_id=ids[n]))
