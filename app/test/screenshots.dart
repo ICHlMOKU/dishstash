@@ -301,7 +301,10 @@ final _list = {
 List<Map<String, dynamic>> _plan() {
   final monday = startOfWeek(DateTime.now());
   String day(int offset) => dayKey(monday.add(Duration(days: offset)));
-  Map<String, dynamic> recipe(int index) => _recipes[index];
+  Map<String, dynamic> recipe(int index) => {
+        ..._recipes[index],
+        'serving': index == 8 ? null : {'kcal': 520 + index * 45, 'protein': 24.0 + index * 3, 'carbs': 31.0 + index, 'fat': 18.0 + index},
+      };
   return [
     {'id': 1, 'day': day(0), 'slot': 'Dinner', 'note': '', 'recipe': recipe(2)},
     {'id': 2, 'day': day(1), 'slot': 'Lunch', 'note': '', 'recipe': recipe(6)},
@@ -457,7 +460,10 @@ Map<String, dynamic> _memberView() => {
     };
 
 /// The signed-in person's own marks on recipe 1, as the fake server keeps them.
-final _marks = <String, dynamic>{'category': 'seafood', 'category_from': 'ai', 'diets': ['keto', 'low_carb', 'gluten_free'], 'diets_from': 'rules', 'favourite': false, 'my_note': '', 'cooked': 0, 'last_cooked': null};
+Map<dynamic, dynamic> _printed = {};
+Map<dynamic, dynamic> _target = {};
+List<dynamic> _food = [];
+final _marks = <String, dynamic>{'cooks': <Object>[], 'category': 'seafood', 'category_from': 'ai', 'diets': ['keto', 'low_carb', 'gluten_free'], 'diets_from': 'rules', 'favourite': false, 'my_note': '', 'cooked': 0, 'last_cooked': null};
 
 const _translated = {
   'language': 'fa',
@@ -521,7 +527,21 @@ http.Client _fakeServer() {
     } else if (path == '/api/recipes/1/cooked') {
       _marks['cooked'] = (_marks['cooked'] as int) + (request.method == 'POST' ? 1 : -1);
       _marks['last_cooked'] = '2026-12-26T08:00:00Z';
+      _marks['cooks'] = [if (_marks['cooked'] != 0) {'id': 7, 'cooked_at': '2026-12-26T08:00:00Z', 'stars': null, 'photo': null}];
       body = _marks;
+    } else if (path.startsWith('/api/recipes/1/cooked/7')) {
+      final cook = (_marks['cooks'] as List).single as Map<String, Object?>;
+      if (request.method == 'PUT') cook['stars'] = (jsonDecode(request.body) as Map)['stars'];
+      body = _marks;
+    } else if (path == '/api/recipes/1/print') {
+      _printed = jsonDecode(request.body) as Map;
+      body = {'title': 'Creamy Salmon with Spinach', 'html': '<h1>Creamy Salmon</h1>'};
+    } else if (path == '/api/me/food') {
+      if (request.method == 'PUT') _food = (jsonDecode(request.body) as Map)['food'] as List;
+      body = {'food': _food};
+    } else if (path == '/api/me/target') {
+      _target = jsonDecode(request.body) as Map;
+      body = _target;
     } else if (path == '/api/recipes/1/speech') {
       _aloud.add('${(jsonDecode(request.body) as Map)['text']}');
       return http.Response.bytes([0xFF, 0xFB, 0x90, 0x00], 200, headers: {'content-type': 'audio/mpeg'});
@@ -529,9 +549,10 @@ http.Client _fakeServer() {
       _marks['translations'] = ['fa']; // kept beside the recipe, as the server does
       body = _translated;
     } else if (path == '/api/recipes/cookable') {
+      final soon = (jsonDecode(request.body) as Map)['soon'] as List? ?? const [];
       body = {
         'recipes': [
-          {..._recipes[4], 'have': 4, 'total': 4, 'missing': <String>[], 'missing_indexes': <int>[]},
+          {..._recipes[4], 'uses_soon': soon, 'have': 4, 'total': 4, 'missing': <String>[], 'missing_indexes': <int>[]},
           {..._recipes[1], 'have': 3, 'total': 5, 'missing': ['potatoes', 'coconut milk'], 'missing_indexes': [2, 6]},
           {..._recipes[5], 'have': 1, 'total': 4, 'missing': ['carrots', 'eggs', 'nori'], 'missing_indexes': [1, 2, 3]},
         ],
@@ -689,7 +710,7 @@ http.Client _fakeServer() {
       _planAsks.add(jsonDecode(request.body) as Map<String, dynamic>);
       body = {'ids': [1]};
     } else if (path == '/api/plan') {
-      body = {'slots': ['Breakfast', 'Lunch', 'Dinner', 'Snack'], 'start': '', 'days': 7, 'entries': _plan()};
+      body = {'slots': ['Breakfast', 'Lunch', 'Dinner', 'Snack'], 'start': '', 'days': 7, 'entries': _plan(), 'target': _target};
     } else if (path == '/api/settings') {
       body = _memberSettings ?? _settings;
     } else if (path == '/api/logs') {
@@ -1439,6 +1460,8 @@ void main() {
     await _settle(tester);
     await tester.tap(find.text('I cooked it'));
     await _settle(tester);
+    await tester.tap(find.text('Done'));
+    await _settle(tester);
     expect(find.text('Cooked once'), findsOneWidget);
 
     await tester.ensureVisible(find.text('Any language'));
@@ -1478,7 +1501,7 @@ void main() {
     await _shoot(tester, '04j_my_note');
     _marks
       ..remove('translations')
-      ..addAll({'favourite': false, 'my_note': '', 'cooked': 0, 'last_cooked': null});
+      ..addAll({'favourite': false, 'my_note': '', 'cooked': 0, 'last_cooked': null, 'cooks': <Object>[]});
     await _finish(tester, state);
   });
 
@@ -1490,7 +1513,7 @@ void main() {
     await tester.enterText(find.byKey(const ValueKey('at-home')), 'rice noodles, garlic and chickpeas');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await _settle(tester);
-    expect(find.byType(InputChip), findsNWidgets(3));
+    expect(_food.map((f) => (f as Map)['name']), ['rice noodles', 'garlic', 'chickpeas']);
     expect(find.text('You have everything'), findsOneWidget);
     expect(find.text('Missing 2: potatoes, coconut milk'), findsOneWidget);
     await _shoot(tester, '19_what_can_i_cook');
@@ -1498,7 +1521,115 @@ void main() {
     await tester.tap(find.byIcon(Icons.add_shopping_cart_outlined).first);
     await _settle(tester);
     expect(_groceryAdds.single['indexes'], [2, 6]);
+
+    // a food gets the day it goes off, and what uses it says so
+    await tester.tap(find.byKey(const ValueKey('food-chickpeas')));
+    await _shoot(tester, '19b_when_it_goes_off');
+    await tester.tap(find.text('Tomorrow'));
+    await _settle(tester);
+    expect(find.text('Goes off tomorrow'), findsOneWidget);
+    expect(find.text('Uses up the chickpeas'), findsOneWidget);
+    await _shoot(tester, '19c_use_it_up');
+    await tester.tap(find.byKey(const ValueKey('food-garlic')));
+    await _settle(tester);
+    await tester.tap(find.byKey(const ValueKey('food-gone')));
+    await _settle(tester);
+    expect(_food, hasLength(2));
+    _food = [];
     await _finish(tester, state);
+  });
+
+  testWidgets("the week's nutrition: each day, the average, and a target", (tester) async {
+    await _prepare(tester);
+    final state = _state();
+    await tester.pumpWidget(_app(state, const HomeShell()));
+    await tester.tap(_tab('Plan'));
+    await _settle(tester);
+    expect(find.text('A day on average'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('day-target')));
+    await _settle(tester);
+    await tester.enterText(find.byKey(const ValueKey('target-kcal')), '1800');
+    await tester.enterText(find.byKey(const ValueKey('target-protein')), '110');
+    await _shoot(tester, '07f_target');
+    await tester.tap(find.text('Save'));
+    await _settle(tester);
+    expect(_target, {'kcal': 1800, 'protein': 110, 'carbs': null});
+    expect(find.text('of 1,800'), findsOneWidget);
+    await _shoot(tester, '07e_week_nutrition');
+    await tester.drag(find.byType(CustomScrollView).last, const Offset(0, -420));
+    await _shoot(tester, '07g_days_nutrition');
+    _target = {};
+    await _finish(tester, state);
+  });
+
+  testWidgets('cooked it: stars, every time it was cooked, and printing what is on the screen', (tester) async {
+    await _prepare(tester);
+    final calls = <MethodCall>[];
+    const channel = MethodChannel('dishstash/native');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return call.method == 'printPage' || call.method == 'notificationsOn' ? true : null;
+    });
+    final state = _state();
+    await tester.pumpWidget(_app(state, const RecipeScreen(recipeId: 1)));
+    await _settle(tester);
+    await tester.ensureVisible(find.text('I cooked it'));
+    await _settle(tester);
+    await tester.tap(find.text('I cooked it'));
+    await _settle(tester);
+    expect(find.text('How was it?'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('star-4')));
+    await _settle(tester);
+    expect(find.text('Very good'), findsOneWidget);
+    await _shoot(tester, '04p_stars');
+    await tester.tap(find.text('Done'));
+    await _settle(tester);
+    expect(find.text('Cooked once, 4 ★'), findsOneWidget);
+    await tester.ensureVisible(find.text('Notes'));
+    await _settle(tester);
+    await tester.tap(find.text('Notes'));
+    await _settle(tester);
+    await tester.ensureVisible(find.text('When you cooked it'));
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -200));
+    await _shoot(tester, '04q_when_you_cooked_it');
+
+    await tester.tap(find.byIcon(Icons.more_vert));
+    await _settle(tester);
+    await tester.tap(find.text('Print or save as PDF'));
+    await _settle(tester);
+    expect(_printed['servings'], 'Serves 4');
+    expect((_printed['steps'] as List), hasLength(4));
+    expect((calls.lastWhere((c) => c.method == 'printPage').arguments as Map)['server'], _server);
+    _marks.addAll({'cooks': <Object>[], 'cooked': 0, 'last_cooked': null});
+    await _finish(tester, state);
+
+    // the steps as a message with buttons, which a watch shows too
+    await _prepare(tester);
+    final cookState = _state();
+    await tester.pumpWidget(_app(cookState, CookScreen(recipe: Recipe.fromJson(Map<String, dynamic>.from(_detail)), factor: 1)));
+    await _settle(tester);
+    Map<dynamic, dynamic> shown() => calls.lastWhere((c) => c.method == 'cookStep').arguments as Map;
+    expect(shown()['next'], 'Start');
+    Future<void> press(String what) async {
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          'dishstash/native', const StandardMethodCodec().encodeMethodCall(MethodCall('cookStep', what)), (_) {});
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    await press('next');
+    await press('next');
+    await press('next');
+    expect([shown()['title'], shown()['next'], shown()['timer']], ['Step 3 of 4', 'Next', 'Start 10 min']);
+    await press('next');
+    expect([shown()['title'], shown()['next'], shown()['timer']], ['Step 4 of 4', 'Done', '']);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+    expect(calls.last.method, isNot('cookStep'));
+    expect(calls.map((c) => c.method), contains('cookDone'));
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
+    await _finish(tester, cookState);
   });
 
   testWidgets('no connection: recipes and the list stay, a tick waits and is sent later', (tester) async {

@@ -95,6 +95,8 @@ class RecipeSummary {
     this.canRemove = false,
     this.favourite = false,
     this.cooked = 0,
+    this.stars,
+    this.serving,
     this.category = '',
     this.diets = const [],
   });
@@ -111,6 +113,8 @@ class RecipeSummary {
         canRemove: _bool(json['can_remove']),
         favourite: _bool(json['favourite']),
         cooked: _int(json['cooked']),
+        stars: (json['stars'] as num?)?.toDouble(),
+        serving: Serving.read(json['serving']),
         category: _category(json['category']),
         diets: _diets(json['diets']),
       );
@@ -129,6 +133,12 @@ class RecipeSummary {
   final bool favourite;
   final int cooked;
 
+  /// The average of the stars you gave it.
+  final double? stars;
+
+  /// What one serving has in it, in a meal plan; null when that isn't known.
+  final Serving? serving;
+
   /// The kind of dish: "rice", "sauce"… (util/categories.dart). Empty from a server that doesn't sort yet.
   final String category;
 
@@ -137,18 +147,48 @@ class RecipeSummary {
 }
 
 /// A recipe that uses something you have at home, and what it still needs.
+class Serving {
+  const Serving(this.kcal, this.protein, this.carbs, this.fat);
+
+  static Serving? read(Object? json) => json is Map && json['kcal'] is num
+      ? Serving((json['kcal'] as num).toDouble(), (json['protein'] as num?)?.toDouble(), (json['carbs'] as num?)?.toDouble(), (json['fat'] as num?)?.toDouble())
+      : null;
+
+  final double kcal;
+  final double? protein, carbs, fat;
+}
+
+/// One time you cooked a recipe: how it turned out, and your own photo of it.
+class Cook {
+  const Cook(this.id, this.at, this.stars, this.photo);
+
+  static List<Cook> list(Object? json) => [
+        for (final cook in _maps(json))
+          Cook(_int(cook['id']), DateTime.tryParse(_str(cook['cooked_at']))?.toLocal() ?? DateTime.now(), _intOrNull(cook['stars']), _strOrNull(cook['photo'])),
+      ];
+
+  final int id;
+  final DateTime at;
+  final int? stars;
+  final String? photo;
+}
+
 class Cookable {
-  Cookable(this.recipe, this.missing, this.missingIndexes);
+  Cookable(this.recipe, this.missing, this.missingIndexes, this.usesSoon);
 
   factory Cookable.fromJson(Map<String, dynamic> json) => Cookable(
         RecipeSummary.fromJson(json),
         [for (final name in (json['missing'] as List? ?? const [])) _str(name)],
         [for (final index in (json['missing_indexes'] as List? ?? const [])) _int(index)],
+        [for (final name in (json['uses_soon'] as List? ?? const [])) _str(name)],
       );
 
   final RecipeSummary recipe;
   final List<String> missing;
   final List<int> missingIndexes;
+
+  /// What it uses of the food that goes off soon.
+  final List<String> usesSoon;
 }
 
 class FolderRef {
@@ -204,6 +244,7 @@ class Recipe {
     this.myNote = '',
     this.cooked = 0,
     this.lastCooked,
+    this.cooks = const [],
     this.translations = const [],
     this.told = const {},
     this.language = '',
@@ -250,6 +291,7 @@ class Recipe {
       myNote: _str(json['my_note']),
       cooked: _int(json['cooked']),
       lastCooked: DateTime.tryParse(_str(json['last_cooked']))?.toLocal(),
+      cooks: Cook.list(json['cooks']),
       translations: [for (final code in (json['translations'] as List? ?? const [])) _str(code)],
       told: {
         if (json['told'] case final Map all)
@@ -271,6 +313,7 @@ class Recipe {
         myNote: _str(marks['my_note']),
         cooked: _int(marks['cooked']),
         lastCooked: DateTime.tryParse(_str(marks['last_cooked']))?.toLocal(),
+        cooks: Cook.list(marks['cooks']),
       );
 
   /// The recipe in another language, as the server's translation says it. The lines keep their order, so each
@@ -321,6 +364,7 @@ class Recipe {
     NutritionEstimate? nutritionEstimate,
     List<String>? translations,
     Map<String, Map<String, dynamic>>? told,
+    List<Cook>? cooks,
     required bool favourite,
     required String myNote,
     required int cooked,
@@ -354,6 +398,7 @@ class Recipe {
         myNote: myNote,
         cooked: cooked,
         lastCooked: lastCooked,
+        cooks: cooks ?? this.cooks,
         translations: translations ?? this.translations,
         told: told ?? this.told,
         language: language,
@@ -410,6 +455,15 @@ class Recipe {
   final String myNote;
   final int cooked;
   final DateTime? lastCooked;
+
+  /// Each time, the newest first. Empty from a server of before 1.44.
+  final List<Cook> cooks;
+
+  /// The average of the stars you gave it.
+  double? get stars {
+    final given = [for (final cook in cooks) ?cook.stars];
+    return given.isEmpty ? null : given.fold(0, (sum, n) => sum + n) / given.length;
+  }
 
   /// Languages it was already translated into ("fa"), which open without asking the AI.
   final List<String> translations;

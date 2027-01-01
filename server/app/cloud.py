@@ -584,8 +584,9 @@ def _local(kind: str, name: str) -> Path:
 
 
 def _in_use(kind: str, name: str) -> bool:
-    column = "image" if kind == "images" else "video"
-    return db.one(f"SELECT 1 FROM recipes WHERE {column} = ?", (name,)) is not None
+    if kind == "images":
+        return db.one("SELECT 1 FROM recipes WHERE image = :name UNION ALL SELECT 1 FROM recipe_cooked WHERE photo = :name", {"name": name}) is not None
+    return db.one("SELECT 1 FROM recipes WHERE video = ?", (name,)) is not None
 
 
 def _safe(name: str | None) -> bool:
@@ -748,8 +749,8 @@ def _to_move(to: str, store: str) -> list[tuple[str, str]]:
     owner = owner_of(store)
     if to == "cloud":
         items = []
-        for kind, column in (("images", "image"), ("videos", "video")):
-            rows = db.all_rows(f"SELECT DISTINCT {column} AS name, owner_id FROM recipes WHERE {column} IS NOT NULL AND {column} != ''")
+        for kind, column, table, whose in (("images", "image", "recipes", "owner_id"), ("images", "photo", "recipe_cooked", "user_id"), ("videos", "video", "recipes", "owner_id")):
+            rows = db.all_rows(f"SELECT DISTINCT {column} AS name, {whose} AS owner_id FROM {table} WHERE {column} IS NOT NULL AND {column} != ''")
             for row in rows:
                 # the server's storage takes everyone's except those whose owner keeps their own
                 belongs = row["owner_id"] == owner if owner is not None else store_for(row["owner_id"]) in ("server", None)

@@ -76,6 +76,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onStop() {
         UpdateWatch.inFront = false
+        KitchenWidget.refresh(applicationContext) // the plan or the list may have changed
         super.onStop()
     }
 
@@ -94,6 +95,8 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         AppUpdate.tell = null
+        CookSteps.tell = null
+        CookSteps.hide(applicationContext)
         voice?.close()
         voice = null
         super.onDestroy()
@@ -113,6 +116,7 @@ class MainActivity : FlutterActivity() {
         val cookVoice = CookVoice(applicationContext) { method, said -> methodChannel.invokeMethod(method, said) }
         voice = cookVoice
         AppUpdate.tell = { said -> runOnUiThread { methodChannel.invokeMethod("updateStopped", said) } }
+        CookSteps.tell = { what -> runOnUiThread { methodChannel.invokeMethod("cookStep", what) } }
         methodChannel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "takeShare" -> {
@@ -232,6 +236,31 @@ class MainActivity : FlutterActivity() {
                     Evenings.set(applicationContext, call.argument<String>("evenings") ?: "[]")
                     result.success(null)
                 }
+                "cookStep" -> {
+                    CookSteps.show(
+                        applicationContext,
+                        call.argument<String>("title") ?: "",
+                        call.argument<String>("text") ?: "",
+                        call.argument<String>("next") ?: "Next",
+                        call.argument<String>("timer") ?: "",
+                        call.argument<Number>("ends")?.toLong() ?: 0L,
+                    )
+                    result.success(null)
+                }
+                "cookDone" -> {
+                    CookSteps.hide(applicationContext)
+                    result.success(null)
+                }
+                "canAddWidget" -> result.success(KitchenWidget.canAdd(applicationContext))
+                "addWidget" -> result.success(KitchenWidget.add(applicationContext))
+                "printPage" -> result.success(
+                    PagePrinter.print(
+                        this,
+                        call.argument<String>("title") ?: "",
+                        call.argument<String>("html") ?: "",
+                        call.argument<String>("server") ?: "",
+                    ),
+                )
                 "mayListen" -> {
                     if (cookVoice.canListen()) {
                         withPermission(Manifest.permission.RECORD_AUDIO) { result.success(it) }
@@ -264,10 +293,12 @@ class MainActivity : FlutterActivity() {
                 "secureGet" -> result.success(SecureStore.get(applicationContext, call.argument<String>("key") ?: ""))
                 "secureSet" -> {
                     SecureStore.put(applicationContext, call.argument<String>("key") ?: "", call.argument<String>("value") ?: "")
+                    KitchenWidget.refresh(applicationContext)
                     result.success(null)
                 }
                 "secureDelete" -> {
                     SecureStore.remove(applicationContext, call.argument<String>("key") ?: "")
+                    KitchenWidget.refresh(applicationContext) // signed out: the widget forgets too
                     result.success(null)
                 }
                 // how this phone names itself under Signed-in phones, e.g. "Google Pixel 11 Pro XL"

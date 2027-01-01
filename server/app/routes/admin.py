@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
-from .. import about, ai, ai_providers, auth, cloud, db, images, logbook, logins, quota, settings, updates, usage, videos
+from .. import about, ai, ai_providers, auth, cloud, db, images, logbook, logins, quota, settings, store, updates, usage, videos
 
 router = APIRouter(prefix="/api")
 log = logging.getLogger("dishstash.settings")
@@ -164,6 +164,9 @@ def delete_user(user_id: int, user=Depends(auth.admin_user)):
     if user_id == user["id"]:
         raise HTTPException(400, "You can't delete your own account.")
     files = db.all_rows("SELECT image, video FROM recipes WHERE owner_id = ?", (user_id,))
+    # the photos they took of what they cooked, and the ones others took of their recipes, which go with them
+    cooked = db.all_rows("SELECT photo FROM recipe_cooked WHERE photo IS NOT NULL AND (user_id = :uid OR recipe_id IN (SELECT id FROM recipes WHERE owner_id = :uid))",
+                         {"uid": user_id})
     # their own Google Drive, Dropbox or OneDrive: anything someone else still uses comes back here first
     try:
         cloud.release_store(f"user:{user_id}")
@@ -172,11 +175,8 @@ def delete_user(user_id: int, user=Depends(auth.admin_user)):
     gone = db.one("SELECT uid FROM users WHERE id = ?", (user_id,))
     db.execute("DELETE FROM users WHERE id = ?", (user_id,))
     logins.forget_all(gone["uid"] if gone else "")
-    removed = 0
+    removed = store.drop_images([*(row["image"] for row in files), *(row["photo"] for row in cooked)])
     for row in files:
-        if row["image"] and not db.one("SELECT 1 FROM recipes WHERE image = ?", (row["image"],)):
-            images.delete(row["image"])
-            removed += 1
         if row["video"] and not db.one("SELECT 1 FROM recipes WHERE video = ?", (row["video"],)):
             videos.delete(row["video"])
             removed += 1

@@ -43,15 +43,20 @@ def everyone_today() -> dict[int, int]:
     return {row["user_id"]: row["count"] for row in db.all_rows("SELECT user_id, count FROM ai_usage WHERE day = ?", (today(),))}
 
 
+# a recipe's photo and video, and the photos somebody took of what they cooked
+_FILES = ("SELECT owner_id, image, video FROM (SELECT owner_id, image, video FROM recipes UNION ALL "
+          "SELECT user_id, photo, NULL FROM recipe_cooked WHERE photo IS NOT NULL)")
+
+
 def storage_used(user_id: int) -> int:
     """Bytes taken by this person's recipe photos and videos, on the server or in the server's cloud storage.
     What is kept in anyone's own Google Drive, Dropbox or OneDrive doesn't count: that space is theirs."""
-    return _space(db.all_rows("SELECT owner_id, image, video FROM recipes WHERE owner_id = ?", (user_id,)), cloud.server_size).get(user_id, 0)
+    return _space(db.all_rows(f"{_FILES} WHERE owner_id = ?", (user_id,)), cloud.server_size).get(user_id, 0)
 
 
 def everyone_storage() -> dict[int, int]:
     sizes = cloud.server_sizes()
-    return _space(db.all_rows("SELECT owner_id, image, video FROM recipes"), lambda kind, name: sizes.get((kind, name), 0))
+    return _space(db.all_rows(_FILES), lambda kind, name: sizes.get((kind, name), 0))
 
 
 def _space(rows, in_cloud) -> dict[int, int]:

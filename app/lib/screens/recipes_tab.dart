@@ -62,7 +62,7 @@ class _RecipesTabState extends State<RecipesTab> {
   static const _few = 6;
   String? _error;
 
-  static const _sorts = {'new': 'Newest', 'old': 'Oldest', 'az': 'A to Z', 'quick': 'Quickest', 'cooked': 'Most cooked'};
+  static const _sorts = {'new': 'Newest', 'old': 'Oldest', 'az': 'A to Z', 'quick': 'Quickest', 'cooked': 'Most cooked', 'stars': 'Most stars'};
 
   /// Scrolled so far that recipes would run under the clock and battery, which then get a plain background.
   bool _past = false;
@@ -765,7 +765,7 @@ class _RecipeList extends StatelessWidget {
                               overflow: TextOverflow.ellipsis,
                               style: theme.textTheme.titleMedium?.copyWith(fontSize: small ? 16 : 17, height: 1.25),
                             ),
-                            if (minutes.isNotEmpty || recipe.hasVideo || recipe.favourite) ...[
+                            if (minutes.isNotEmpty || recipe.hasVideo || recipe.favourite || recipe.stars != null) ...[
                               const SizedBox(height: 6),
                               Row(
                                 children: [
@@ -774,6 +774,7 @@ class _RecipeList extends StatelessWidget {
                                     Icon(Icons.play_circle_outline_rounded, size: 17, color: scheme.onSurfaceVariant, semanticLabel: 'With video'),
                                     const SizedBox(width: 10),
                                   ],
+                                  if (recipe.stars != null) ...[GivenStars(recipe.stars!), const SizedBox(width: 10)],
                                   if (recipe.favourite)
                                     Icon(Icons.favorite_rounded, size: 16, color: scheme.error, semanticLabel: 'Favourite'),
                                 ],

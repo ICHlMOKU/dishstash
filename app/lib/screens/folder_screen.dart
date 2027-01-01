@@ -5,6 +5,7 @@ import '../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/people_sheet.dart';
+import '../widgets/print_page.dart';
 import 'add_sheet.dart';
 import 'recipe_picker.dart';
 import 'recipe_screen.dart';
@@ -135,6 +136,8 @@ class _FolderScreenState extends State<FolderScreen> {
           } else {
             await _load();
           }
+        case 'print':
+          await printPage(context, '$_path/print');
         case 'rename':
           final name = await askText(context, title: 'Rename folder', action: 'Save', initial: folder.name);
           if (name == null) return;
@@ -177,6 +180,7 @@ class _FolderScreenState extends State<FolderScreen> {
               onSelected: _menu,
               itemBuilder: (_) => [
                 const PopupMenuItem(value: 'people', child: Text('Who can see this')),
+                if (folder.recipes.isNotEmpty) const PopupMenuItem(value: 'print', child: Text('Print as a cookbook')),
                 if (folder.isOwner) const PopupMenuItem(value: 'rename', child: Text('Rename')),
                 if (folder.isOwner) const PopupMenuItem(value: 'delete', child: Text('Delete folder')),
               ],

@@ -79,7 +79,7 @@ class Kept {
   Future<void> _writing = Future<void>.value();
   final Set<String> _changed = {};
 
-  static final _keep = RegExp(r'^/api/(recipes|lists|lists/\d+|folders|folders/\d+)$');
+  static final _keep = RegExp(r'^/api/(recipes|lists|lists/\d+|folders|folders/\d+|me/food)$');
   static final _recipe = RegExp(r'^/api/recipes/(\d+)$');
   static final _list = RegExp(r'^/api/lists/(\d+)$');
 
@@ -164,6 +164,7 @@ class Kept {
           'old' => '${a['created_at']}'.compareTo('${b['created_at']}'),
           'az' => '${a['title']}'.toLowerCase().compareTo('${b['title']}'.toLowerCase()),
           'quick' => minutes(a).compareTo(minutes(b)),
+          'stars' => ((b['stars'] as num?) ?? 0).compareTo((a['stars'] as num?) ?? 0),
           'cooked' => ((b['cooked'] as num?) ?? 0).compareTo((a['cooked'] as num?) ?? 0),
           _ => 0,
         };

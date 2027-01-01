@@ -9,6 +9,7 @@ import '../util/units.dart';
 import '../widgets/common.dart';
 import '../widgets/evening_sheet.dart';
 import '../widgets/pantry_sheet.dart';
+import '../widgets/phone_tiles.dart';
 import 'about_screen.dart';
 import 'backups_screen.dart';
 import 'guide_screen.dart';
@@ -238,6 +239,7 @@ class SettingsScreen extends StatelessWidget {
             subtitle: const Text('Keep your videos and photos in your own Google Drive, Dropbox or OneDrive'),
             onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const MyStorageScreen())),
           ),
+          const PhoneTiles(),
           const _Heading('Server'),
           ListTile(
             leading: const Icon(Icons.dns_outlined),

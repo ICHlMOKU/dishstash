@@ -5,6 +5,7 @@ import { api, attempt, back, go, recipesChanged, saveUnits, say, session, units,
 import { CATEGORIES, DIETS } from '../logic/data.js';
 import { showIngredient, showStep, splitAmount } from '../logic/amounts.js';
 import { shortTime, timesIn } from '../logic/times.js';
+import { starsText } from '../logic/eating.js';
 import { addDays, count, dayKey, dayLabel, grouped, ingredientIcon, minutesText, neat, SOURCES } from '../logic/text.js';
 import { startTimer } from './timers.js';
 import { leftOut, NutritionCard, useNutrition } from './nutrition.js';
@@ -13,6 +14,8 @@ import { SeeIt, StepVideo, useMoments } from './moments.js';
 import { Subtitles } from './subtitles.js';
 import { LanguageSwitch, useReading } from './language.js';
 import { useWatched } from './watched.js';
+import { CookWindow, Times } from './cooked.js';
+import { printIt } from './print.js';
 
 const SLOTS = ['Breakfast', 'Lunch', 'Dinner', 'Snack'];
 const cooking = new Map(); // recipe → how much of it is being cooked, kept while you look around
@@ -56,6 +59,7 @@ export function Recipe({ id }) {
   const measure = units.use();
   const nutrition = useNutrition(original, change);
   const moments = useMoments(original, change, session.get()?.ai_enabled);
+  const [cook, setCook] = useState(null); // the time it was cooked that's open
   const [seeing, setSeeing] = useState(null); // the step shown in the video
   const setFactor = (next) => { cooking.set(id, next); setFactorNow(next); };
   useEffect(() => { setPicked(new Set()); setFactorNow(amountFor(id)); setTab('ingredients'); }, [id]);
@@ -69,20 +73,24 @@ export function Recipe({ id }) {
     if (!marks) return;
     change((now) => ({ ...now, ...marks }));
     changed();
-    say(marks.cooked === 1 ? 'Cooked for the first time.' : `Cooked ${marks.cooked} times.`, { label: 'Undo', run: () => attempt(async () => { const undone = await api.delete(`${path}/cooked`); change((now) => ({ ...now, ...undone })); changed(); }) });
+    setCook({ ...marks.cooks[0], fresh: true });
   };
   const grams = new Map((original.nutrition_estimate?.items ?? []).map((item) => [item.text, item.grams]));
   // the pictures know foods by their English name, which a recipe in another language can have from its translation or nutrition
   const foods = new Map((original.nutrition_estimate?.items ?? []).map((item) => [item.text, item.food]));
   const amount = (line, i) => showIngredient(line.text, { factor, units: measure, grams: grams.get(original.ingredients[i]?.text) });
   const facts = [['Prep', minutesText(recipe.prep_minutes)], ['Cook', minutesText(recipe.cook_minutes)], ['Total', minutesText(recipe.total_minutes)],
-    ['Calories', original.nutrition_estimate && !leftOut(original.nutrition_estimate).length ? Math.round(original.nutrition_estimate.per_serving?.kcal ?? 0) : ''], ['Cooked', recipe.cooked ? count(recipe.cooked, 'time') : '']].filter(([, value]) => value);
+    ['Calories', original.nutrition_estimate && !leftOut(original.nutrition_estimate).length ? Math.round(original.nutrition_estimate.per_serving?.kcal ?? 0) : ''], ['Cooked', recipe.cooked ? count(recipe.cooked, 'time') : ''], ['Your stars', recipe.stars ? `${starsText(recipe.stars)} of 5` : '']].filter(([, value]) => value);
   const ai = session.get()?.ai_enabled;
+  // as it is on the screen: these amounts, units and language
+  const print = () => printIt(() => api.post(`${path}/print`, { title: recipe.title, description: recipe.description ?? '', notes: recipe.notes ?? '', ingredients: recipe.ingredients.map(amount),
+    steps: recipe.steps.map((line) => showStep(line.text, { factor, units: measure })), servings: recipe.servings ? `Serves ${Math.round(recipe.servings * factor)}` : factor === 1 ? '' : `${factor}× the recipe` }));
   const menu = [
     { icon: 'folder-plus', label: 'Put it in a folder', run: () => setOpen('folders') },
     { icon: 'calendar-days', label: 'Plan it', run: () => setOpen('plan') },
     { icon: 'sticky-note', label: recipe.my_note ? 'Change your note' : 'Add a note', run: () => setOpen('note') },
     { icon: 'share-2', label: 'Share a link', run: () => setOpen('share') },
+    { icon: 'printer', label: 'Print or save as PDF', run: print },
     null,
     ai && { icon: 'piggy-bank', label: 'Make it cheaper', run: () => setOpen('cheaper') },
     ai && (recipe.can_edit || !original.nutrition_estimate) && { icon: 'chart-pie', label: original.nutrition_estimate ? 'Work out nutrition again' : 'Nutrition', run: () => { nutrition.start(); setTab('notes'); } },
@@ -129,10 +137,12 @@ export function Recipe({ id }) {
       <section class="notes" aria-label="Notes">
         <${NutritionCard} estimate=${original.nutrition_estimate} written=${original.nutrition} factor=${factor} servings=${recipe.servings} working=${nutrition.working} onStart=${ai && nutrition.start} />
         ${recipe.notes && html`<div class="note-text"><h2>Notes</h2><${Words} as="p">${recipe.notes}</${Words}></div>`}
+        <${Times} recipe=${recipe} onOpen=${setCook} />
         ${recipe.folders.length > 0 && html`<div class="in-folders"><h2>In your folders</h2><div class="pills">${recipe.folders.map((folder) => html`<a class="pill" href=${`/folders/${folder.id}`}><${Icon} name="folder" size=${17} /><span>${folder.name}</span></a>`)}</div></div>`}
         ${!recipe.can_edit && html`<p class="hint">This is ${recipe.owner_name}'s recipe. Save a copy to change it.</p>`}</section>
     </div>
     ${seeing != null && html`<${StepVideo} recipe=${original.id} video=${original.video} moment=${original.step_moments[seeing]} number=${seeing + 1} text=${showStep(recipe.steps[seeing].text, { factor, units: measure })} onClose=${() => setSeeing(null)} />`}
+    ${cook && html`<${CookWindow} recipe=${original} cook=${cook} fresh=${cook.fresh} onClose=${() => setCook(null)} onChange=${(marks) => { if (marks) change((now) => ({ ...now, ...marks })); changed(); }} />`}
     ${open === 'folders' && html`<${Folders} recipe=${original} onClose=${close} onChange=${load} />`}
     ${open === 'plan' && html`<${PlanIt} recipe=${original} onClose=${close} />`}
     ${open === 'note' && html`<${Note} note=${recipe.my_note} onSave=${(note) => mark({ note })} onClose=${close} />`}

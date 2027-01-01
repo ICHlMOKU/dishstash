@@ -73,6 +73,15 @@
             android:windowSoftInputMode="adjustResize" />
         <!-- rings a cooking timer, also with the app closed -->
         <receiver android:name=".TimerReceiver" android:exported="false" />
+        <!-- the buttons of the step being cooked, on the phone and on a watch -->
+        <receiver android:name=".StepReceiver" android:exported="false" />
+        <!-- the Home Screen widget: tonight's dinner and the grocery list -->
+        <receiver android:name=".KitchenWidget" android:exported="false" android:label="@string/widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_kitchen" />
+        </receiver>
         <!-- the reminder the evening before; the phone forgets its alarms when it restarts or the app is updated, so they are set again -->
         <receiver android:name=".EveningReceiver" android:exported="false">
             <intent-filter>

@@ -24,6 +24,7 @@ class Native {
   static final _voiceNotes = StreamController<String>.broadcast();
   static final _voiceStopped = StreamController<String>.broadcast();
   static final _updateStopped = StreamController<String>.broadcast();
+  static final _steps = StreamController<String>.broadcast();
   static bool _listening = false;
 
   static void _listen() {
@@ -46,6 +47,8 @@ class Native {
           _voiceNotes.add(said);
         case 'voiceStopped':
           _voiceStopped.add(said);
+        case 'cookStep':
+          _steps.add(said);
         case 'updateStopped':
           _updateStopped.add(said);
       }
@@ -83,6 +86,12 @@ class Native {
     return _updateStopped.stream;
   }
 
+  /// A button of the step being cooked, tapped on the phone or a watch: "next" or "timer".
+  static Stream<String> get stepButtons {
+    _listen();
+    return _steps.stream;
+  }
+
   static Future<T?> _ask<T>(String method, [Map<String, Object?>? arguments]) async {
     try {
       return await _channel.invokeMethod<T>(method, arguments);
@@ -111,6 +120,21 @@ class Native {
 
   /// The evening reminders to set, instead of the ones there were: [{"at": milliseconds, "title", "body"}].
   static Future<void> setEvenings(String evenings) => _ask<void>('setEvenings', {'evenings': evenings});
+
+  /// Shows the step being cooked as a message with buttons, which also gets to a watch. [timer] is what the second button
+  /// says, or empty for none; [ends] when a running timer rings.
+  static Future<void> cookStep({required String title, required String text, required String next, String timer = '', DateTime? ends}) =>
+      _ask<void>('cookStep', {'title': title, 'text': text, 'next': next, 'timer': timer, 'ends': ends?.millisecondsSinceEpoch ?? 0});
+
+  static Future<void> cookDone() => _ask<void>('cookDone');
+
+  /// Whether this phone lets an app offer its Home Screen widget, and offering it.
+  static Future<bool> canAddWidget() async => await _ask<bool>('canAddWidget') ?? false;
+  static Future<bool> addWidget() async => await _ask<bool>('addWidget') ?? false;
+
+  /// Opens Android's print window for a page. False when this phone can't.
+  static Future<bool> printPage(String title, String html, String server) async =>
+      await _ask<bool>('printPage', {'title': title, 'html': html, 'server': server}) ?? false;
 
   /// Asks to use the microphone. False when the person said no, or this phone can't recognise speech.
   static Future<bool> mayListen() async => await _ask<bool>('mayListen') ?? false;

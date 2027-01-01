@@ -95,16 +95,26 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         final text = state.takeIncoming();
         if (text != null && mounted) {
-          await handleIncoming(context, text, _openGroceries);
+          await handleIncoming(context, text, _openGroceries, () => _openTab(2, const PlanTab()));
         }
         _handling = false;
       });
     }
   }
 
-  void _openGroceries(int listId) {
+  void _openGroceries(int? listId) {
+    if (listId == null) return _openTab(3, GroceriesTab(requestedList: _groceryRequest));
     setState(() => _tab = 3);
     _groceryRequest.value = listId;
+  }
+
+  /// From the widget. Over whatever is open, such as a recipe being cooked or written, it opens as a page of its own, so nothing is lost.
+  void _openTab(int tab, Widget page) {
+    if (ModalRoute.of(context)?.isCurrent ?? true) {
+      setState(() => _tab = tab);
+    } else {
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
+    }
   }
 
   /// Offers to import a link you just copied (Instagram's and TikTok's "Copy link").

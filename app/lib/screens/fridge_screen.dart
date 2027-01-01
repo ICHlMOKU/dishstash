@@ -1,10 +1,17 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../api/api.dart';
 import '../api/models.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
+import '../util/eating.dart';
+import '../util/evening.dart';
+import '../util/format.dart';
 import '../widgets/common.dart';
+import '../widgets/evening_sheet.dart';
 import '../widgets/pantry_sheet.dart';
 import 'recipe_screen.dart';
 
@@ -19,7 +26,8 @@ class FridgeScreen extends StatefulWidget {
 class _FridgeScreenState extends State<FridgeScreen> {
   final _input = TextEditingController();
   final _focus = FocusNode();
-  final List<String> _have = [];
+  final List<HomeFood> _have = [];
+  bool _loaded = false;
   List<Cookable>? _found;
   String? _error;
   bool _busy = false;
@@ -43,35 +51,124 @@ class _FridgeScreenState extends State<FridgeScreen> {
     super.dispose();
   }
 
-  /// What was at home last time is a better start than an empty page.
+  /// What is at home is kept with the account: the same on every phone and in the browser.
   Future<void> _start() async {
-    final prefs = await SharedPreferences.getInstance();
-    final last = prefs.getStringList('at_home') ?? const [];
-    if (!mounted || last.isEmpty || _have.isNotEmpty) return;
-    setState(() => _have.addAll(last));
+    final api = AppScope.read(context).api;
+    try {
+      var food = listOf((await api.get('/api/me/food') as Map)['food'], HomeFood.fromJson);
+      // older versions kept it on this phone only
+      final prefs = await SharedPreferences.getInstance();
+      final before = prefs.getStringList('at_home') ?? const [];
+      if (before.isNotEmpty) {
+        if (food.isEmpty) food = await _put(api, [for (final name in before) HomeFood(name)]);
+        await prefs.remove('at_home');
+      }
+      if (!mounted) return;
+      setState(() {
+        _loaded = true;
+        _error = null;
+        _have
+          ..clear()
+          ..addAll(food);
+      });
+      await _look();
+    } catch (e) {
+      if (mounted) setState(() => _error = '$e');
+    }
+  }
+
+  static Future<List<HomeFood>> _put(Api api, List<HomeFood> food) async =>
+      listOf((await api.put('/api/me/food', {'food': [for (final item in food) item.toJson()]}) as Map)['food'], HomeFood.fromJson);
+
+  /// Shows [next] at once, and goes back to what the server has when it couldn't be saved.
+  Future<void> _save(List<HomeFood> next) async {
+    final api = AppScope.read(context).api;
+    final before = [..._have];
+    setState(() => _have
+      ..clear()
+      ..addAll(next));
+    try {
+      await _put(api, next);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _have
+        ..clear()
+        ..addAll(before));
+      showError(context, e);
+      return;
+    }
+    unawaited(EveningReminder.instance.refresh(api)); // it also says what goes off tomorrow
     await _look();
   }
 
   Future<void> _add(String text) async {
     final foods = text.split(RegExp(r'[,،;\n]|\s+and\s+')).map((t) => t.trim()).where((t) => t.isNotEmpty);
-    setState(() {
-      for (final food in foods) {
-        if (!_have.any((h) => h.toLowerCase() == food.toLowerCase())) _have.add(food);
-      }
-    });
+    final next = [..._have];
+    for (final food in foods) {
+      if (!next.any((h) => h.name.toLowerCase() == food.toLowerCase())) next.add(HomeFood(food));
+    }
     _input.clear();
-    await _changed();
+    if (next.length != _have.length) await _save(next);
   }
 
-  Future<void> _remove(String food) async {
-    setState(() => _have.remove(food));
-    await _changed();
-  }
+  /// When it goes off, or that it's gone.
+  Future<void> _edit(HomeFood food) async {
+    final today = dateOnly(DateTime.now());
+    final picked = await openSheet<(String, DateTime?)>(context, (sheet) {
+      ChoiceChip chip(String label, int days) {
+        final day = DateTime(today.year, today.month, today.day + days);
+        return ChoiceChip(label: Text(label), selected: food.goesOff == day, onSelected: (_) => Navigator.pop(sheet, ('date', day)));
+      }
 
-  Future<void> _changed() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList('at_home', _have);
-    await _look();
+      return SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(food.name, style: Theme.of(sheet).textTheme.headlineSmall),
+              const SizedBox(height: 4),
+              Text('When does it go off?', style: Theme.of(sheet).textTheme.bodyMedium),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  chip('Today', 0),
+                  chip('Tomorrow', 1),
+                  chip('3 days', 3),
+                  chip('1 week', 7),
+                  chip('2 weeks', 14),
+                  ActionChip(
+                    avatar: const Icon(Icons.edit_calendar_outlined, size: 18),
+                    label: Text(food.goesOff == null ? 'The day on the pack' : dayLabel(food.goesOff!)),
+                    onPressed: () async {
+                      final day = await showDatePicker(
+                        context: sheet,
+                        initialDate: food.goesOff ?? today,
+                        firstDate: DateTime(today.year - 1, today.month, today.day),
+                        lastDate: DateTime(today.year + 5),
+                      );
+                      if (day != null && sheet.mounted) Navigator.pop(sheet, ('date', dateOnly(day)));
+                    },
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              if (food.goesOff != null) SheetOption(icon: Icons.event_busy_outlined, label: 'No date', onTap: () => Navigator.pop(sheet, ('date', null))),
+              SheetOption(key: const ValueKey('food-gone'), icon: Icons.delete_outline, label: "It's gone", onTap: () => Navigator.pop(sheet, ('gone', null))),
+            ],
+          ),
+        ),
+      );
+    });
+    if (picked == null || !mounted) return;
+    final (what, day) = picked;
+    await _save([
+      for (final item in _have)
+        if (item.name != food.name) item else if (what == 'date') HomeFood(item.name, day),
+    ]);
   }
 
   Future<void> _look() async {
@@ -87,7 +184,10 @@ class _FridgeScreenState extends State<FridgeScreen> {
     }
     setState(() => _busy = true);
     try {
-      final data = await AppScope.read(context).api.post('/api/recipes/cookable', {'have': _have}) as Map;
+      final data = await AppScope.read(context).api.post('/api/recipes/cookable', {
+        'have': [for (final food in _have) food.name],
+        'soon': [for (final food in _have) if (food.soon(DateTime.now())) food.name],
+      }) as Map;
       if (!mounted || asked != _asked) return; // something was added meanwhile: that answer counts
       setState(() {
         _found = listOf(data['recipes'], Cookable.fromJson);
@@ -126,7 +226,7 @@ class _FridgeScreenState extends State<FridgeScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final found = _found;
-    final suggestions = _common.where((c) => !_have.any((h) => h.toLowerCase() == c)).take(12).toList();
+    final suggestions = _common.where((c) => !_have.any((h) => h.name.toLowerCase() == c)).take(12).toList();
     return Scaffold(
       appBar: AppBar(
         title: const Text('What can I cook?'),
@@ -167,9 +267,27 @@ class _FridgeScreenState extends State<FridgeScreen> {
             Wrap(
               spacing: 8,
               runSpacing: 4,
-              children: [for (final food in _have) InputChip(label: Text(food), onDeleted: () => _remove(food))],
+              children: [for (final food in _sorted) _chip(theme, food)],
             ),
-          if (found == null || _have.length < 3) ...[
+          if (_have.isNotEmpty && _have.every((food) => food.goesOff == null))
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text('Tap a food to say when it goes off. Recipes that use it come first.', style: theme.textTheme.bodySmall),
+            )
+          else if (_have.any((food) => food.goesOff != null) && EveningReminder.instance.at == null)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                key: const ValueKey('remind-food'),
+                onPressed: () async {
+                  await showEvening(context);
+                  if (mounted) setState(() {});
+                },
+                icon: const Icon(Icons.notifications_none_rounded, size: 20),
+                label: const Text('Remind me the evening before'),
+              ),
+            ),
+          if (_loaded && (found == null || _have.length < 3)) ...[
             const SizedBox(height: 8),
             Text('Tap what you have', style: theme.textTheme.bodySmall),
             const SizedBox(height: 6),
@@ -189,7 +307,7 @@ class _FridgeScreenState extends State<FridgeScreen> {
               icon: Icons.cloud_off_outlined,
               title: "Can't look right now",
               message: _error!,
-              action: OutlinedButton(onPressed: _look, child: const Text('Try again')),
+              action: OutlinedButton(onPressed: _loaded ? _look : _start, child: const Text('Try again')),
             )
           else if (found != null && found.isEmpty && !_busy)
             const EmptyState(
@@ -204,6 +322,32 @@ class _FridgeScreenState extends State<FridgeScreen> {
           ],
         ],
       ),
+    );
+  }
+
+  /// What goes off first stands first.
+  List<HomeFood> get _sorted => [
+        ...[..._have.where((f) => f.goesOff != null)]..sort((a, b) => a.goesOff!.compareTo(b.goesOff!)),
+        ..._have.where((f) => f.goesOff == null),
+      ];
+
+  Widget _chip(ThemeData theme, HomeFood food) {
+    final today = DateTime.now();
+    final when = food.words(today);
+    final soon = food.soon(today);
+    final ink = soon ? theme.colorScheme.onPrimaryContainer : null;
+    return ActionChip(
+      key: ValueKey('food-${food.name}'),
+      backgroundColor: soon ? theme.colorScheme.primaryContainer : null,
+      avatar: Icon(when == null ? Icons.event_outlined : Icons.schedule_rounded, size: 18, color: ink),
+      label: when == null
+          ? Text(food.name)
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [Text(food.name, style: TextStyle(color: ink)), Text(when, style: theme.textTheme.bodySmall?.copyWith(color: ink))],
+            ),
+      onPressed: () => _edit(food),
     );
   }
 
@@ -234,6 +378,13 @@ class _FridgeScreenState extends State<FridgeScreen> {
                     children: [
                       Text(cookable.recipe.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleMedium),
                       const SizedBox(height: 4),
+                      if (cookable.usesSoon.isNotEmpty)
+                        Text(
+                          'Uses up the ${cookable.usesSoon.take(3).join(', ')}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(color: scheme.primary, fontWeight: FontWeight.w700),
+                        ),
                       Text(
                         ready ? 'You have everything' : 'Missing ${missing.length}: ${missing.join(', ')}',
                         maxLines: 2,

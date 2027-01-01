@@ -13,6 +13,7 @@ import '../util/questions.dart';
 import '../util/step_amounts.dart';
 import '../util/step_times.dart';
 import '../util/step_voice.dart';
+import '../util/wrist.dart';
 import '../util/units.dart';
 import '../util/voice_commands.dart';
 import '../widgets/ask_sheet.dart';
@@ -75,6 +76,8 @@ class _CookScreenState extends State<CookScreen> {
   StreamSubscription<Heard>? _heard;
   StreamSubscription<String>? _notes;
   StreamSubscription<String>? _stopped;
+  StreamSubscription<String>? _buttons;
+  DateTime? _rings; // when the timer on the wrist ends
 
   // the first page lists the ingredients, then one page per step
   int get _pageCount => widget.recipe.steps.length + 1;
@@ -83,6 +86,9 @@ class _CookScreenState extends State<CookScreen> {
   void initState() {
     super.initState();
     Native.keepScreenOn(true);
+    _buttons = Native.stepButtons.listen(_onButton);
+    CookTimers.instance.addListener(_timersChanged);
+    WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_toWrist()));
     AppLog.info(
       'Started cooking "${widget.recipe.title}"',
       details: '${widget.recipe.steps.length} steps · ${widget.recipe.ingredients.length} ingredients · amounts ×${widget.factor.toStringAsFixed(2)} · '
@@ -94,6 +100,9 @@ class _CookScreenState extends State<CookScreen> {
   void dispose() {
     AppLog.info('Left cooking mode', details: '$_where · open for ${shortTime(Duration(seconds: _cooking.elapsed.inSeconds + 1))}');
     _stopAsking?.cancel();
+    _buttons?.cancel();
+    CookTimers.instance.removeListener(_timersChanged);
+    unawaited(Native.cookDone());
     _heard?.cancel();
     _notes?.cancel();
     _stopped?.cancel();
@@ -102,6 +111,44 @@ class _CookScreenState extends State<CookScreen> {
     _questions?.dispose();
     _pages.dispose();
     super.dispose();
+  }
+
+  // on the watch -----------------------------------------------------------------------------------------------------
+
+  /// The page that's open as a message with buttons: Android shows it on a watch too.
+  Future<void> _toWrist() async {
+    _rings = CookTimers.instance.timers.where((t) => !t.done).firstOrNull?.endsAt;
+    if (!await Wrist.ready() || !mounted) return;
+    final times = _page == 0 ? const <StepTime>[] : timesIn(_stepText(_page));
+    await Native.cookStep(
+      title: _page == 0 ? widget.recipe.title : 'Step $_page of ${widget.recipe.steps.length}',
+      text: _page == 0 ? 'Get your ingredients ready.' : _stepText(_page),
+      next: _page == 0 ? 'Start' : (_page == _pageCount - 1 ? 'Done' : 'Next'),
+      timer: times.isEmpty ? '' : 'Start ${shortTime(times.first.duration)}',
+      ends: _rings,
+    );
+  }
+
+  void _timersChanged() {
+    if (CookTimers.instance.timers.where((t) => !t.done).firstOrNull?.endsAt != _rings) unawaited(_toWrist());
+  }
+
+  void _onButton(String what) {
+    if (!mounted || !(ModalRoute.of(context)?.isActive ?? false)) return;
+    AppLog.info('Cooking: "$what" was tapped on the watch or in the message', details: _where);
+    if (what == 'timer') {
+      final times = _page == 0 ? const <StepTime>[] : timesIn(_stepText(_page));
+      if (times.isNotEmpty) unawaited(startTimer(context, _timerLabel, times.first.duration));
+    } else if (_page < _pageCount - 1) {
+      // behind another app nothing is drawn, so nothing would glide there either
+      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        _go(_page + 1);
+      } else {
+        _pages.jumpToPage(_page + 1);
+      }
+    } else if (ModalRoute.of(context)?.isCurrent ?? false) {
+      Navigator.of(context).pop(true);
+    }
   }
 
   void _go(int page) {
@@ -540,6 +587,7 @@ class _CookScreenState extends State<CookScreen> {
                 onPageChanged: (page) {
                   setState(() => _page = page);
                   AppLog.info('Cooking: $_where');
+                  unawaited(_toWrist());
                   if (_handsFree) unawaited(_sayPage());
                 },
                 itemBuilder: (context, index) {

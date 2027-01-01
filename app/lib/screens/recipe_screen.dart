@@ -7,6 +7,7 @@ import '../native.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../util/categories.dart';
+import '../util/eating.dart';
 import '../util/diets.dart';
 import '../util/foreground.dart';
 import '../util/format.dart';
@@ -15,8 +16,10 @@ import '../util/ingredients.dart';
 import '../util/step_amounts.dart';
 import '../util/units.dart';
 import '../widgets/common.dart';
+import '../widgets/cooked.dart';
 import '../widgets/language_switch.dart';
 import '../widgets/nutrition_card.dart';
+import '../widgets/print_page.dart';
 import '../widgets/see_it.dart';
 import '../widgets/timer_sheet.dart';
 import '../widgets/timers_bar.dart';
@@ -245,7 +248,19 @@ class _RecipeScreenState extends State<RecipeScreen> {
 
   Future<void> _cookedIt() async {
     final api = AppScope.read(context).api;
+    final before = _recipe?.cooked ?? 0;
     await _mark((path) => api.post('$path/cooked'));
+    final recipe = _recipe;
+    // straight on to the stars and a photo, while it's on the table
+    if (mounted && recipe != null && recipe.cooked > before && recipe.cooks.isNotEmpty) await _openCook(recipe.cooks.first, fresh: true);
+  }
+
+  Future<void> _openCook(Cook cook, {bool fresh = false}) {
+    final state = AppScope.read(context);
+    return showCook(context, recipeId: widget.recipeId, cook: cook, fresh: fresh, onMarks: (marks) {
+      if (mounted) setState(() => _recipe = _recipe?.withMarks(marks));
+      state.recipesChanged();
+    });
   }
 
   /// First time: counted straight away. After that: when it was last, once more, or take the last one back.
@@ -271,6 +286,8 @@ class _RecipeScreenState extends State<RecipeScreen> {
                   child: Text('Last time: ${dayLabel(recipe.lastCooked!)}', style: Theme.of(sheet).textTheme.bodySmall),
                 ),
               SheetOption(icon: Icons.add_rounded, label: 'I cooked it again', onTap: () => Navigator.pop(sheet, 'again')),
+              if (recipe.cooks.isNotEmpty)
+                SheetOption(icon: Icons.star_outline_rounded, label: 'Stars and photo of the last time', onTap: () => Navigator.pop(sheet, 'last')),
               SheetOption(icon: Icons.undo_rounded, label: 'Take the last one back', onTap: () => Navigator.pop(sheet, 'undo')),
               const SizedBox(height: 12),
             ],
@@ -279,10 +296,26 @@ class _RecipeScreenState extends State<RecipeScreen> {
     if (picked == null || !mounted) return;
     if (picked == 'again') {
       await _cookedIt();
+    } else if (picked == 'last') {
+      await _openCook(recipe.cooks.first);
     } else {
       final api = AppScope.read(context).api;
       await _mark((path) => api.delete('$path/cooked'));
     }
+  }
+
+  /// On paper as it is on the screen: these amounts, units and language.
+  Future<void> _print(Recipe recipe) async {
+    final units = AppScope.read(context).units;
+    final weights = {for (final item in recipe.nutritionEstimate?.items ?? const <NutritionItem>[]) item.text: item.grams};
+    await printPage(context, '/api/recipes/${recipe.id}/print', {
+      'title': recipe.title,
+      'description': recipe.description,
+      'notes': recipe.notes,
+      'servings': recipe.servings != null && _servings != null ? 'Serves $_servings' : (_multiplier == 1 ? '' : '${formatAmount(_multiplier, null)}× the recipe'),
+      'ingredients': [for (final line in recipe.ingredients) showIngredient(line.text, factor: _factor, units: units, grams: weights[line.text])],
+      'steps': [for (final line in recipe.steps) showStep(line.text, factor: _factor, units: units)],
+    });
   }
 
   Future<void> _translate() async {
@@ -377,7 +410,7 @@ class _RecipeScreenState extends State<RecipeScreen> {
     final state = AppScope.of(context);
     // what is read: the translation when one is picked. What is changed is always the recipe itself.
     final recipe = _told == null ? original : original.inLanguage(_told!);
-    final actions = RecipeActions(context: context, recipe: original, onChanged: _replace, onReload: _load, language: _language);
+    final actions = RecipeActions(context: context, recipe: original, onChanged: _replace, onReload: _load, language: _language, onPrint: () => _print(recipe));
     final other = _otherLanguage(original, state);
     final estimate = recipe.nutritionEstimate;
     // the nutrition for what is being cooked: the servings picked, or the whole recipe times the multiplier
@@ -470,7 +503,7 @@ class _RecipeScreenState extends State<RecipeScreen> {
                       _ActionPill(icon: Icons.folder_outlined, label: 'Folder', onTap: actions.chooseFolders),
                       _ActionPill(
                         icon: Icons.outdoor_grill_outlined,
-                        label: recipe.cooked == 0 ? 'I cooked it' : cookedTimes(recipe.cooked),
+                        label: recipe.cooked == 0 ? 'I cooked it' : '${cookedTimes(recipe.cooked)}${recipe.stars == null ? '' : ', ${starsText(recipe.stars)} ★'}',
                         onTap: _cooked,
                       ),
                       if (state.aiEnabled) _ActionPill(icon: Icons.savings_outlined, label: 'Make it cheaper', onTap: actions.makeCheaper),
@@ -750,6 +783,10 @@ class _RecipeScreenState extends State<RecipeScreen> {
         Text('Per serving, from the original recipe', style: theme.textTheme.bodySmall),
         const SizedBox(height: 12),
         _NutritionGrid(nutrition: recipe.nutrition),
+      ],
+      if (recipe.cooks.isNotEmpty) ...[
+        const SizedBox(height: 22),
+        CookTimes(cooks: recipe.cooks, onOpen: _openCook),
       ],
       if (recipe.folders.isNotEmpty) ...[
         const SizedBox(height: 22),

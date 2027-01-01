@@ -170,9 +170,18 @@ CREATE TABLE IF NOT EXISTS recipe_cooked (
     id INTEGER PRIMARY KEY,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     recipe_id INTEGER NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
-    cooked_at TEXT NOT NULL
+    cooked_at TEXT NOT NULL,
+    stars INTEGER,
+    photo TEXT
 );
 CREATE INDEX IF NOT EXISTS recipe_cooked_who ON recipe_cooked(user_id, recipe_id);
+CREATE TABLE IF NOT EXISTS home_food (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    goes_off TEXT
+);
+CREATE INDEX IF NOT EXISTS home_food_who ON home_food(user_id);
 CREATE TABLE IF NOT EXISTS recipe_translations (
     recipe_id INTEGER NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
     language TEXT NOT NULL,
@@ -518,6 +527,10 @@ def bring_up_to_date(c: sqlite3.Connection) -> None:
     if "step_moments" not in columns:
         c.execute("ALTER TABLE recipes ADD COLUMN step_moments TEXT")
     # per-person limits the admin sets (empty: no limit)
+    cooked_columns = [row[1] for row in c.execute("PRAGMA table_info(recipe_cooked)")]
+    for column, kind in (("stars", "INTEGER"), ("photo", "TEXT")):  # how it turned out, each time it was cooked
+        if column not in cooked_columns:
+            c.execute(f"ALTER TABLE recipe_cooked ADD COLUMN {column} {kind}")
     user_columns = [row[1] for row in c.execute("PRAGMA table_info(users)")]
     if "ai_daily_limit" not in user_columns:
         c.execute("ALTER TABLE users ADD COLUMN ai_daily_limit INTEGER")

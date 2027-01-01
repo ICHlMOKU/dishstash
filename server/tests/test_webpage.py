@@ -150,6 +150,12 @@ def test_the_ai_usage_page_counts_like_the_app():
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_days_dates_and_stars_are_the_apps():
+    done = subprocess.run(["node", str(SERVER / "tests" / "web" / "eating.mjs")], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
 def test_how_a_video_ran_is_counted_like_in_the_app():
     done = subprocess.run(["node", str(SERVER / "tests" / "web" / "playback.mjs")], capture_output=True, text=True, timeout=60)
     assert done.returncode == 0, done.stdout[-3000:] + done.stderr[-3000:]

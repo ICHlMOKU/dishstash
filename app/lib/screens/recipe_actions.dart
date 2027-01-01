@@ -16,7 +16,7 @@ import 'recipe_screen.dart';
 
 /// The things you can do with a recipe from its screen.
 class RecipeActions {
-  RecipeActions({required this.context, required this.recipe, required this.onChanged, required this.onReload, this.language});
+  RecipeActions({required this.context, required this.recipe, required this.onChanged, required this.onReload, this.language, this.onPrint});
 
   final BuildContext context;
   final Recipe recipe;
@@ -25,6 +25,8 @@ class RecipeActions {
 
   /// The translation being read: groceries go on the list in its words. Null for the recipe as written.
   final String? language;
+
+  final VoidCallback? onPrint;
 
   AppState get _state => AppScope.read(context);
 
@@ -53,6 +55,7 @@ class RecipeActions {
         if (recipe.canEdit) const PopupMenuItem(value: 'edit', child: Text('Edit recipe')),
         if (recipe.canEdit) const PopupMenuItem(value: 'photo', child: Text('Change photo')),
         if (!recipe.canEdit) const PopupMenuItem(value: 'copy', child: Text('Save a copy to my recipes')),
+        if (onPrint != null) const PopupMenuItem(value: 'print', child: Text('Print or save as PDF')),
         if (recipe.sourceUrl.isNotEmpty) const PopupMenuItem(value: 'source', child: Text('Open the original')),
         if (recipe.canEdit && recipe.shareToken != null) const PopupMenuItem(value: 'unshare', child: Text('Turn off the share link')),
         if (recipe.canEdit && recipe.video != null) const PopupMenuItem(value: 'video', child: Text('Remove video')),
@@ -88,6 +91,8 @@ class RecipeActions {
           await Navigator.of(context).pushReplacement(
             MaterialPageRoute<void>(builder: (_) => RecipeScreen(recipeId: (result['id'] as num).toInt())),
           );
+        case 'print':
+          onPrint?.call();
         case 'source':
           await Native.openUrl(recipe.sourceUrl);
         case 'unshare':
