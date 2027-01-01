@@ -122,9 +122,9 @@ class Native {
   static Future<void> setEvenings(String evenings) => _ask<void>('setEvenings', {'evenings': evenings});
 
   /// Shows the step being cooked as a message with buttons, which also gets to a watch. [timer] is what the second button
-  /// says, or empty for none; [ends] when a running timer rings.
-  static Future<void> cookStep({required String title, required String text, required String next, String timer = '', DateTime? ends}) =>
-      _ask<void>('cookStep', {'title': title, 'text': text, 'next': next, 'timer': timer, 'ends': ends?.millisecondsSinceEpoch ?? 0});
+  /// says, or empty for none; [ends] when a running timer rings; [buzz] for a new step, as a watch shows nothing that comes silently.
+  static Future<void> cookStep({required String title, required String text, required String next, String timer = '', DateTime? ends, bool buzz = false}) =>
+      _ask<void>('cookStep', {'title': title, 'text': text, 'next': next, 'timer': timer, 'ends': ends?.millisecondsSinceEpoch ?? 0, 'buzz': buzz});
 
   static Future<void> cookDone() => _ask<void>('cookDone');
 

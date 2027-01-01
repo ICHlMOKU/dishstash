@@ -249,6 +249,7 @@ class MainActivity : FlutterActivity() {
                         call.argument<String>("next") ?: "Next",
                         call.argument<String>("timer") ?: "",
                         call.argument<Number>("ends")?.toLong() ?: 0L,
+                        call.argument<Boolean>("buzz") ?: false,
                     )
                     result.success(null)
                 }

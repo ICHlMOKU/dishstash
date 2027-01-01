@@ -6,6 +6,7 @@ somebody else's dish would be worse than none."""
 
 from __future__ import annotations
 
+import difflib
 import html as html_lib
 import json
 import logging
@@ -13,6 +14,7 @@ import re
 import threading
 import time
 import unicodedata
+from collections.abc import Callable, Iterator
 from http.cookiejar import LoadError, MozillaCookieJar
 from urllib.parse import quote, urljoin, urlparse
 
@@ -20,7 +22,7 @@ import httpx
 from bs4 import BeautifulSoup
 
 from .. import cancel, logbook, logins, net
-from . import ImportFailed, social, web
+from . import social, web
 
 log = logging.getLogger("dishstash.creator_site")
 
@@ -29,7 +31,7 @@ LONGEST = 45  # seconds, for all of it: then the video is read as usual
 _looking = threading.local()
 # "full recipe on my website", "link in bio", "recipe is on the blog", "grab it at the link in my profile"
 _POINTS = re.compile(
-    r"\b(?:link|recipe|details|ingredients|measurements)\b[^.!?\n]{0,60}\b(?:in|on|at|from|via)\b[^.!?\n]{0,20}\b(?:bio|profile|website|web ?site|blog|site|page|link ?tree)\b"
+    r"\b(?:link|recipes?|details|ingredients|measurements)\b[^.!?\n]{0,60}\b(?:in|on|at|from|via)\b[^.!?\n]{0,20}\b(?:bio|profile|website|web ?site|blog|site|page|link ?tree)\b"
     r"|\b(?:on|to|visit|check(?: out)?|see)\s+(?:my|our|the)\s+(?:website|web ?site|blog|site)\b|\blink\s*(?:in|⬆|👆)", re.I)
 _DOMAIN = re.compile(r"(?<![@\w.-])(?:https?://)?((?:[a-z0-9-]{2,40}\.){1,3}(?:com|net|org|co|blog|recipes|kitchen|cooking|food|io|tv|ca|eu|de|fr|nl|dk|ie|nz|au|uk|app|shop|club))(?![\w@-]|\.\w)", re.I)
 _HUBS = ("linktr.ee", "beacons.ai", "bio.link", "bio.site", "linkin.bio", "lnk.bio", "campsite.bio", "hoo.be", "msha.ke", "stan.store", "linkpop.com", "solo.to", "tap.bio",
@@ -57,7 +59,14 @@ def _usable(url: str) -> bool:
 
 def sites_in(text: str) -> list[str]:
     # "…in the pan.Co…" is a sentence without its space, not an address
-    found = [f"https://{m.group(1).lower()}/" for m in _DOMAIN.finditer(text or "") if m.group(1).rsplit(".", 1)[1].islower()]
+    found = []
+    for m in _DOMAIN.finditer(text or ""):
+        name = m.group(1)
+        if not name.rsplit(".", 1)[1].islower():
+            continue
+        # "Pearl's Kitchen Co.com", as talk is written down: all of it is the address, not "co.com"
+        said = re.search(r"((?:\b[A-Z][\w'’]*[ ]+){1,4})$", text[:m.start()]) if name[0].isupper() and "//" not in m.group(0) else None
+        found.append(f"https://{(re.sub(r'[^A-Za-z0-9]', '', said.group(1)) if said else '') + name}/".lower())
     return [url for url in dict.fromkeys(found) if _usable(url)][:3]
 
 
@@ -75,6 +84,26 @@ def alike(wanted: str, title: str) -> float:
         return 0.0
     close, whole = same / min(len(a), len(b)), same / max(len(a), len(b))
     return (close + whole) / 2 if close >= 0.75 and whole >= 0.4 else 0.0
+
+
+def _tagged(tags: list[str], title: str) -> bool:
+    """One of the post's tags is made of this title's words: #marrymemeatballs and "Tuscan-Style (Marry Me) Meatballs"."""
+    words = re.findall(r"[a-z]+", html_lib.unescape(title).lower().replace("'", "").replace("’", ""))
+    for tag in tags:
+        for start in range(len(words)):
+            for end in range(start + 2, len(words) + 1):
+                if "".join(words[start:end]) == tag and len(_words(" ".join(words[start:end]))) >= 2:
+                    return True
+    return False
+
+
+def same_food(known: list[str], page: str) -> float | None:
+    """How much of what the video is known to have in it is on the page too. None when too little is known to tell."""
+    foods = [words for line in known if (words := _words(re.sub(r"^[\d\s/.,½¼¾⅓⅔-]+(?:g|kg|ml|l|tbsp|tsp|cups?|cloves?)?\b", "", line))) and len(words) <= 5]
+    if len(foods) < 4:
+        return None
+    there = set(_words(page))
+    return sum(1 for words in foods if words[-1] in there or sum(w in there for w in words) * 2 > len(words)) / len(foods)
 
 
 def dish_in(caption: str) -> str:
@@ -156,20 +185,35 @@ def _links(page: str, base: str) -> list[tuple[str, str]]:
     return list(found.items())
 
 
-def _best(pairs, wanted: list[str]) -> str:
-    score, url = max(((max(alike(name, title) for name in wanted), url) for url, title in pairs if title), default=(0.0, ""))
-    return url if score else ""
+def _fitting(pairs, wanted: list[str], tags: list[str]) -> list[str]:
+    """The pages whose title is this dish's, the best first; then those that only share a word with it, which have to
+    prove themselves by what is in them."""
+    scored: dict[str, float] = {}
+    mine = {word for name in wanted for word in _words(name)}
+    for url, title in pairs:
+        if not title:
+            continue
+        score = max((alike(name, title) for name in wanted), default=0.0)
+        score = 1.5 if _tagged(tags, title) else score or (0.01 * len(mine & set(_words(title))))
+        if score:
+            scored[url] = max(score, scored.get(url, 0.0))
+    return sorted(scored, key=lambda url: -scored[url])
 
 
-def _search(client: httpx.Client, site: str, wanted: list[str]) -> str:
-    """The page of this dish on a website: asked the way WordPress answers, which most food blogs run on, then its search page."""
+SURE = 0.05  # anything above is a title that fits; below it only shares a word
+
+
+def _search(client: httpx.Client, site: str, wanted: list[str], tags: list[str]) -> list[tuple[str, str]]:
+    """The pages of a website about this dish with their titles: asked the way WordPress answers, which most food blogs run on, then
+    its search page."""
     parts = urlparse(site)
     root = f"{parts.scheme}://{parts.netloc}"
     asked = []
     for name in wanted:
         words = _words(name)
-        asked += [" ".join(words[:6]), " ".join(words[-3:]), " ".join(words[:2])]
-    asked = [words for words in dict.fromkeys(asked) if words][:4]
+        asked += [" ".join(words[:6]), " ".join(words[-2:]), words[-1]]
+    asked = [words for words in dict.fromkeys(asked) if words][:5]
+    found: dict[str, str] = {}
     for words in asked:
         try:
             told = json.loads(_get(client, f"{root}/wp-json/wp/v2/search?per_page=20&search={quote(words)}")[1] or "null")
@@ -177,58 +221,103 @@ def _search(client: httpx.Client, site: str, wanted: list[str]) -> str:
             told = None
         if not isinstance(told, list):
             break  # not WordPress, or it doesn't say
-        url = _best([(str(one.get("url")), str(one.get("title") or "")) for one in told if isinstance(one, dict)], wanted)
-        if url:
-            return url
+        found.update({str(one.get("url")): str(one.get("title") or "") for one in told if isinstance(one, dict)})
+        if any(max(alike(name, title) for name in wanted) or _tagged(tags, title) for title in found.values()):
+            return list(found.items())
     for path in ("/?s=", "/search?q="):
-        for words in asked[:2]:
+        for words in asked[-2:] if not found else ():
             base, page = _get(client, f"{root}{path}{quote(words)}")
-            own = [(url, title) for url, title in _links(page, base) if urlparse(url).netloc == urlparse(base).netloc and len(urlparse(url).path) > 2] if page else []
-            url = _best(own, wanted)
-            if url:
-                return url
-    return ""
+            found.update({url: title for url, title in _links(page, base) if urlparse(url).netloc == urlparse(base).netloc and len(urlparse(url).path) > 2} if page else {})
+    return list(found.items())
 
 
-def find(post: social.Post, wanted: list[str], text: str = "") -> dict | None:
-    """The recipe of this post on its creator's website, as read off its page; None when it isn't found."""
+def heard(text: str, author: str) -> list[str]:
+    """Addresses as they may have been meant, where a machine wrote down what it heard: "Perl's Kitchen Code.com" by @pearl.cooks,
+    with "Co.com" on the screen, is pearlskitchenco.com."""
+    ends = list(dict.fromkeys(m.group(0).lower() for m in re.finditer(r"\b[A-Za-z]{2,12}\.(?:com|net|org|co\.uk|com\.au)\b", text)))
+    names = [re.sub(r"[^a-z]", "", part) for part in re.split(r"[\s._-]+", author.lower())]
+    out = []
+    for m in re.finditer(r"((?:\b[A-Z][\w'’]*[ ]+){1,4})[A-Za-z]{2,12}\.[a-z]", text):
+        said = [re.sub(r"[^a-z]", "", word) for word in m.group(1).lower().split()]
+        firsts = [said[0]]
+        for name in names:
+            for size in range(4, len(name) + 1):  # a start of their name that sounds the same: "pearl" for "perl"
+                own = name[:size] + ("s" if said[0].endswith("s") and not name[:size].endswith("s") else "")
+                if own[:1] == said[0][:1] and own != said[0] and sorted(set(own) ^ set(said[0])) and difflib.SequenceMatcher(None, own, said[0]).ratio() > 0.87:
+                    firsts.append(own)
+        out += [f"https://{first}{''.join(said[1:])}{end}/" for first in firsts for end in ends]
+    return [url for url in dict.fromkeys(out) if _usable(url)][:6]
+
+
+def _sites(post: social.Post, text: str) -> Iterator[str]:
+    """Where the recipe may be: an address in the caption or the talk, the one on their profile, or their name with .com."""
+    yield from sites_in(post.caption)
+    yield from sites_in(text)
+    yield from profile_links(post.platform, post.author)
+    yield from heard(text, post.author)
+    name = re.sub(r"[^a-z0-9]", "", post.author.lower())
+    if post.platform in ("instagram", "tiktok") and len(name) >= 6 and re.fullmatch(r"[\w.]+", post.author.strip().lstrip("@")):
+        yield f"https://{name}.com/"
+
+
+def find(post: social.Post, wanted: list[str], text: str = "", known: list[str] | None = None,
+         read: Callable[[str, str], dict | None] | None = None) -> dict | None:
+    """The recipe of this post on its creator's website; None when it isn't found.
+
+    [text] is what is said and shown in the video, [known] the ingredients that came out of it. A page without recipe data of
+    its own is read with [read] (the AI)."""
     wanted = [name for name in dict.fromkeys(wanted) if _words(name)][:3]
     if not wanted:
         return None
+    tags = [tag.lower() for tag in re.findall(r"#(\w{6,40})", post.caption)]
     _looking.until = time.monotonic() + LONGEST
-    with logbook.timed("looking on the creator's website"):
-        sites = sites_in(text or post.caption) or profile_links(post.platform, post.author)
-        log.info("The recipe may be on the creator's website: %s", ", ".join(urlparse(site).hostname or "" for site in sites) or "none found in the caption or on their profile")
-        with net.client(timeout=20.0, headers={"User-Agent": web.BROWSER_UA, "Accept-Language": "en"}) as client:
+    seen: set[str] = set()
+    with logbook.timed("looking on the creator's website"), net.client(timeout=20.0, headers={"User-Agent": web.BROWSER_UA, "Accept-Language": "en"}) as client:
+        waiting = list(dict.fromkeys(_sites(post, text)))
+        log.info("The recipe may be on the creator's website. Looking for \"%s\" on: %s", wanted[0], ", ".join(urlparse(site).hostname or "" for site in waiting) or "none found")
+        while waiting and len(seen) < 10:
+            site = waiting.pop(0)
+            if site in seen:
+                continue
+            seen.add(site)
+            if _of((urlparse(site).hostname or "").lower(), _HUBS):
+                base, page = _get(client, site)
+                pairs = [(u, t) for u, t in _links(page, base) if _usable(u) and not _of((urlparse(u).hostname or "").lower(), _HUBS)]
+                homes = dict.fromkeys(f"https://{urlparse(u).netloc}/" for u, _ in pairs)
+                waiting = [*list(homes)[:3], *waiting]
+                pairs = [(u, t) for u, t in pairs if max(alike(name, t) for name in wanted)]
+            else:
+                # right to a page: perhaps to this very recipe
+                pairs = ([(site, wanted[0])] if len(urlparse(site).path) > 2 else []) + _search(client, site, wanted, tags)
+            titles = dict(pairs)
             tried = 0
-            while sites and tried < 4:
-                site, tried = sites.pop(0), tried + 1
-                url = ""
-                if _of((urlparse(site).hostname or "").lower(), _HUBS):
-                    base, page = _get(client, site)
-                    links = [(u, t) for u, t in _links(page, base) if _usable(u) and not _of((urlparse(u).hostname or "").lower(), _HUBS)]
-                    url = _best(links, wanted)
-                    if not url:
-                        homes = dict.fromkeys(f"https://{urlparse(u).netloc}/" for u, _ in links)
-                        sites = [*list(homes)[:3], *sites]
-                        continue
-                elif len(urlparse(site).path) > 2:  # right to a page: perhaps to this very recipe
-                    base, page = _get(client, site)
-                    about = web.from_html(page, base) if page else None
-                    if about and about.get("ingredients") and max(alike(name, about.get("title") or "") for name in wanted):
-                        url = base
-                url = url or _search(client, site, wanted)
-                if not url:
-                    log.info("%s has no \"%s\"", urlparse(site).hostname, wanted[0])
-                    continue
-                try:
-                    final, page = web.fetch(url)
-                except ImportFailed as exc:
-                    log.info("%s couldn't be opened: %s", url, exc)
-                    continue
-                recipe = web.from_html(page, final)
-                if recipe and recipe.get("ingredients") and max(alike(name, recipe.get("title") or "") for name in wanted):
-                    log.info("Found it on their website: %s", final)
-                    return {**recipe, "page": final}
-                log.info("%s has no recipe that can be read", final)
+            for url in _fitting(pairs, wanted, tags):
+                if tried >= 4:
+                    break
+                tried += 1
+                recipe = _take(client, url, titles[url], wanted, tags, known or [], read)
+                if recipe:
+                    return recipe
+            log.info("%s has no page that fits (%s looked at)", urlparse(site).hostname, tried)
+    return None
+
+
+def _take(client, url: str, title: str, wanted: list[str], tags: list[str], known: list[str], read) -> dict | None:
+    final, page = _get(client, url)
+    if not page:
+        return None
+    recipe = web.from_html(page, final)
+    named = title if url == final or not recipe else recipe.get("title") or title
+    sure = _tagged(tags, title) or max(alike(name, each) for name in wanted for each in (named, (recipe or {}).get("title") or ""))
+    words = web.page_text(page)
+    same = same_food(known, " ".join(line["text"] for line in recipe["ingredients"]) if recipe and recipe.get("ingredients") else words)
+    # the title fits, and what's in it doesn't say otherwise; or only what's in it fits, and then nearly all of it
+    if not (sure and (same is None or same >= 0.5)) and not (same is not None and same >= 0.8):
+        return None
+    if not (recipe and recipe.get("ingredients")) and read:
+        recipe = read(final, page)
+    if recipe and recipe.get("ingredients"):
+        log.info("Found it on their website: %s", final)
+        return {**recipe, "page": final}
+    log.info("%s has no recipe that can be read", final)
     return None

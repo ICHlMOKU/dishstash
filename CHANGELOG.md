@@ -3,6 +3,16 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.44.1] - 2027-01-02
+
+Update the server first; the app then offers the same version by itself.
+
+### Fixed
+- **Recipes on the creator's website:** the website is now also found when it's only said in the video or shown on the screen, and pages
+  without recipe data are read by the AI. The dish is recognised by what is in it too, not only by its name.
+- **Notes full of lone words:** subtitles that show the talk a word at a time were kept as notes. They are left out.
+- **Cooking steps on a watch:** a Pixel Watch doesn't show silent messages, and these were silent. Each new step now gives a short buzz.
+
 ## [1.44.0] - 2027-01-02
 
 Update the server first; the app then offers the same version by itself.

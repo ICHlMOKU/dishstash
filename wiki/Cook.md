@@ -78,7 +78,8 @@ The first timer asks to show notifications. If you say no, your phone's own Cloc
 With a watch that runs Wear OS, such as a Pixel Watch, the step you're at shows on your wrist while you cook, with a **Next** button and, on a step with a time, **Start 10 min**. A running timer counts down there, and your watch tells you when it's done. There is nothing to install on the watch: it comes through the phone, so keep the phone near.
 
 - It is on by itself once Dishstash may show notifications. Turn it off under Settings → This phone → **Cooking steps on your watch**.
-- **Nothing on your wrist?** In the watch's app on your phone, look under Notifications whether Dishstash is allowed.
+- Each new step gives a short buzz: a watch doesn't show messages that come silently.
+- **Nothing on your wrist?** In the watch's app on your phone, open Notifications. Dishstash has to be allowed there, and **Mute notifications from phone** off. Do Not Disturb stops it too.
 - Without a watch, the same message is in the phone's notifications and on its lock screen.
 
 ### Hands-free

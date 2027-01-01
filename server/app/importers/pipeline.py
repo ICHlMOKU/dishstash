@@ -172,6 +172,27 @@ def _look(video, caption: str, spoken: str) -> str:
     return "\n\n".join(f"{heading}\n" + "\n".join(lines) for heading, lines in ((WRITTEN_HEADING, written), (DONE_HEADING, done)) if lines)
 
 
+def _measured(ingredients: list[dict]) -> bool:
+    """At least half of them have an amount, as a written-out recipe does."""
+    return bool(ingredients) and sum(1 for line in ingredients if re.search(r"[\d½¼¾⅓⅔۰-۹٠-٩]", line["text"])) * 2 >= len(ingredients)
+
+
+def _read_page(url: str, html: str) -> dict | None:
+    """A recipe on a page that has no recipe data of its own, read by the AI. Only with its amounts is it worth more than the video."""
+    if not _ai_on():
+        return None
+    meta = web.page_meta(html)
+    try:
+        recipe = ai.structure_recipe(web.page_text(html)[:20000], hint=f"Web page titled: {meta['title']}" if meta["title"] else "")
+    except ai.AIUnavailable as exc:
+        log.warning("Nobody could read %s: %s", url, exc)
+        return None
+    quota.used_ai()
+    if not recipe or not recipe.get("ingredients") or not _measured(recipe["ingredients"]):
+        return None
+    return {**recipe, "image_url": meta["image_url"]}
+
+
 def _of_post(recipe: dict, post: social.Post, platform: str, page: str) -> dict:
     """A recipe from a website, kept as the post's: with its video, its creator, and where it was written."""
     recipe.update(source_url=post.url, source_kind=platform)
@@ -205,10 +226,10 @@ def _read_social(post: social.Post, platform: str, video: str | None) -> dict:
             return _of_post(linked, post, platform, final_url)
 
     # "Recipe on my website", "link in bio": it's looked for there before anybody has to listen to the video
-    elsewhere = not (quick and has_recipe(quick)) and creator_site.points(caption)
+    whole = _whole(quick) and _measured(quick["ingredients"])
     dish = creator_site.dish_in(caption)
-    if elsewhere and dish:
-        found = creator_site.find(post, [dish], caption)
+    if not whole and dish and creator_site.points(caption):
+        found = creator_site.find(post, [dish], read=_read_page)
         if found:
             return _of_post(found, post, platform, found.pop("page"))
 
@@ -232,10 +253,13 @@ def _read_social(post: social.Post, platform: str, video: str | None) -> dict:
 
     title_hint = post.title if platform in ("youtube", "pinterest") and post.title else None
     recipe = _structure(text, hint=f"This is a {platform_name} post by {post.author}." if post.author else "", title_hint=title_hint)
-    # the caption's first words weren't the dish's name, or only the talk says where the recipe is: now its name is known
+    # now the dish's name is known, and what's in it: a recipe that came without its amounts, or that is said to be on the
+    # creator's website, is looked for there
     named = (recipe or {}).get("title") or ""
-    if named and named != dish and (elsewhere or (not (quick and has_recipe(quick)) and creator_site.points(spoken))):
-        found = creator_site.find(post, [named], caption)
+    known = [line["text"] for line in (recipe or {}).get("ingredients") or []]
+    said = f"{spoken}\n{seen}"
+    if not whole and named and platform != "pinterest" and (not _measured((recipe or {}).get("ingredients") or []) or creator_site.points(f"{caption}\n{said}")):
+        found = creator_site.find(post, [named, *([dish] if dish else [])], said, known, _read_page)
         if found:
             return _of_post(found, post, platform, found.pop("page"))
     if _empty(recipe):

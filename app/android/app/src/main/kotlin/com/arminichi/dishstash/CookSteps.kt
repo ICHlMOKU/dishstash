@@ -15,7 +15,10 @@ import android.os.Build
  * stay on the phone, so this one can.)
  */
 object CookSteps {
-    private const val CHANNEL = "cook_steps"
+    // Silent messages aren't shown on a Pixel Watch, so each new step gives a short buzz. A channel can't be changed once the phone
+    // has it, so this is a new one.
+    private const val CHANNEL = "cook_steps_2"
+    private const val SILENT_ONE = "cook_steps"
     private const val NOTE_ID = 1_900_000_110
     private const val AT_MOST = 4 * 60 * 60 * 1000L
     const val ACTION = "com.arminichi.dishstash.COOK_STEP"
@@ -24,15 +27,17 @@ object CookSteps {
     @Volatile var tell: ((String) -> Unit)? = null
 
     /** [timer] is what the second button says, such as "Start 10 min"; [ends] when a running timer rings, or 0. */
-    fun show(context: Context, title: String, text: String, next: String, timer: String, ends: Long) {
+    fun show(context: Context, title: String, text: String, next: String, timer: String, ends: Long, buzz: Boolean) {
         if (!CookTimers.mayNotify(context)) return
         val manager = context.getSystemService(NotificationManager::class.java)
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            manager.deleteNotificationChannel(SILENT_ONE)
             manager.createNotificationChannel(
                 NotificationChannel(CHANNEL, "Cooking steps", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                    description = "The step you're at while you cook, also on your watch. Without a sound."
+                    description = "The step you're at while you cook, also on your watch. A short buzz, without a sound."
                     setSound(null, null)
-                    enableVibration(false)
+                    enableVibration(true)
+                    vibrationPattern = longArrayOf(0, 60)
                     lockscreenVisibility = Notification.VISIBILITY_PUBLIC
                 },
             )
@@ -48,7 +53,7 @@ object CookSteps {
             .setStyle(Notification.BigTextStyle().bigText(text))
             .setCategory(Notification.CATEGORY_STATUS)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
-            .setOnlyAlertOnce(true)
+            .setOnlyAlertOnce(!buzz)
             .setContentIntent(CookTimers.openApp(context))
             .addAction(Notification.Action.Builder(null, next, button(context, "next", 1)).build())
         if (timer.isNotEmpty()) builder.addAction(Notification.Action.Builder(null, timer, button(context, "timer", 2)).build())

@@ -35,7 +35,7 @@ def post(caption, author="shred", platform="instagram"):
 
 @pytest.mark.parametrize("text,yes", [
     ("Lamb kabobs 🔥 Full recipe on my website!", True), ("Recipe: link in bio", True), ("Get the recipe at the link in my profile", True), ("RECIPE IS ON THE BLOG", True),
-    ("Kabobs! Recipe at shredhappens.com", True), ("check out my website for more", True),
+    ("Full recipes on my website", True), ("Kabobs! Recipe at shredhappens.com", True), ("check out my website for more", True),
     ("Cook the onion in the pan.Co ver it", False), ("Follow @someone.com for more", False), ("The best kabobs ever", False), ("Mail me: cook@food.com", False), ("", False)])
 def test_when_a_caption_points_elsewhere(text, yes):
     assert creator_site.points(text) is yes
@@ -94,3 +94,57 @@ def test_the_cookies_somebody_signed_in_with(monkeypatch, tmp_path):
     file.write_text("# Netscape HTTP Cookie File\n.instagram.com\tTRUE\t/\tTRUE\t0\tsessionid\tabc\n.other.com\tTRUE\t/\tTRUE\t0\tx\ty\n")
     monkeypatch.setattr(creator_site.logins, "current", lambda platform: file)
     assert creator_site._cookies("instagram") == {"sessionid": "abc"}
+
+
+# the reel this went wrong with: no recipe data on the page, a story for a caption, the address only said out loud, and the
+# talk on the screen a word at a time
+
+NO_DATA = """<html><head><title>{0}</title><meta property="og:image" content="https://pearl.example/p.jpg"></head><body><main><h1>{0}</h1>
+<h2>Ingredients</h2><h3>For the meatballs</h3><ul><li><span>minced beef</span><span>400 g</span></li><li><span>parmesan, grated</span><span>50 g</span></li></ul>
+<h3>For the sauce</h3><ul><li><span>sun-dried tomatoes in oil</span><span>125 g</span></li><li>baby spinach 80 g</li><li>red chili flakes</li><li>Italian seasoning</li></ul></main></body></html>"""
+STORY = "If I could only make one more dinner for my husband, it would be this one.\n\nIt freezes perfectly.\n#marrymemeatballs #freezermeals #comfortfood"
+HAVE = ["Italian-style herb seasoning", "chilli flakes", "sun-dried tomatoes", "parmesan", "spinach", "the meatballs", "a loaf of bread"]
+
+
+@pytest.fixture()
+def pearl(internet, monkeypatch):
+    root = "https://pearlskitchenco.com"
+    titles = {"swedish-meatballs": "Swedish Meatballs", "the-og-italian-meatballs": "The OG Italian Meatballs", "tuscan-style-marry-me-meatballs": "Tuscan-Style (Marry Me) Meatballs"}
+    internet[f"{root}/wp-json/wp/v2/search"] = json.dumps([{"url": f"{root}/recipe/{slug}/", "title": title} for slug, title in titles.items()])
+    for slug, title in titles.items():
+        internet[f"{root}/recipe/{slug}/"] = NO_DATA.format(title) if slug.startswith("tuscan") else page(title, ("400 g minced beef", "1 egg", "2 tbsp flour"))
+    monkeypatch.setattr(pipeline, "_ai_on", lambda: True)
+    monkeypatch.setattr(pipeline.settings, "transcribe_enabled", lambda: True)
+    monkeypatch.setattr(pipeline.videos, "path", lambda name: name)
+    monkeypatch.setattr(pipeline, "_look", lambda *a: "one\nmore\nkitchen\nCo.com")
+
+    def read(text, hint=""):
+        if "For the sauce" in text:
+            return {"title": "Tuscan-Style (Marry Me) Meatballs", "steps": [], "notes": "", "ingredients": [{"text": t, "group": None} for t in ("400 g minced beef", "50 g parmesan", "125 g sun-dried tomatoes", "80 g baby spinach")]}
+        return {"title": "Creamy Italian Meatballs", "steps": [{"text": "Fry."}], "notes": "", "ingredients": [{"text": t, "group": None} for t in HAVE]}
+    monkeypatch.setattr(pipeline.ai, "structure_recipe", read)
+    return internet
+
+
+@pytest.mark.parametrize("author,said", [("pearlskitchenco", "It freezes perfectly."), ("pearlhzll", "Full recipes on Pearl's Kitchen Co.com"), ("pearlhzll", "Full recipes on Perl's Kitchen Code.com")])
+def test_a_reel_that_only_says_where_the_recipe_is(pearl, monkeypatch, author, said):
+    monkeypatch.setattr(social, "transcribe", lambda path: said)
+    recipe = pipeline._read_social(post(STORY, author), "instagram", "v.mp4")
+    assert recipe["title"] == "Tuscan-Style (Marry Me) Meatballs" and recipe["ingredients"][0]["text"] == "400 g minced beef"
+    assert recipe["image_url"] == "https://pearl.example/p.jpg" and recipe["source_kind"] == "instagram"
+
+
+def test_when_the_site_has_only_other_meatballs(pearl, monkeypatch):
+    for address in [a for a in pearl if "tuscan" in a]:
+        del pearl[address]
+    monkeypatch.setattr(social, "transcribe", lambda path: "Full recipes on Pearl's Kitchen Co.com")
+    assert pipeline._read_social(post(STORY, "pearlhzll"), "instagram", "v.mp4")["title"] == "Creamy Italian Meatballs"
+
+
+def test_subtitles_a_word_at_a_time_are_no_recipe():
+    from app import ai, screen
+    shown = ["one", "more", "house", "husband", "every", "same", "having", "beef", "garlic", "2 tbsp butter", "Italian Style Herb Seasoning", "180C"]
+    assert screen.without_subtitles(shown) == ["2 tbsp butter", "Italian Style Herb Seasoning", "180C"]
+    assert screen.without_subtitles(["garlic", "onion", "salt", "enjoy"]) == ["garlic", "onion", "salt", "enjoy"]
+    assert ai._notes("one\nmore\nhouse\nhusband\nevery\nIt freezes perfectly.") == "It freezes perfectly."
+    assert ai._notes("Delicious!\nFreezes well.") == "Delicious!\nFreezes well."

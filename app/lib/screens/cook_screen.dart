@@ -78,6 +78,7 @@ class _CookScreenState extends State<CookScreen> {
   StreamSubscription<String>? _stopped;
   StreamSubscription<String>? _buttons;
   DateTime? _rings; // when the timer on the wrist ends
+  int _shown = -1; // the page that's on the wrist
 
   // the first page lists the ingredients, then one page per step
   int get _pageCount => widget.recipe.steps.length + 1;
@@ -88,7 +89,10 @@ class _CookScreenState extends State<CookScreen> {
     Native.keepScreenOn(true);
     _buttons = Native.stepButtons.listen(_onButton);
     CookTimers.instance.addListener(_timersChanged);
-    WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_toWrist()));
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await Wrist.start();
+      if (mounted) await _toWrist();
+    });
     AppLog.info(
       'Started cooking "${widget.recipe.title}"',
       details: '${widget.recipe.steps.length} steps · ${widget.recipe.ingredients.length} ingredients · amounts ×${widget.factor.toStringAsFixed(2)} · '
@@ -120,12 +124,15 @@ class _CookScreenState extends State<CookScreen> {
     _rings = CookTimers.instance.timers.where((t) => !t.done).firstOrNull?.endsAt;
     if (!await Wrist.ready() || !mounted) return;
     final times = _page == 0 ? const <StepTime>[] : timesIn(_stepText(_page));
+    final shown = _shown;
+    _shown = _page;
     await Native.cookStep(
       title: _page == 0 ? widget.recipe.title : 'Step $_page of ${widget.recipe.steps.length}',
       text: _page == 0 ? 'Get your ingredients ready.' : _stepText(_page),
       next: _page == 0 ? 'Start' : (_page == _pageCount - 1 ? 'Done' : 'Next'),
       timer: times.isEmpty ? '' : 'Start ${shortTime(times.first.duration)}',
       ends: _rings,
+      buzz: shown != _shown,
     );
   }
 

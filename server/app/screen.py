@@ -18,7 +18,7 @@ from pathlib import Path
 
 from PIL import Image, ImageChops
 
-from . import ai_providers
+from . import adverts, ai_providers
 
 log = logging.getLogger("dishstash.screen")
 
@@ -47,6 +47,8 @@ stills are one line.
 "onion powder". Never guess an amount.
 - Leave out names of people and accounts, "follow", "save this", likes and other buttons, song titles, and subtitles \
 of talk that isn't about the cooking.
+- Subtitles that show the talk a word or two at a time are not words about the recipe: leave all of them out. The talk is \
+written down elsewhere.
 done: what the cook does, one short sentence for each action, in order: "Thread the chicken onto skewers."
 - Only what the stills clearly show. Name a food only when you can see what it is or it is labelled. No amounts, times \
 or temperatures that aren't written on the screen.
@@ -128,6 +130,16 @@ def _lines(values) -> list[str]:
     return out[:80]
 
 
+def without_subtitles(lines: list[str]) -> list[str]:
+    """Subtitles shown a word at a time came back as "one", "more", "house", "husband": with many such lines, every lone word
+    is one of them, also the ones that are foods."""
+    lone = [line for line in lines if len(line.split()) == 1 and not any(c.isdigit() for c in line)]
+    if sum(1 for line in lone if not adverts.is_food(line)) < 6:
+        return lines
+    log.info("Left out %s lone words: the video's subtitles", len(lone))
+    return [line for line in lines if line not in lone]
+
+
 def read(video: Path, caption: str, language: str) -> tuple[list[str], list[str]]:
     """What is written on the screen, and what is done in the video. Two empty lists when the video can't be opened;
     AIUnavailable when no AI could look at it."""
@@ -145,6 +157,6 @@ def read(video: Path, caption: str, language: str) -> tuple[list[str], list[str]
     about = f'The post\'s caption, to help you recognise the dish: "{caption[:600]}"\n' if caption.strip() else ""
     data = ai_providers.chat(
         PROMPT.format(count=len(pictures), seconds=round(seconds), language=language, caption=about), SCHEMA, 240.0, pictures=pictures)
-    written, done = _lines(data.get("written")), _lines(data.get("done"))
+    written, done = without_subtitles(_lines(data.get("written"))), _lines(data.get("done"))
     log.info("On the screen: %s lines written, %s actions shown\n%s", len(written), len(done), " · ".join(written)[:500] or "no words about the recipe")
     return written, done

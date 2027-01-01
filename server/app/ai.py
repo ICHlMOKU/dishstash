@@ -159,7 +159,9 @@ name in the section field, and the steps cover every part.
 - Steps come only from what the text says. When the method is only given as tips (for example "cook on high \
 heat, flip after five minutes"), turn those tips into steps in a sensible order. Never add steps the text does not mention.
 - Keep each ingredient as one line with its amount first, for example "2 cups plain flour".
-- Put the remaining tips and warnings in notes.
+- A section is the name of a part, such as "Meatballs" or "Sauce", never what something is cooked in ("in cream"). What is \
+made in the recipe itself ("the sauce", "the meatballs") is not an ingredient.
+- Put the remaining tips and warnings in notes, as whole sentences. Never lone words, subtitles, or where the recipe can be found.
 - Remove hashtags, emoji, @mentions, calls to follow or comment, and promo text.
 - An advert is not the recipe. What a cookbook, course, app or shop offers ("50 recipes made for two", "easy one-skillet \
 meals", "simple desserts") is never an ingredient or a step, even as a list under a heading.
@@ -235,6 +237,13 @@ def _lines(values) -> list[str]:
     return [str(v).strip() for v in values or [] if str(v).strip()]
 
 
+def _notes(notes: str) -> str:
+    """Without a list of lone words, which is a video's subtitles and no advice."""
+    lines = notes.strip().splitlines()
+    lone = [line for line in lines if len(line.split()) == 1]
+    return "\n".join(line for line in lines if line not in lone).strip() if len(lone) >= 5 else notes.strip()
+
+
 def _shape(meta: dict, ingredients: list[dict], steps: list[dict], notes: str) -> dict:
     prep = _as_int(meta.get("prep_minutes"))
     cook = _as_int(meta.get("cook_minutes"))
@@ -251,7 +260,7 @@ def _shape(meta: dict, ingredients: list[dict], steps: list[dict], notes: str) -
         "total_minutes": (prep or 0) + (cook or 0) or None,
         "ingredients": ingredients,
         "steps": steps,
-        "notes": notes.strip(),
+        "notes": _notes(notes),
     }
 
 

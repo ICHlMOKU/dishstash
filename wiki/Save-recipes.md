@@ -8,7 +8,7 @@ The **Recipes** tab opens with your latest recipe across the top and the few you
 
 ### "Recipe on my website", "link in bio"
 
-Many videos only say where the recipe is. Dishstash looks there for you: it opens a link or website named in the caption, or else the one on the creator's Instagram or TikTok profile (also through a page of links such as Linktree), finds the dish by its name, and takes the full recipe from there. It keeps the video, and the recipe's notes say which page it came from.
+Many videos only say where the recipe is. Dishstash looks there for you: it opens the website named in the caption, said out loud or shown in the video, or else the one on the creator's Instagram or TikTok profile (also through a page of links such as Linktree). There it finds the dish by its name and by what is in it, and takes the full recipe. A page that is only written text is read by your [AI](Smart-import). It also looks when a video gives the ingredients without their amounts. It keeps the video, and the recipe's notes say which page it came from.
 
 It doesn't always work: some creators' sites can't be searched, or keep recipes behind a payment or an app. Instagram may also want [your sign-in](#instagram-tiktok-and-facebook-sign-in) to show a profile. Then the recipe is read from the video as usual. If you find the page yourself, open it and tap **Share → Dishstash**.
 
