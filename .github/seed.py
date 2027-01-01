@@ -27,7 +27,7 @@ g=lambda t,x=None: dict(text=t,group=x)
 r=call('POST','/api/recipes',dict(title='Creamy Salmon with Spinach',description='Golden salmon in a garlic cream with spinach, all in one pan.',prep_minutes=15,cook_minutes=20,servings=4,
  ingredients=[g('800 g salmon fillets, in pieces','In the pan'),g('1 tbsp olive oil','In the pan'),g('1 large shallot, sliced','In the pan'),g('3 cloves garlic, sliced','In the pan'),g('1/2 cup cream','In the pan'),g('200 g baby spinach','In the pan'),g('2 tbsp lemon juice','In the pan'),g('2 tbsp melted butter','To finish'),g('1 tsp chilli flakes','To finish')],
  steps=[g('Pat the salmon dry and season it with salt, pepper and a little lemon zest.'),g('Sear the salmon in a hot pan until golden on both sides, then take it out and soften the shallot and garlic for 3 minutes.'),g('Pour in the cream, add the spinach and the salmon and simmer for 10-12 minutes, until the salmon flakes.'),g('Spoon over the butter, sprinkle with chilli flakes and serve straight from the pan.')],notes='Dry the salmon well first, so it turns golden instead of steaming.'))
-ids[1]=r['id']; img(r['id'],1); call('PUT',f'/api/recipes/{r["id"]}/category',dict(category='fish'))
+ids[1]=r['id']; img(r['id'],1); call('PUT',f'/api/recipes/{r["id"]}/category',dict(category='seafood'))
 for n in(1,7): call('PUT',f'/api/recipes/{ids[n]}/mark',dict(favourite=True))
 call('POST',f'/api/recipes/{ids[1]}/cooked')
 for name,ns in(('Sunday lunch',(8,2,5,1)),('Quick dinners',(4,3)),('Something sweet',(7,))):

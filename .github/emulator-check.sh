@@ -37,3 +37,14 @@ adb shell cmd statusbar collapse; adb shell am start -n $P/.MainActivity >/dev/n
 echo "== sign out empties the widget"; adb shell input keyevent BACK; sleep 2
 adb logcat -d | grep -A14 "FATAL EXCEPTION" | head -60
 echo "== end"
+python3 -m pip install -q pillow; python3 - <<'PY'
+import glob,io,base64,textwrap
+from PIL import Image
+for f in sorted(glob.glob('/tmp/shots/*.png')):
+    try: i=Image.open(f).convert('RGB')
+    except Exception as e: print('bad',f,e); continue
+    i.thumbnail((430,960)); o=io.BytesIO(); i.save(o,'JPEG',quality=60)
+    print('@@SHOT',f.split('/')[-1][:-4])
+    for l in textwrap.wrap(base64.b64encode(o.getvalue()).decode(),2000): print('@@'+l)
+    print('@@END')
+PY
