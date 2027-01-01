@@ -4,10 +4,13 @@ dump() { adb shell uiautomator dump /sdcard/d.xml >/dev/null 2>&1; adb shell cat
 tap() { # part of a text or description
   dump > /tmp/d.xml; python3 - "$1" <<'PY' > /tmp/xy
 import re,sys
-t=open('/tmp/d.xml',encoding='utf-8',errors='replace').read()
-for n in re.findall(r'<node [^>]*>',t):
-    if sys.argv[1].lower() in (re.search(r' text="([^"]*)"',n).group(1)+'|'+re.search(r'content-desc="([^"]*)"',n).group(1)).lower():
-        a,b,c,d=map(int,re.findall(r'\d+',re.search(r'bounds="([^"]*)"',n).group(1))); print((a+c)//2,(b+d)//2); break
+import xml.etree.ElementTree as E
+t=open('/tmp/d.xml',encoding='utf-8',errors='replace').read(); t=t[t.find('<?xml'):t.rfind('>')+1]
+best=None
+for n in E.fromstring(t).iter('node') if t else []:
+    said=(n.get('text','')+'|'+n.get('content-desc','')).lower()
+    if sys.argv[1].lower() in said and (best is None or len(said)<best[0]): best=(len(said),n.get('bounds'))
+if best: a,b,c,d=map(int,re.findall(r'\d+',best[1])); print((a+c)//2,(b+d)//2)
 PY
   if [ -s /tmp/xy ]; then adb shell input tap $(cat /tmp/xy); echo "tapped $1"; else echo "!! no $1"; fi; sleep ${2:-3}; }
 says() { adb shell dumpsys notification --noredact | grep -E "android.title=|android.text=|^ *\[[0-9]\] \"" | grep -iv "usb\|null" | sort -u | head -20; }
@@ -19,8 +22,8 @@ adb install /tmp/apks/79.apk; [ "$(adb shell getprop ro.build.version.sdk | tr -
 adb shell am start -n $P/.MainActivity >/dev/null; sleep 12; adb shell am force-stop $P
 D=/data/user/0/$P; O=$(adb shell stat -c %u $D | tr -d '\r')
 adb push /tmp/prefs.xml $D/shared_prefs/FlutterSharedPreferences.xml >/dev/null; adb shell "chown -R $O:$O $D/shared_prefs; restorecon -R $D"
-adb shell am start -n $P/.MainActivity >/dev/null; sleep 14; dump >/dev/null; sleep 2; shot 1_home; tap "Got it" 2; tap "Close" 2; shot 1b_home
-echo "== widget"; tap "Settings"; adb shell input swipe 500 1500 500 500 400; sleep 2; shot 2_settings; tap "Home Screen widget" 4; shot 3_add; tap "Add to home screen" 1; tap "Add automatically" 1; tap "Add" 5
+adb shell am start -n $P/.MainActivity >/dev/null; sleep 14; dump >/dev/null; sleep 2; shot 1_home; tap "Wait" 3; tap "Got it" 3; shot 1b_home
+echo "== widget"; tap "Settings" 4; adb shell input swipe 500 1500 500 500 400; sleep 2; shot 2_settings; tap "Home Screen widget" 5; shot 3_add; dump | grep -o 'text="[^"]*"' | sort -u | head; tap "Add to home" 4; tap "Add automatically" 4
 adb shell input keyevent HOME; sleep 6; shot 4_widget; adb shell input swipe 900 1000 100 1000 300; sleep 3; shot 4b_widget
 adb shell dumpsys appwidget | grep -i dishstash | head -5
 echo "== the list changes, the app is opened and left"
@@ -28,13 +31,7 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/
 adb shell am start -n $P/.MainActivity >/dev/null; sleep 5; adb shell input keyevent HOME; sleep 7; shot 5_widget
 dump | grep -o 'text="[^"]*"' | sort -u | head -40
 adb shell cmd uimode night yes; sleep 5; shot 5b_dark; adb shell cmd uimode night no
-echo "== the widget's link"; adb shell am start -a android.intent.action.VIEW -d dishstash://open/recipe/$SALMON $P >/dev/null; sleep 7; shot 6_recipe
-echo "== print"; tap "More" 2; shot 7_menu; tap "Print or save" 9; shot 8_print; adb shell input keyevent BACK; sleep 3
-echo "== cook"; tap "Start cooking" 4; echo "-- message:"; says; adb shell input keyevent HOME; sleep 2; adb shell cmd statusbar expand-notifications; sleep 3; shot 9_step
-tap "Start" 3; echo "-- after Start:"; says; tap "Next" 3; tap "Next" 3; echo "-- after two Next:"; says; shot 10_step; tap "Start 10 min" 4; shot 11_timer; echo "-- timer:"; says
-adb shell dumpsys notification --noredact | grep -A40 "cook_steps" | grep -iE "chrono|when=|flags=|actions" | head
-adb shell cmd statusbar collapse; adb shell am start -n $P/.MainActivity >/dev/null; sleep 4; shot 12_back; adb shell input keyevent BACK; sleep 3; echo "-- left cooking:"; says
-echo "== sign out empties the widget"; adb shell input keyevent BACK; sleep 2
+echo "== sign out empties it"; adb shell am start -n $P/.MainActivity >/dev/null; sleep 4; tap "Settings" 4; tap "Sign out" 3; tap "Sign out" 5; shot 6_out; adb shell input keyevent HOME; sleep 6; shot 7_signed_out
 adb logcat -d | grep -A14 "FATAL EXCEPTION" | head -60
 echo "== end"
 python3 -m pip install -q pillow; python3 - <<'PY'
