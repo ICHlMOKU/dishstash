@@ -1,7 +1,7 @@
 // Cooking: one step at a time, in letters you can read from across the kitchen.
 import { html, useEffect, useRef, useState } from '../lib.js';
 import { Button, Dialog, Empty, Field, Icon, IconButton, picture, Problem, Spinner, Words } from '../ui.js';
-import { api, attempt, back, go, remember, say, session, units, useData } from '../store.js';
+import { api, attempt, back, go, recipesChanged, remember, say, session, units, useData } from '../store.js';
 import { offline } from '../kept.js';
 import { apple, installed, log, secure } from '../log.js';
 import { Ear, followUp, isEcho, noVoice, questionIn, timerIn } from '../logic/voice.js';
@@ -9,6 +9,7 @@ import { showIngredient, showStep, splitAmount } from '../logic/amounts.js';
 import { shortTime, spokenTime, timeInWords, timesIn } from '../logic/times.js';
 import { grouped, ingredientIcon, neat } from '../logic/text.js';
 import { amountFor } from './recipe.js';
+import { CookWindow } from './cooked.js';
 import { startTimer, stopTimer, timers } from './timers.js';
 import { SeeIt, StepVideo } from './moments.js';
 import { AskWindow, useQuestions } from './ask.js';
@@ -320,10 +321,12 @@ function Steps({ recipe, original, language }) {
     return () => document.removeEventListener('keydown', key);
   }, []);
   const swipe = useRef();
+  const [cooked, setCooked] = useState(null);
   const done = async () => {
-    await attempt(() => api.post(`/api/recipes/${recipe.id}/cooked`));
-    say('Enjoy your meal.');
-    back(`/recipes/${recipe.id}`);
+    const marks = await attempt(() => api.post(`/api/recipes/${recipe.id}/cooked`));
+    if (!marks) return;
+    recipesChanged.set((n) => n + 1);
+    setCooked(marks.cooks[0]);
   };
   const lines = (list) => list.map(([line, i]) => {
     const [much, what] = splitAmount(showIngredient(line.text, { factor, units: measure, grams: weight(i) }));
@@ -342,7 +345,8 @@ function Steps({ recipe, original, language }) {
       <main>${at < last ? html`<div class="step" key=${at}><p class="step-number"><b>${at + 1}</b><span>of ${last}</span></p>${steps[at].group && html`<${Words} as="h3">${steps[at].group}</${Words}>`}<${Words} as="p" class="step-text">${text}</${Words}>
           <div class="step-tools"><${SeeIt} moment=${original.step_moments?.[at]} onClick=${() => { voice.stop(); setShowing('video'); }} />${times.map((seconds) => html`<${Button} kind="main" icon="timer" onClick=${() => startTimer(seconds, `Step ${at + 1}, ${recipe.title}`)}>Start ${shortTime(seconds)}</${Button}>`)}
             <${Button} icon="timer" onClick=${() => setShowing('timer')}>${times.length ? 'Other time' : 'Set a timer'}</${Button}>${smart && html`<${Button} icon="message-circle-question-mark" onClick=${() => { voice.stop(); setShowing('ask'); }}>Ask</${Button}>`}${aloud && html`<${Button} icon="volume-2" busy=${voice.reading} onClick=${() => { voice.read(text); }}>Read again</${Button}>`}</div></div>`
-        : html`<div class="step finished"><span class="empty-icon"><${Icon} name="cooking-pot" size=${34} /></span><h2>${last ? "That's the last step" : 'This recipe has no steps written down'}</h2><p>${last ? 'Enjoy it.' : 'The ingredients are here, and the video shows how when there is one.'}</p><${Button} kind="main" onClick=${done}>I cooked it</${Button}></div>`}</main></div>
+        : html`<div class="step finished"><span class="empty-icon"><${Icon} name="cooking-pot" size=${34} /></span><h2>${last ? "That's the last step" : 'This recipe has no steps written down'}</h2><p>${last ? 'Enjoy it.' : 'The ingredients are here, and the video shows how when there is one.'}</p><${Button} kind="main" onClick=${done}>I cooked it</${Button}></div>`}</main>
+    ${cooked && html`<${CookWindow} recipe=${original} cook=${cooked} fresh onChange=${() => recipesChanged.set((n) => n + 1)} onClose=${() => back(`/recipes/${recipe.id}`)} />`}</div>
     ${ear.on && html`<p class="hearing" role="status"><span class="hearing-dot" />${thinking ? 'Looking for the answer…' : told || (apple && voice.reading ? 'Reading. I listen when the step is read.' : `Say next, back, repeat, ingredients, “timer ten minutes”${smart ? ', “ask” and a question' : ''} or stop`)}</p>`}
     <footer><${Button} icon="chevron-left" disabled=${at === 0} onClick=${() => move(-1)}>Back</${Button}><${Button} kind="main" disabled=${at >= last} onClick=${() => move(1)}>${at === last - 1 ? 'Finish' : 'Next step'}</${Button}></footer>
     ${showing === 'video' && html`<${StepVideo} recipe=${original.id} video=${original.video} moment=${original.step_moments[at]} number=${at + 1} text=${text} onClose=${() => setShowing(null)} />`}

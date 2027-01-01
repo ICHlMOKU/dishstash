@@ -37,6 +37,8 @@ void main() {
   test('a link with a path in its code is no link', () {
     expect(IncomingLink.parse('dishstash://join/..%2F..%2Frecipes%3Fa%3D1'), isNull);
     expect(IncomingLink.parse('dishstash://shared/a%2Fb%2Fc%2Fd'), isNull);
+    expect(IncomingLink.parse('dishstash://open/recipe/12')!.code, 'recipe/12');
+    expect([for (final bad in ['open/recipe/../1', 'open/settings', 'open/', 'open/recipe/x']) IncomingLink.parse('dishstash://$bad')], everyElement(isNull));
     final link = IncomingLink.parse('dishstash://shared/abc_123-XYZ?server=https%3A%2F%2Frecipes.example.com')!;
     expect((link.kind, link.code, link.server), ('shared', 'abc_123-XYZ', 'https://recipes.example.com'));
   });

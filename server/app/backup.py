@@ -27,7 +27,7 @@ import zlib
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import categories, cloud, db, diets, drives, images, limits, logins, media, nutrition, other_apps, pantry, quota, settings, shopping, store, videos
+from . import at_home, categories, cloud, db, diets, drives, eating, images, limits, logins, media, nutrition, other_apps, pantry, quota, settings, shopping, store, videos
 
 log = logging.getLogger("dishstash.backup")
 
@@ -186,6 +186,9 @@ def _write_export(path: Path, user_id: int, person, rows, with_videos: bool) -> 
                     **{k: v for k, v in store.my_marks(row["id"], user_id).items() if k in ("favourite", "my_note")},
                     "cooked_at": [r["cooked_at"] for r in db.all_rows(
                         "SELECT cooked_at FROM recipe_cooked WHERE user_id = ? AND recipe_id = ? ORDER BY id", (user_id, row["id"]))],
+                    # the same times with the stars and the photo of each; "cooked_at" stays for older versions
+                    "cooks": [{"at": r["cooked_at"], "stars": r["stars"], "photo": _put_file(archive, "images", r["photo"])} for r in db.all_rows(
+                        "SELECT cooked_at, stars, photo FROM recipe_cooked WHERE user_id = ? AND recipe_id = ? ORDER BY id", (user_id, row["id"]))],
                 },
             })
         folders = []
@@ -205,7 +208,7 @@ def _write_export(path: Path, user_id: int, person, rows, with_videos: bool) -> 
             "format": FORMAT, "version": 1, "exported_at": db.now(),
             "from": person["display_name"] if person else "",
             "recipes": recipes, "folders": folders, "lists": lists,
-            "settings": {r["key"][4:]: r["value"] for r in settings_rows},
+            "settings": {r["key"][4:]: r["value"] for r in settings_rows}, "food": at_home.of(user_id),
         }
         counts.update(recipes=len(recipes), folders=len(folders), lists=len(lists))
         archive.writestr("export.json", json.dumps(data, ensure_ascii=False, indent=1), compress_type=zipfile.ZIP_DEFLATED)
@@ -238,6 +241,30 @@ class _Added:
         if kind is not None:
             for file in self.files:
                 file.unlink(missing_ok=True)
+
+
+def _cooks(archive, entries: dict, budget, added: _Added, mine, result: dict) -> list[tuple[str, int | None, str | None]]:
+    """The times somebody cooked a recipe, as an export has them: when, the stars, and their own photo."""
+    if not isinstance(mine, dict):
+        return []
+    told = _list(mine.get("cooks")) or [{"at": when} for when in _list(mine.get("cooked_at"))]
+    found = []
+    for cook in told[:1000]:
+        when = str(cook.get("at")) if isinstance(cook, dict) else ""
+        if not re.match(r"\d{4}-\d\d-\d\dT\d\d:\d\d", when):
+            continue
+        stars = cook.get("stars")
+        file = entries.get(cook.get("photo")) if isinstance(cook.get("photo"), str) else None
+        photo = None
+        if file and file.file_size <= MAX_PHOTO_BYTES:
+            budget.take(file.file_size)
+            try:
+                photo = added.photo(_read_at_most(archive, file.filename, MAX_PHOTO_BYTES))
+            except (zipfile.BadZipFile, zlib.error, NotImplementedError):
+                log.warning("Import: the photo %s is damaged and was left out", file.filename[:80])
+            result["photos"] += bool(photo)
+        found.append((when[:20], stars if type(stars) is int and 1 <= stars <= 5 else None, photo))
+    return found
 
 
 MAX_LIST_BYTES = 50 * 1024 * 1024  # the recipe list itself
@@ -422,9 +449,9 @@ def _import_file(user_id: int, path: Path) -> dict:
                         result["videos"] += 1
             # its number comes when it is added; until then the same recipe further on refers to it as -1 - index
             id_of[index] = by_link[values["source_url"]] = by_text[(values["title"], values["ingredients"])] = -1 - index
-            ready.append((index, {**recipe, "video": video}, photo))
+            ready.append((index, {**recipe, "video": video}, photo, _cooks(archive, entries, budget, added, recipe.get("mine"), result)))
         with db.transaction():  # everything in the file, or nothing
-            for index, recipe, photo in ready:
+            for index, recipe, photo, cooks in ready:
                 recipe_id = store.insert_recipe(user_id, recipe, photo)
                 estimate = nutrition.from_file(recipe.get("nutrition_estimate"))
                 if estimate:
@@ -436,11 +463,11 @@ def _import_file(user_id: int, path: Path) -> dict:
                     if mine.get("favourite") is True or note:
                         db.execute("INSERT INTO recipe_marks (user_id, recipe_id, favourite, note) VALUES (?, ?, ?, ?)",
                                    (user_id, recipe_id, int(mine.get("favourite") is True), note))
-                    for when in _list(mine.get("cooked_at"))[:1000]:
-                        if not re.match(r"\d{4}-\d\d-\d\dT\d\d:\d\d", str(when)):
-                            continue
-                        db.execute("INSERT INTO recipe_cooked (user_id, recipe_id, cooked_at) VALUES (?, ?, ?)",
-                                   (user_id, recipe_id, str(when)[:20]))
+                for when, stars, own in cooks:
+                    db.execute("INSERT INTO recipe_cooked (user_id, recipe_id, cooked_at, stars, photo) VALUES (?, ?, ?, ?, ?)",
+                               (user_id, recipe_id, when, stars, own))
+                    if own:
+                        cloud.queue("images", own, user_id)
                 id_of[index] = recipe_id
                 result["recipes"] += 1
             id_of = {index: found if found > 0 else id_of[-1 - found] for index, found in id_of.items()}
@@ -493,6 +520,12 @@ def _import_file(user_id: int, path: Path) -> dict:
                            "ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value", (user_id, units))
             always = data["settings"].get("pantry") if isinstance(data.get("settings"), dict) else None
             always = _list(_json(always, None)) if isinstance(always, str) else []
+            aim = _json(data["settings"].get("day_target"), None) if isinstance(data.get("settings"), dict) and isinstance(data["settings"].get("day_target"), str) else None
+            if isinstance(aim, dict):
+                eating.set_target(user_id, {name: aim.get(name) for name in eating.TARGETS if type(aim.get(name)) is int and 0 < aim[name] <= 10000})
+            food = [item for item in _list(data.get("food")) if isinstance(item, dict)]
+            if food:  # what is here already stays, with its own day
+                at_home.put(user_id, [*store.storable(food[:at_home.MOST]), *at_home.of(user_id)])
             if always:
                 pantry.put(user_id, [food for food in store.storable(always) if isinstance(food, str)])
     person = db.one("SELECT display_name FROM users WHERE id = ?", (user_id,))

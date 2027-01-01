@@ -6,6 +6,7 @@ import { CATEGORIES, DIETS } from '../logic/data.js';
 import { categoriesOf, count, dietsOf } from '../logic/text.js';
 import { openSave } from './save.js';
 import { People } from './people.js';
+import { printIt } from './print.js';
 
 export function NameWindow({ title, label, value = '', action, onSave, onClose }) {
   const [name, setName] = useState(value);
@@ -48,7 +49,7 @@ export function Folder({ id }) {
   });
   return html`<div class="page"><${PageHead} title=${folder.name} back="/folders" backLabel="Folders" note=${`${count(folder.recipes.length, 'recipe')}${folder.members.length > 1 ? `, shared with ${folder.members.filter((m) => m.id !== me).map((m) => m.display_name).join(', ')}` : ''}`}>
       <${Button} icon="plus" onClick=${() => setOpen('add')}>Add recipes</${Button}><${Button} icon="user-plus" onClick=${() => setOpen('people')}>Share</${Button}>
-      <${Menu} items=${owner ? [{ icon: 'pencil', label: 'Rename', run: () => setOpen('rename') }, { icon: 'trash-2', label: 'Delete folder', danger: true, run: () => setOpen('delete') }] : [{ icon: 'log-out', label: 'Leave this folder', danger: true, run: () => setOpen('leave') }]} /></${PageHead}>
+      <${Menu} items=${[folder.recipes.length > 0 && { icon: 'printer', label: 'Print as a cookbook', run: () => printIt(() => api.get(`${path}/print`)) }, ...(owner ? [{ icon: 'pencil', label: 'Rename', run: () => setOpen('rename') }, { icon: 'trash-2', label: 'Delete folder', danger: true, run: () => setOpen('delete') }] : [{ icon: 'log-out', label: 'Leave this folder', danger: true, run: () => setOpen('leave') }])]} /></${PageHead}>
     ${folder.recipes.length ? html`<${RecipeGrid} recipes=${folder.recipes} extra=${(recipe) => recipe.can_remove && html`<${IconButton} icon="x" size=${16} class="take-out" label="Take it out of this folder" onClick=${() => takeOut(recipe)} />`} />`
       : html`<${Empty} icon="folder" title="Nothing in here yet" action=${html`<${Button} kind="main" icon="plus" onClick=${() => setOpen('add')}>Add recipes</${Button}>`}>Pick from your recipes, or save a new one straight into it.</${Empty}>`}
     ${open === 'add' && html`<${AddRecipes} folder=${folder} onClose=${() => { setOpen(null); load(); }} />`}

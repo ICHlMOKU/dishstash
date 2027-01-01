@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from fastapi import APIRouter, Body, Depends, File, HTTPException, Request, Response, UploadFile
 from pydantic import BaseModel, Field
 
-from .. import ai, ai_providers, auth, categories, cloud, db, diets, fridge, helper, images, moments, nutrition, pantry, quota, speech, store, subtitles, translate, videos
+from .. import at_home, ai, ai_providers, auth, categories, cloud, db, diets, fridge, helper, images, moments, nutrition, pantry, quota, speech, store, subtitles, translate, videos
 from .share import public_base
 
 router = APIRouter(prefix="/api")
@@ -36,6 +36,7 @@ def list_recipes(q: str = "", sort: str = "new", scope: str = "mine", user=Depen
         "old": "r.created_at ASC",
         "az": "r.title COLLATE NOCASE ASC",
         "cooked": "(SELECT COUNT(*) FROM recipe_cooked c WHERE c.recipe_id = r.id AND c.user_id = :uid) DESC, r.created_at DESC",
+        "stars": "COALESCE((SELECT AVG(c.stars) FROM recipe_cooked c WHERE c.recipe_id = r.id AND c.user_id = :uid), 0) DESC, r.created_at DESC",
         "quick": "CASE WHEN r.total_minutes IS NULL THEN 1 ELSE 0 END, r.total_minutes ASC",
     }.get(sort, "r.created_at DESC")
     rows = db.all_rows(f"SELECT {store.SUMMARY} FROM recipes r WHERE {' AND '.join(where)} ORDER BY {order}", params)
@@ -79,6 +80,26 @@ def offline_recipes(body: OfflineWants, user=Depends(auth.current_user)):
 
 class AtHome(BaseModel):
     have: list[str]
+    soon: list[str] = []  # of these, what has to be used first
+
+
+class Food(BaseModel):
+    name: str
+    goes_off: str | None = None  # a day, or nothing
+
+
+class HomeFood(BaseModel):
+    food: list[Food]
+
+
+@router.get("/me/food")
+def my_food(user=Depends(auth.current_user)):
+    return {"food": at_home.of(user["id"])}
+
+
+@router.put("/me/food")
+def save_my_food(body: HomeFood, user=Depends(auth.current_user)):
+    return {"food": at_home.put(user["id"], [item.model_dump() for item in body.food[:at_home.MOST]])}
 
 
 @router.post("/recipes/cookable")
@@ -87,10 +108,17 @@ def cookable(body: AtHome, user=Depends(auth.current_user)):
     if not fridge.split(body.have):
         raise HTTPException(400, "Type what you have at home first, like chicken, rice and onions.")
     marks = store.marks(user["id"])
-    found = fridge.cookable(_kept_rows(user["id"]), body.have, pantry.of(user["id"]).has)
+    rows, always = _kept_rows(user["id"]), pantry.of(user["id"]).has
+    found = fridge.cookable(rows, body.have, always)
+    # what goes off comes first: the recipes that use the most of it, then as always the fewest missing
+    uses: dict[int, list[str]] = {}
+    for food in fridge.split(body.soon):
+        for f in fridge.cookable([f["row"] for f in found], [food], always):
+            uses.setdefault(f["row"]["id"], []).append(food)
+    found.sort(key=lambda f: -len(uses.get(f["row"]["id"], [])))
     return {"recipes": [
         {**store.recipe_summary(f["row"], marks.get(f["row"]["id"])), "have": f["have"], "total": f["total"],
-         "missing": f["missing"], "missing_indexes": f["missing_indexes"]}
+         "missing": f["missing"], "missing_indexes": f["missing_indexes"], "uses_soon": uses.get(f["row"]["id"], [])}
         for f in found[:100]
     ]}
 
@@ -119,7 +147,7 @@ def create_recipe(data: dict = Body(...), user=Depends(auth.current_user)):
     # its photo and video are this server's own files, which only an upload or an import adds
     data = {**{key: value for key, value in data.items() if key not in ("video", "image")}, "source_kind": data.get("source_kind") or "manual",
             "category_from": "you" if isinstance(kind, str) and kind in categories.NAMES else "",
-            "diets": None, "diets_from": "", "diets_ai": None}
+            "diets": None, "diets_from": "", "diets_ai": None, "diets_foods": None}
     recipe_id = store.insert_recipe(user["id"], data)
     row = db.one("SELECT title, ingredients, steps FROM recipes WHERE id = ?", (recipe_id,))
     log.info("%s wrote a new recipe: \"%s\" (recipe %s)\n%s ingredients · %s steps", user["display_name"], row["title"], recipe_id,
@@ -160,19 +188,23 @@ def remove_recipe(recipe_id: int, user=Depends(auth.current_user)):
     return {"ok": True}
 
 
-@router.post("/recipes/{recipe_id}/image")
-def upload_image(recipe_id: int, file: UploadFile = File(...), user=Depends(auth.current_user)):
-    row = store.get_own_recipe(recipe_id, user["id"])
+def _photo(file: UploadFile) -> str:
     data = file.file.read()
     if len(data) > 25 * 1024 * 1024:
         raise HTTPException(413, "That photo is too big (25 MB at most).")
     name = images.save_bytes(data)
     if not name:
         raise HTTPException(400, "That file isn't a photo the app can read.")
+    return name
+
+
+@router.post("/recipes/{recipe_id}/image")
+def upload_image(recipe_id: int, file: UploadFile = File(...), user=Depends(auth.current_user)):
+    row = store.get_own_recipe(recipe_id, user["id"])
+    name = _photo(file)
     old = row["image"]
     db.execute("UPDATE recipes SET image = ?, updated_at = ? WHERE id = ?", (name, db.now(), recipe_id))
-    if old and not db.one("SELECT 1 FROM recipes WHERE image = ?", (old,)):
-        images.delete(old)
+    store.drop_images([old])
     cloud.queue("images", name, row["owner_id"])
     return {"image": store.image_url(name)}
 
@@ -213,8 +245,7 @@ def video_played(recipe_id: int, body: Played, request: Request, user=Depends(au
 def remove_image(recipe_id: int, user=Depends(auth.current_user)):
     row = store.get_own_recipe(recipe_id, user["id"])
     db.execute("UPDATE recipes SET image = NULL, updated_at = ? WHERE id = ?", (db.now(), recipe_id))
-    if row["image"] and not db.one("SELECT 1 FROM recipes WHERE image = ?", (row["image"],)):
-        images.delete(row["image"])
+    store.drop_images([row["image"]])
     return {"ok": True}
 
 
@@ -286,10 +317,61 @@ def cooked(recipe_id: int, user=Depends(auth.current_user)):
 
 @router.delete("/recipes/{recipe_id}/cooked")
 def not_cooked(recipe_id: int, user=Depends(auth.current_user)):
-    """Takes back the last "I cooked this"."""
+    """Takes back the last "I cooked this", with its stars and photo."""
     store.get_visible_recipe(recipe_id, user["id"])
-    db.execute("DELETE FROM recipe_cooked WHERE id = (SELECT MAX(id) FROM recipe_cooked WHERE user_id = ? AND recipe_id = ?)",
-               (user["id"], recipe_id))
+    last = db.one("SELECT id, photo FROM recipe_cooked WHERE user_id = ? AND recipe_id = ? ORDER BY id DESC LIMIT 1", (user["id"], recipe_id))
+    if last:
+        db.execute("DELETE FROM recipe_cooked WHERE id = ?", (last["id"],))
+        store.drop_images([last["photo"]])
+    return store.my_marks(recipe_id, user["id"])
+
+
+def _my_cook(recipe_id: int, cook_id: int, user_id: int):
+    store.get_visible_recipe(recipe_id, user_id)
+    row = db.one("SELECT id, photo FROM recipe_cooked WHERE id = ? AND user_id = ? AND recipe_id = ?", (cook_id, user_id, recipe_id))
+    if row is None:
+        raise HTTPException(404, "That time isn't there any more.")
+    return row
+
+
+class Stars(BaseModel):
+    stars: int | None = Field(None, ge=1, le=5)
+
+
+@router.put("/recipes/{recipe_id}/cooked/{cook_id}")
+def rate_cook(recipe_id: int, cook_id: int, body: Stars, user=Depends(auth.current_user)):
+    """How it turned out that time: one to five stars, or none. Only this person sees them."""
+    _my_cook(recipe_id, cook_id, user["id"])
+    db.execute("UPDATE recipe_cooked SET stars = ? WHERE id = ?", (body.stars, cook_id))
+    return store.my_marks(recipe_id, user["id"])
+
+
+@router.delete("/recipes/{recipe_id}/cooked/{cook_id}")
+def forget_cook(recipe_id: int, cook_id: int, user=Depends(auth.current_user)):
+    row = _my_cook(recipe_id, cook_id, user["id"])
+    db.execute("DELETE FROM recipe_cooked WHERE id = ?", (cook_id,))
+    store.drop_images([row["photo"]])
+    return store.my_marks(recipe_id, user["id"])
+
+
+@router.post("/recipes/{recipe_id}/cooked/{cook_id}/image")
+def photo_of_cook(recipe_id: int, cook_id: int, file: UploadFile = File(...), user=Depends(auth.current_user)):
+    """A photo of how it turned out that time. Only this person sees it."""
+    row = _my_cook(recipe_id, cook_id, user["id"])
+    name = _photo(file)
+    if db.execute("UPDATE recipe_cooked SET photo = ? WHERE id = ?", (name, cook_id)).rowcount == 0:  # deleted while it was sent
+        images.delete(name)
+        raise HTTPException(404, "That time isn't there any more.")
+    store.drop_images([row["photo"]])
+    cloud.queue("images", name, user["id"])
+    return store.my_marks(recipe_id, user["id"])
+
+
+@router.delete("/recipes/{recipe_id}/cooked/{cook_id}/image")
+def no_photo_of_cook(recipe_id: int, cook_id: int, user=Depends(auth.current_user)):
+    row = _my_cook(recipe_id, cook_id, user["id"])
+    db.execute("UPDATE recipe_cooked SET photo = NULL WHERE id = ?", (cook_id,))
+    store.drop_images([row["photo"]])
     return store.my_marks(recipe_id, user["id"])
 
 
@@ -299,18 +381,18 @@ def languages(user=Depends(auth.current_user)):
 
 
 @contextmanager
-def _one_ai_use(user: dict, what: str):
-    """Counts one AI use, and gives it back when the work inside fails. 429 when today's limit is used up. For work that
+def _one_ai_use(user: dict, what: str, kind: str):
+    """Counts one AI use (of this [kind], see usage.py), and gives it back when the work inside fails. 429 when today's limit is used up. For work that
     goes on in the background it gives the way to give it back."""
     day = quota.today()
-    refusal = quota.take_ai(user["id"], day)
+    refusal = quota.take_ai(user["id"], day, kind)
     if refusal:
         log.warning("%s for %s refused: %s", what, user["display_name"], refusal)
         raise HTTPException(429, refusal)
     try:
-        yield lambda: quota.give_back_ai(user["id"], day)
+        yield lambda: quota.give_back_ai(user["id"], day, kind)
     except BaseException:
-        quota.give_back_ai(user["id"], day)
+        quota.give_back_ai(user["id"], day, kind)
         raise
 
 
@@ -335,7 +417,7 @@ def translate_recipe(recipe_id: int, body: Into, user=Depends(auth.current_user)
     kept = translate.saved(row, body.language)
     if kept:
         return kept
-    with _one_ai_use(user, "Translating"):
+    with _one_ai_use(user, "Translating", "translate"):
         try:
             return _translate_for(user, row, body.language)
         except ai.AIUnavailable as exc:
@@ -374,7 +456,7 @@ def _pay_for_reading(user_id: int, row, text: str) -> tuple[str | None, _Reading
             del _reading[old]
         reading = _reading.get(key) or _Reading(today)
         if reading.left < len(text):
-            refusal = quota.take_ai(user_id, today)
+            refusal = quota.take_ai(user_id, today, "aloud")
             if refusal:
                 return refusal, reading
             reading.uses += 1
@@ -396,7 +478,7 @@ def _was_read(user_id: int, row, text: str, reading: _Reading, heard: bool) -> N
         if reading.heard or reading.asked:
             return
         for _ in range(reading.uses):
-            quota.give_back_ai(user_id, reading.day)
+            quota.give_back_ai(user_id, reading.day, "aloud")
         reading.uses = reading.left = 0
         if _reading.get((user_id, row["id"])) is reading:
             del _reading[(user_id, row["id"])]
@@ -472,7 +554,7 @@ def cheaper(recipe_id: int, user=Depends(auth.current_user)):
     ingredients = json.loads(row["ingredients"] or "[]")
     if not ingredients:
         raise HTTPException(400, "This recipe has no ingredients to look at.")
-    with _one_ai_use(user, "Make it cheaper"):
+    with _one_ai_use(user, "Make it cheaper", "cheaper"):
         try:
             return {"swaps": _cheaper_for(user["id"], row["title"], ingredients)}
         except ai.AIUnavailable as exc:
@@ -543,7 +625,7 @@ def start_nutrition(recipe_id: int, user=Depends(auth.current_user)):
     # one estimate is one AI use; asking again while it is still working isn't another
     if nutrition.status(recipe_id, row["uid"]).get("status") == "working":
         return nutrition.status(recipe_id, row["uid"])
-    with _one_ai_use(user, "Nutrition") as refund:
+    with _one_ai_use(user, "Nutrition", "nutrition") as refund:
         return nutrition.start(recipe_id, recipe, user["id"], refund, asked, row["uid"])
 
 
@@ -569,7 +651,7 @@ def find_moments(recipe_id: int, user=Depends(auth.current_user)):
             raise HTTPException(503, ai_providers.missing_message())
     if moments.status(recipe_id, row["uid"]).get("status") == "working":
         return {**moments.status(recipe_id, row["uid"]), "moments": moments.shown(row)}
-    with _one_ai_use(user, "Finding the steps in a video") as refund:
+    with _one_ai_use(user, "Finding the steps in a video", "moments") as refund:
         return {**moments.start(recipe_id, user["id"], refund, asked, row["uid"]), "moments": moments.shown(row)}
 
 
@@ -601,7 +683,7 @@ def make_subtitles(recipe_id: int, body: Into, user=Depends(auth.current_user)):
         with ai_providers.acting_for(user["id"]):
             if not ai.configured():
                 raise HTTPException(503, ai_providers.missing_message())
-        with _one_ai_use(user, "Making subtitles") as refund:
+        with _one_ai_use(user, "Making subtitles", "subtitles") as refund:
             subtitles.start(row, body.language, user["id"], refund=refund)
     return subtitles.state(row["video"], body.language, user["id"])
 
@@ -643,7 +725,7 @@ def ask(recipe_id: int, body: Question, user=Depends(auth.current_user)):
         raise HTTPException(400, "That's a long one. Ask it in a sentence or two.")
     ingredients = body.ingredients or [line["text"] for line in json.loads(row["ingredients"] or "[]")]
     steps = body.steps or [line["text"] for line in json.loads(row["steps"] or "[]")]
-    with _one_ai_use(user, "A question"):
+    with _one_ai_use(user, "A question", "question"):
         try:
             answer = _answer_for(user["id"], row["title"], body, ingredients, steps, question)
         except ai.AIUnavailable as exc:

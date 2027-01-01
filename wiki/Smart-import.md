@@ -42,6 +42,17 @@ Anyone who isn't the admin sees two choices at the top of Smart import:
 
 Your own Ollama has to be reachable over the internet (for example through a Cloudflare tunnel): the server never calls addresses on its own home network, such as `192.168…`, for someone else.
 
+## AI usage
+
+Settings → **AI usage** shows how much AI you used in the last 7, 30 or 90 days:
+
+- **The bowl** is today. With a daily limit it empties as you go and says how many uses are left; they come back at midnight, server time.
+- **The bars** are the days, or the weeks for 90 days. Tap one to read it.
+- **What it went on:** reading recipes, nutrition, translations, subtitles, reading steps aloud and so on.
+- **Which AI answered**, with the tokens it took. Voices don't tell their tokens.
+
+One use can take an AI several answers. The admin can pick **Everyone** or one person at the top; anybody else sees only their own. What it went on is kept since version 1.43; days before that only show the number.
+
 ## Read videos
 
 Many posts only say "recipe in the video". With **Read videos** on, Dishstash puts the recipe together from three places:

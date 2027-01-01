@@ -5,6 +5,7 @@ import { api, attempt, go, say, useData } from '../store.js';
 import { addDays, count, dayKey, startOfWeek, weekday, weekLabel } from '../logic/text.js';
 import { RecipePicker } from './folders.js';
 import { stayedOff } from './pantry.js';
+import { DaySum, TargetWindow, WeekSum } from './target.js';
 import { WeekWindow } from './week.js';
 
 const SLOTS = ['Breakfast', 'Lunch', 'Dinner', 'Snack'];
@@ -19,6 +20,7 @@ export function Plan() {
   const [listing, setListing] = useState(false);
   const [over, setOver] = useState(null);
   const [filling, setFilling] = useState(false);
+  const [aiming, setAiming] = useState(false);
   const shown = useRef(false);
   useEffect(() => { // on a phone the days are under each other, so start at today
     if (!data || shown.current) return;
@@ -56,13 +58,14 @@ export function Plan() {
       <div class="week"><${IconButton} icon="chevron-left" label="The week before" onClick=${() => setStart(addDays(start, -7))} />${!thisWeek && html`<${Button} small onClick=${() => setStart(startOfWeek(new Date()))}>This week</${Button}>`}<${IconButton} icon="chevron-right" label="The next week" onClick=${() => setStart(addDays(start, 7))} /></div>
       <${Button} icon="shopping-basket" disabled=${!planned || !all.length} onClick=${groceries}>Put on groceries</${Button}>
       <${Button} kind="main" icon="sparkles" onClick=${() => setFilling(true)}>Plan my week</${Button}></${PageHead}>
-    ${!data ? html`<${Spinner} />` : html`<div class="days">${Array.from({ length: 7 }, (_, i) => addDays(start, i)).map((date) => {
+    ${!data ? html`<${Spinner} />` : html`<${WeekSum} days=${Array.from({ length: 7 }, (_, i) => data.entries.filter((e) => e.day === dayKey(addDays(start, i))))} target=${data.target} onTarget=${() => setAiming(true)} /><div class="days">${Array.from({ length: 7 }, (_, i) => addDays(start, i)).map((date) => {
       const key = dayKey(date);
       const meals = data.entries.filter((e) => e.day === key).sort((a, b) => SLOTS.indexOf(a.slot) - SLOTS.indexOf(b.slot));
       return html`<section key=${key} class=${`${key === today ? 'today' : ''} ${over === key ? 'over' : ''}`} onDragOver=${(event) => { event.preventDefault(); if (over !== key) setOver(key); }} onDragLeave=${(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setOver(null); }}
           onDrop=${(event) => { event.preventDefault(); setOver(null); const id = /^meal:(\d+)$/.exec(event.dataTransfer.getData('text/plain'))?.[1]; if (id) move(Number(id), key); }}>
-        <h2><span>${weekday(date)}</span><b>${date.getDate()}</b></h2>${meals.map(meal)}<button type="button" class="add-meal" onClick=${() => setAdding(date)}><${Icon} name="plus" size=${17} /><span>Add a meal</span></button></section>`; })}</div>`}
+        <h2><span>${weekday(date)}</span><b>${date.getDate()}</b></h2>${meals.map(meal)}<${DaySum} entries=${meals} target=${data.target} /><button type="button" class="add-meal" onClick=${() => setAdding(date)}><${Icon} name="plus" size=${17} /><span>Add a meal</span></button></section>`; })}</div>`}
     ${data?.entries.some((e) => e.ahead?.length) && html`<p class="always-line"><a class="always" href="/settings/device"><${Icon} name="bell" size=${18} />Remind me the evening before</a></p>`}
+    ${aiming && html`<${TargetWindow} target=${data.target} onClose=${() => setAiming(false)} onDone=${(target) => change((now) => ({ ...now, target }))} />`}
     ${filling && html`<${WeekWindow} start=${start} onClose=${() => setFilling(false)} onDone=${load} onGroceries=${groceries} />`}
     ${adding && html`<${AddMeal} date=${adding} onClose=${() => setAdding(null)} onDone=${load} />`}
     ${listing && html`<${Dialog} title="Which list?" onClose=${() => setListing(false)}><div class="pick-list">${all.map((list) => html`<button type="button" onClick=${() => toList(list)}><${Icon} name="shopping-basket" /><span>${list.name}</span></button>`)}</div></${Dialog}>`}</div>`;

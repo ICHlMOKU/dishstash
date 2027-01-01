@@ -261,7 +261,7 @@ def work_out(recipe: dict) -> dict:
         item = items.get(number)
         choice = picks.get(number, 0)
         if item is None or not (1 <= choice <= len(item["options"])):
-            breakdown.append({"text": line, "food": "", "grams": round(item["grams"]) if item else 0, "kcal": 0})
+            breakdown.append({"text": line, "name": item["food"][:200] if item else "", "food": "", "grams": round(item["grams"]) if item else 0, "kcal": 0})
             continue
         food = item["options"][choice - 1]
         share = item["grams"] / 100.0
@@ -269,6 +269,7 @@ def work_out(recipe: dict) -> dict:
             totals[nutrient] += food.per_100g.get(nutrient, 0.0) * share
         breakdown.append({
             "text": line,
+            "name": item["food"][:200],
             "food": food.description,
             "grams": round(item["grams"]),
             "kcal": round(food.per_100g.get("kcal", 0.0) * share),
@@ -307,7 +308,7 @@ def from_file(estimate) -> dict | None:
     if not isinstance(estimate, dict) or not isinstance(estimate.get("per_serving"), dict):
         return None
     items = estimate.get("items") if isinstance(estimate.get("items"), list) else []
-    items = [{"text": str(item.get("text") or "")[:500], "food": str(item.get("food") or "")[:200], "grams": number(item.get("grams")), "kcal": number(item.get("kcal"))}
+    items = [{"text": str(item.get("text") or "")[:500], "name": str(item.get("name") or "")[:200], "food": str(item.get("food") or "")[:200], "grams": number(item.get("grams")), "kcal": number(item.get("kcal"))}
              for item in items[:200] if isinstance(item, dict)]
     return {
         "per_serving": {name: number(estimate["per_serving"].get(name)) for name in ("kcal", "protein", "fat", "carbs", "fiber", "sugar", "sodium")},

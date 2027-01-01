@@ -45,21 +45,41 @@ def image_url(name: str | None) -> str | None:
 
 
 def marks(user_id: int) -> dict[int, dict]:
-    """This person's favourites, and how often they cooked each recipe."""
+    """This person's favourites, how often they cooked each recipe and the stars they gave it."""
     found: dict[int, dict] = {}
     for r in db.all_rows("SELECT recipe_id FROM recipe_marks WHERE user_id = ? AND favourite = 1", (user_id,)):
-        found[r["recipe_id"]] = {"favourite": True, "cooked": 0}
-    for r in db.all_rows("SELECT recipe_id, COUNT(*) AS n FROM recipe_cooked WHERE user_id = ? GROUP BY recipe_id", (user_id,)):
-        found.setdefault(r["recipe_id"], {"favourite": False})["cooked"] = r["n"]
+        found[r["recipe_id"]] = {"favourite": True, "cooked": 0, "stars": None}
+    for r in db.all_rows("SELECT recipe_id, COUNT(*) AS n, AVG(stars) AS stars FROM recipe_cooked WHERE user_id = ? GROUP BY recipe_id", (user_id,)):
+        found.setdefault(r["recipe_id"], {"favourite": False}).update(cooked=r["n"], stars=_average(r["stars"]))
     return found
+
+
+def _average(stars) -> float | None:
+    return None if stars is None else round(stars, 1)
+
+
+COOKS = 60  # of the times somebody cooked a recipe, the newest are shown
+
+
+def _cook(row) -> dict:
+    return {"id": row["id"], "cooked_at": row["cooked_at"], "stars": row["stars"], "photo": image_url(row["photo"])}
+
+
+def _with_cooks(mark: dict, rows) -> dict:
+    """[rows]: the times it was cooked, the newest first."""
+    given = [row["stars"] for row in rows if row["stars"]]
+    return {**mark, "cooked": len(rows), "last_cooked": rows[0]["cooked_at"], "cooks": [_cook(row) for row in rows[:COOKS]],
+            "stars": _average(sum(given) / len(given)) if given else None}
+
+
+_ALL_COOKS = "SELECT id, recipe_id, cooked_at, stars, photo FROM recipe_cooked WHERE user_id = ?"
 
 
 def my_marks(recipe_id: int, user_id: int) -> dict:
     mark = db.one("SELECT favourite, note FROM recipe_marks WHERE user_id = ? AND recipe_id = ?", (user_id, recipe_id))
-    cooked = db.one("SELECT COUNT(*) AS n, MAX(cooked_at) AS last FROM recipe_cooked WHERE user_id = ? AND recipe_id = ?",
-                    (user_id, recipe_id))
-    return {"favourite": bool(mark and mark["favourite"]), "my_note": mark["note"] if mark else "",
-            "cooked": cooked["n"], "last_cooked": cooked["last"]}
+    cooks = db.all_rows(f"{_ALL_COOKS} AND recipe_id = ? ORDER BY id DESC", (user_id, recipe_id))
+    found = {**NO_MARKS, "favourite": bool(mark and mark["favourite"]), "my_note": mark["note"] if mark else ""}
+    return _with_cooks(found, cooks) if cooks else found
 
 
 def all_my_marks(user_id: int) -> dict[int, dict]:
@@ -67,12 +87,28 @@ def all_my_marks(user_id: int) -> dict[int, dict]:
     found: dict[int, dict] = {}
     for r in db.all_rows("SELECT recipe_id, favourite, note FROM recipe_marks WHERE user_id = ?", (user_id,)):
         found[r["recipe_id"]] = {**NO_MARKS, "favourite": bool(r["favourite"]), "my_note": r["note"]}
-    for r in db.all_rows("SELECT recipe_id, COUNT(*) AS n, MAX(cooked_at) AS last FROM recipe_cooked WHERE user_id = ? GROUP BY recipe_id", (user_id,)):
-        found[r["recipe_id"]] = {**found.get(r["recipe_id"], NO_MARKS), "cooked": r["n"], "last_cooked": r["last"]}
+    cooks: dict[int, list] = {}
+    for r in db.all_rows(f"{_ALL_COOKS} ORDER BY id DESC", (user_id,)):
+        cooks.setdefault(r["recipe_id"], []).append(r)
+    for recipe_id, rows in cooks.items():
+        found[recipe_id] = _with_cooks(found.get(recipe_id, NO_MARKS), rows)
     return found
 
 
-NO_MARKS = {"favourite": False, "my_note": "", "cooked": 0, "last_cooked": None}
+NO_MARKS = {"favourite": False, "my_note": "", "cooked": 0, "last_cooked": None, "stars": None, "cooks": []}
+
+
+def image_used(name: str) -> bool:
+    """By a recipe, or as somebody's own photo of one they cooked."""
+    return db.one("SELECT 1 FROM recipes WHERE image = :name UNION ALL SELECT 1 FROM recipe_cooked WHERE photo = :name", {"name": name}) is not None
+
+
+def drop_images(names) -> int:
+    """Photos that were taken off something: the ones nothing uses any more are deleted. How many were."""
+    gone = [name for name in dict.fromkeys(names) if name and not image_used(name)]
+    for name in gone:
+        images.delete(name)
+    return len(gone)
 
 
 # what recipe_summary needs, so a list of thousands doesn't read every recipe's steps
@@ -94,6 +130,7 @@ def recipe_summary(row, mark: dict | None = None) -> dict:
         "created_at": row["created_at"],
         "favourite": bool(mark and mark["favourite"]),
         "cooked": mark["cooked"] if mark else 0,
+        "stars": mark["stars"] if mark else None,
     }
 
 
@@ -248,13 +285,14 @@ def insert_recipe(user_id: int, data: dict, image: str | None = None) -> int:
     with db.transaction():  # all of it, or nothing
         cursor = db.execute(
             "INSERT INTO recipes (id, owner_id, title, description, image, video, source_url, source_kind, author, servings, "
-            "yields_text, prep_minutes, cook_minutes, total_minutes, ingredients, steps, nutrition, notes, category, category_from, diets, diets_from, diets_ai, created_at, updated_at) "
+            "yields_text, prep_minutes, cook_minutes, total_minutes, ingredients, steps, nutrition, notes, category, category_from, diets, diets_from, diets_ai, diets_foods, created_at, updated_at) "
             f"VALUES ({db.next_id('recipes')}, :owner, :title, :description, :image, :video, :source_url, :source_kind, :author, :servings, :yields_text, "
-            ":prep_minutes, :cook_minutes, :total_minutes, :ingredients, :steps, :nutrition, :notes, :category, :category_from, :diets, :diets_from, :diets_ai, :stamp, :stamp)",
+            ":prep_minutes, :cook_minutes, :total_minutes, :ingredients, :steps, :nutrition, :notes, :category, :category_from, :diets, :diets_from, :diets_ai, :diets_foods, :stamp, :stamp)",
             {**values, "owner": user_id, "image": image, "video": video, "stamp": stamp,
              "category": kind, "category_from": how,
              "diets": json.dumps(diets.valid(data.get("diets")) if picked else []), "diets_from": "you" if picked else "",
-             "diets_ai": None if said is None else json.dumps(diets.valid(said))},
+             "diets_ai": None if said is None else json.dumps(diets.valid(said)),
+             "diets_foods": foods if isinstance(foods := data.get("diets_foods"), str) else None},  # a copy keeps what its lines are
         )
         diets.refresh(int(cursor.lastrowid))
         cloud.queue("images", image, user_id)
@@ -285,11 +323,9 @@ def update_recipe(recipe_id: int, data: dict) -> None:
 
 def delete_recipe(recipe_id: int) -> None:
     row = db.one("SELECT image, video FROM recipes WHERE id = ?", (recipe_id,))
+    cooked = [r["photo"] for r in db.all_rows("SELECT photo FROM recipe_cooked WHERE recipe_id = ? AND photo IS NOT NULL", (recipe_id,))]
     db.execute("DELETE FROM recipes WHERE id = ?", (recipe_id,))
-    if row and row["image"]:
-        still_used = db.one("SELECT 1 FROM recipes WHERE image = ?", (row["image"],))
-        if not still_used:
-            images.delete(row["image"])
+    drop_images([row["image"] if row else None, *cooked])
     if row and row["video"]:
         # a copy saved by someone else from a shared folder keeps playing the same file
         if not db.one("SELECT 1 FROM recipes WHERE video = ?", (row["video"],)):

@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
-from .. import about, ai, ai_providers, auth, cloud, db, images, logbook, logins, quota, settings, updates, videos
+from .. import about, ai, ai_providers, auth, cloud, db, images, logbook, logins, quota, settings, store, updates, usage, videos
 
 router = APIRouter(prefix="/api")
 log = logging.getLogger("dishstash.settings")
@@ -90,6 +90,20 @@ def users(user=Depends(auth.admin_user)):
     ]
 
 
+@router.get("/ai-usage")
+def ai_usage(days: int = 30, person: int | None = None, everyone: bool = False, user=Depends(auth.current_user)):
+    """How much AI you used, and on what. The admin can ask it of anybody, or of everyone together."""
+    if days not in usage.PERIODS:
+        raise HTTPException(400, "Ask for 7, 30 or 90 days.")
+    if (everyone or person not in (None, user["id"])) and not user["is_admin"]:
+        raise HTTPException(403, "Only the admin can see that.")
+    if everyone:
+        return usage.of_everyone(days)
+    if person is not None and db.one("SELECT 1 FROM users WHERE id = ?", (person,)) is None:
+        raise HTTPException(404, "That person isn't on this server.")
+    return usage.of_person(person or user["id"], days)
+
+
 class Limits(BaseModel):
     # empty: no limit
     ai_daily_limit: int | None = None
@@ -150,6 +164,9 @@ def delete_user(user_id: int, user=Depends(auth.admin_user)):
     if user_id == user["id"]:
         raise HTTPException(400, "You can't delete your own account.")
     files = db.all_rows("SELECT image, video FROM recipes WHERE owner_id = ?", (user_id,))
+    # the photos they took of what they cooked, and the ones others took of their recipes, which go with them
+    cooked = db.all_rows("SELECT photo FROM recipe_cooked WHERE photo IS NOT NULL AND (user_id = :uid OR recipe_id IN (SELECT id FROM recipes WHERE owner_id = :uid))",
+                         {"uid": user_id})
     # their own Google Drive, Dropbox or OneDrive: anything someone else still uses comes back here first
     try:
         cloud.release_store(f"user:{user_id}")
@@ -158,11 +175,8 @@ def delete_user(user_id: int, user=Depends(auth.admin_user)):
     gone = db.one("SELECT uid FROM users WHERE id = ?", (user_id,))
     db.execute("DELETE FROM users WHERE id = ?", (user_id,))
     logins.forget_all(gone["uid"] if gone else "")
-    removed = 0
+    removed = store.drop_images([*(row["image"] for row in files), *(row["photo"] for row in cooked)])
     for row in files:
-        if row["image"] and not db.one("SELECT 1 FROM recipes WHERE image = ?", (row["image"],)):
-            images.delete(row["image"])
-            removed += 1
         if row["video"] and not db.one("SELECT 1 FROM recipes WHERE video = ?", (row["video"],)):
             videos.delete(row["video"])
             removed += 1
@@ -411,9 +425,9 @@ def change_order(body: ProviderOrder, user=Depends(auth.current_user)):
 
 
 @router.get("/update")
-def update(user=Depends(auth.admin_user)):
+def update(now: bool = False, user=Depends(auth.admin_user)):
     """The newest Dishstash when it's later than this one, or ''. The app itself follows the server's version."""
-    return {"latest": updates.newer_than(os.environ.get("DISHSTASH_VERSION", "dev"))}
+    return updates.look(os.environ.get("DISHSTASH_VERSION", "dev"), now)
 
 
 @router.get("/logs")

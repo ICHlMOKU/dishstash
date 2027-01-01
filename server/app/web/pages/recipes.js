@@ -1,14 +1,13 @@
 // The first page, all recipes, folders by dish and diet: finding a recipe among a few or a thousand.
 import { html, useEffect, useMemo, useRef, useState } from '../lib.js';
-import { Button, Dialog, Empty, Glance, Icon, IconButton, PageHead, Photo, picture, Pill, Problem, RecipeGrid, Spinner, Words } from '../ui.js';
+import { Button, Dialog, Empty, Icon, IconButton, PageHead, Photo, picture, Pill, Problem, RecipeGrid, Spinner, Words } from '../ui.js';
 import { api, attempt, go, recipesChanged, session, useData } from '../store.js';
 import { CATEGORIES, DIETS, DIET_MEANINGS, DIET_WARNINGS } from '../logic/data.js';
 import { categoriesOf, count, dietsOf, minutesText, SOURCES } from '../logic/text.js';
-import { PantryWindow } from './pantry.js';
 import { openSave, JobStrip } from './save.js';
 import { ServerUpdate } from './news.js';
 
-const SORTS = { new: 'Newest first', old: 'Oldest first', az: 'A to Z', quick: 'Quickest first', cooked: 'Most cooked' };
+const SORTS = { new: 'Newest first', old: 'Oldest first', az: 'A to Z', quick: 'Quickest first', cooked: 'Most cooked', stars: 'Most stars' };
 const SHOWS = { favourite: ['heart', 'Favourites', (r) => r.favourite], video: ['circle-play', 'With video', (r) => r.has_video],
   quick: ['clock', '30 minutes or less', (r) => r.total_minutes > 0 && r.total_minutes <= 30] };
 const FEW = 8;
@@ -19,6 +18,7 @@ function sorted(recipes, sort) {
   if (sort === 'az') list.sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true }));
   if (sort === 'quick') list.sort((a, b) => (a.total_minutes || 1e9) - (b.total_minutes || 1e9));
   if (sort === 'cooked') list.sort((a, b) => b.cooked - a.cooked);
+  if (sort === 'stars') list.sort((a, b) => (b.stars ?? 0) - (a.stars ?? 0));
   return list;
 }
 
@@ -196,36 +196,4 @@ export function Sorted({ dish, diet }) {
       onClick=${() => setOther(other === id ? null : id)}>${(dish ? DIETS : CATEGORIES)[id]}</${Pill}>`)}</div>`}
     ${diet && mine.length > 0 && DIET_WARNINGS[diet] && html`<p class="caution">${DIET_WARNINGS[diet]}</p>`}
     ${shown.length ? html`<${More} recipes=${shown} />` : html`<${Empty} title=${`No ${name.toLowerCase()} recipes yet`}>${diet ? `What fits: ${DIET_MEANINGS[diet]}` : 'Recipes land here by themselves when you save them.'}</${Empty}>`}</div>`;
-}
-
-/** What can be cooked with what's in the kitchen. */
-export function AtHome() {
-  const [have, setHave] = useState(() => { try { return JSON.parse(sessionStorage.getItem('at-home')) ?? []; } catch { return []; } });
-  const [text, setText] = useState('');
-  const [found, setFound] = useState(null);
-  const [always, setAlways] = useState(false);
-  const keep = (next) => {
-    setHave(next);
-    sessionStorage.setItem('at-home', JSON.stringify(next));
-  };
-  useEffect(() => {
-    if (!have.length) { setFound(null); return; }
-    attempt(async () => setFound((await api.post('/api/recipes/cookable', { have })).recipes));
-  }, [have]);
-  const add = (event) => {
-    event.preventDefault();
-    const words = text.split(/,|\n|\band\b|;/i).map((word) => word.trim()).filter(Boolean);
-    if (words.length) keep([...new Set([...have, ...words])]);
-    setText('');
-  };
-  return html`<div class="page"><${PageHead} title="What's at home?" back="/" backLabel="Recipes" note="Type what you have, and see which of your recipes fit, fewest missing first." />
-    <form class="add-row" onSubmit=${add}><input value=${text} onInput=${(event) => setText(event.target.value)} placeholder="Chicken, rice, onions" aria-label="What you have at home" autofocus />
-      <${Button} kind="main" type="submit" onClick=${undefined}>Add</${Button}></form>
-    ${have.length > 0 && html`<div class="pills">${have.map((word) => html`<button type="button" class="pill" key=${word} onClick=${() => keep(have.filter((w) => w !== word))} aria-label=${`Remove ${word}`}><span>${word}</span><${Icon} name="x" size=${15} /></button>`)}</div>`}
-    ${found && (found.length ? html`<div class="rows">${found.map((recipe) => html`<a class="row" key=${recipe.id} href=${`/recipes/${recipe.id}`}><${Photo} src=${recipe.image} />
-        <span><${Words} as="strong">${recipe.title}</${Words}><small class=${recipe.missing.length ? '' : 'good'}>${recipe.missing.length ? `Missing ${recipe.missing.length}: ${recipe.missing.slice(0, 5).join(', ')}${recipe.missing.length > 5 ? '…' : ''}` : 'You have everything'}</small></span>
-        <${Glance} recipe=${recipe} /></a>`)}</div>` : html`<${Empty} icon="refrigerator" title="Nothing fits yet">Add a few more things you have.</${Empty}>`)}
-    ${!have.length && html`<${Empty} icon="refrigerator" title="Start with one ingredient">What you always have doesn't need to be typed.</${Empty}>`}
-    <p class="always-line"><button type="button" class="always" onClick=${() => setAlways(true)}><${Icon} name="house" size=${18} />Change what's always at home</button></p>
-    ${always && html`<${PantryWindow} onClose=${() => { setAlways(false); setHave((now) => [...now]); }} />`}</div>`;
 }

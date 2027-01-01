@@ -24,4 +24,4 @@ Tap a person (or ⋮ → **Set limits**). Leave a box empty for no limit. Nobody
 - **Storage in GB** (for example `1` or `0.5`). It counts their recipe videos and photos on the server and in the server's cloud storage, not what is kept in anyone's own Google Drive, Dropbox or OneDrive ([My storage](Storage#google-drive-dropbox-and-onedrive)). When it's full, new recipes are still saved, without their video, and the import says so.
 - **No limits** in the same sheet takes both limits off and turns **Can use my AI** back on.
 
-Under each person, People shows what they've used, for example **12 of 50 AI today · 320 MB of 1 GB**.
+Under each person, People shows what they've used, for example **12 of 50 AI today · 320 MB of 1 GB**. ⋮ → **AI usage** shows a person's days and what the AI was used for ([AI usage](Smart-import#ai-usage)).

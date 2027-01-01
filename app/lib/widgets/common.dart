@@ -4,6 +4,7 @@ import '../api/api.dart';
 import '../api/models.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
+import '../util/eating.dart';
 import '../util/format.dart';
 import '../util/kept_image.dart';
 
@@ -118,15 +119,17 @@ class RecipeCard extends StatelessWidget {
                     const SizedBox(height: 4),
                     SizedBox(
                       height: metaHeight,
-                      child: minutes.isEmpty
+                      child: minutes.isEmpty && recipe.stars == null
                           ? null
                           : Row(
                               children: [
-                                Icon(Icons.schedule_rounded, size: 14, color: scheme.onSurfaceVariant),
-                                const SizedBox(width: 4),
-                                Expanded(
-                                  child: Text(minutes, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall),
-                                ),
+                                if (minutes.isNotEmpty) ...[
+                                  Icon(Icons.schedule_rounded, size: 14, color: scheme.onSurfaceVariant),
+                                  const SizedBox(width: 4),
+                                  Flexible(child: Text(minutes, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall)),
+                                  const SizedBox(width: 10),
+                                ],
+                                if (recipe.stars != null) GivenStars(recipe.stars!),
                               ],
                             ),
                     ),
@@ -138,6 +141,23 @@ class RecipeCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The stars somebody gave a recipe, as one star and a number.
+class GivenStars extends StatelessWidget {
+  const GivenStars(this.stars, {super.key});
+
+  final double stars;
+
+  @override
+  Widget build(BuildContext context) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.star_rounded, size: 16, color: Palette.saffron, semanticLabel: 'Stars:'),
+          const SizedBox(width: 2),
+          Text(starsText(stars), style: Theme.of(context).textTheme.bodySmall),
+        ],
+      );
 }
 
 /// The mark on a photo that the recipe has its video. Where it came from is on the recipe itself.

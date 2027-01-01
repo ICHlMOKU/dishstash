@@ -21,6 +21,11 @@ class IncomingLink {
     final uri = Uri.tryParse(trimmed);
     if (uri == null || uri.pathSegments.isEmpty) return null;
     final kind = uri.host;
+    // the Home Screen widget's own: dishstash://open/recipe/12, open/plan and open/groceries
+    if (kind == 'open') {
+      final place = uri.pathSegments.join('/');
+      return RegExp(r'^(plan|groceries|recipe/\d{1,12})$').hasMatch(place) ? IncomingLink(kind, place, null) : null;
+    }
     if (kind != 'join' && kind != 'shared') return null;
     // only what a code looks like: it becomes part of an address on your server
     final code = uri.pathSegments.first;
@@ -30,11 +35,20 @@ class IncomingLink {
 }
 
 /// Handles something shared into the app once someone is signed in.
-/// [openGroceries] switches the home screen to a grocery list.
-Future<void> handleIncoming(BuildContext context, String text, void Function(int listId) openGroceries) async {
+/// [openGroceries] switches the home screen to a grocery list, [openPlan] to the meal plan.
+Future<void> handleIncoming(BuildContext context, String text, void Function(int? listId) openGroceries, void Function() openPlan) async {
   final state = AppScope.read(context);
   final link = IncomingLink.parse(text);
   try {
+    if (link?.kind == 'open') {
+      final place = link!.code;
+      if (place.startsWith('recipe/')) {
+        await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => RecipeScreen(recipeId: int.parse(place.substring(7)))));
+      } else {
+        place == 'plan' ? openPlan() : openGroceries(null);
+      }
+      return;
+    }
     if (link != null) {
       if (link.server != null && Api.normalizeServer(link.server!) != state.server) {
         showMessage(context, "That link is for someone else's Dishstash server, not the one you're signed in to.");

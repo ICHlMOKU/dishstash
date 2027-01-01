@@ -11,7 +11,7 @@ const ICON = { Home: 'house', 'Install-the-server': 'hard-drive', 'Install-the-a
   Cook: 'cooking-pot', 'Groceries-meal-plan-and-folders': 'shopping-basket', People: 'users', Storage: 'cloud', Backups: 'database', 'Logs-and-troubleshooting': 'scroll-text' };
 
 /** The page of the guide that belongs to a page of the settings, and what that page is called. */
-export const HELP = { device: ['Use-it-in-a-browser', 'This device'], files: ['Backups', 'Export and import'], 'smart-import': ['Smart-import', 'Smart import'], 'my-storage': ['Storage', 'My storage'],
+export const HELP = { device: ['Use-it-in-a-browser', 'This device'], files: ['Backups', 'Export and import'], 'smart-import': ['Smart-import', 'Smart import'], 'ai-usage': ['Smart-import', 'AI usage'], 'my-storage': ['Storage', 'My storage'],
   people: ['People', 'People'], 'server-storage': ['Storage', 'Server storage'], backups: ['Backups', 'Backups'], logs: ['Logs-and-troubleshooting', 'Logs'] };
 
 let kept = null; // read once

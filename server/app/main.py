@@ -22,7 +22,7 @@ from starlette.concurrency import run_in_threadpool
 
 from . import about, activity, auth, categories, cloud, db, drives, first_setup, limits, logbook, logins, media
 from . import backup, push, shopping, webpage
-from .routes import admin, auth_routes, backups, folders, groceries, imports, invites, plan, recipes, share, storage
+from .routes import admin, auth_routes, backups, folders, groceries, imports, invites, plan, printing, recipes, share, storage, widget
 from .routes import push as push_routes
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -171,7 +171,7 @@ class OneDatabase:
 app.add_middleware(OneDatabase)
 
 
-for module in (auth_routes, push_routes, invites, recipes, imports, folders, groceries, plan, admin, share, storage, backups):
+for module in (auth_routes, push_routes, invites, recipes, imports, folders, groceries, plan, printing, widget, admin, share, storage, backups):
     app.include_router(module.router)
 
 
@@ -269,8 +269,8 @@ def privacy():
         "admin or the person chose, to be read, translated or read aloud, or to answer a question about it.</li>"
         "<li>When cloud storage is connected, recipe photos and videos (and, for the server's storage, its backups) "
         "go to that storage.</li>"
-        "<li>To see whether there is a newer Dishstash, this server asks GitHub for the newest version when its admin opens Dishstash "
-        "(the admin can switch that off), and the Android app downloads its update from GitHub. Nothing about you is sent along.</li>"
+        "<li>To see whether there is a newer Dishstash, this server asks GitHub for the newest version when its admin's app or page wants "
+        "to know (the admin can switch that off), and the Android app downloads its update from GitHub. Nothing about you is sent along.</li>"
         "</ul>"
         "<p>Hands-free cooking uses the microphone only while it is switched on. The phone's or browser's own speech "
         "recognition does the listening (a browser may send the sound to its maker for that); Dishstash records nothing "

@@ -71,7 +71,7 @@ def test_mediterranean(lines, wanted):
 
 
 def test_an_unknown_ingredient_is_left_to_the_ai_but_never_against_a_known_one():
-    lines = ["500g chicken thighs", "1 onion", "2 tbsp gochujang"]
+    lines = ["500g chicken thighs", "1 onion", "2 tbsp zizzle paste"]
     assert fits(lines) == ([], "unclear")
     assert fits(lines, said=["vegetarian", "vegan", "carnivore", "low_carb", "dairy_free"]) == (["low_carb", "dairy_free"], "ai")
     assert fits(lines, said=[]) == ([], "ai")
@@ -80,7 +80,7 @@ def test_an_unknown_ingredient_is_left_to_the_ai_but_never_against_a_known_one()
 
 
 def test_the_nutrition_numbers_win_over_a_spoon_of_sugar():
-    stew = ["1kg beef", "2 onions", "1 tsp sugar"]
+    stew = ["1kg beef", "2 onions", "3 tbsp sugar"]
     assert "keto" not in fits(stew)[0]
     assert first(fits(stew, numbers(9, 1.5, 48))) == ["keto", "low_carb", "high_protein", "gluten_free", "dairy_free"]
     assert first(fits(["2kg onions", "100g butter"], numbers(38, 6, 5))) == ["vegetarian", "gluten_free"]  # onions add up
@@ -221,3 +221,134 @@ def test_older_ai_answers_are_asked_again_when_there_are_more_diets(clients, mon
     row = db.one("SELECT diets, diets_from FROM recipes WHERE id = ?", (recipe,))
     assert row["diets_from"] == "unclear" and "vegan" in json.loads(row["diets"])  # kept until there's a new answer
     assert settings.get("diets_known") == ",".join(diets.NAMES)
+
+
+# as saved on 31 Dec 2026: only "gluten free" and the like, although it is meat with one onion
+DONER = ["750 gr Rindfleisch aus der Keule", "550 gr Rinderhackfleisch", "54 g Salz", "20 g Paprika", "3 g Oregano", "2 g Pfeffer",
+         "2-4 g Kreuzkümmel", "1 Zwiebel"]
+IN_ENGLISH = ["750 gr beef from the leg", "550 gr ground beef", "54 g salt", "20 g paprika", "3 g oregano", "2 g pepper", "2-4 g cumin", "1 onion"]
+STEPS = ["Das Fleisch in dünne Scheiben schneiden und mit den Gewürzen mischen.", "Auf den Spieß stecken und für 2 Stunden grillen."]
+MEATY = {"keto_carnivore", "keto", "low_carb", "paleo", "gluten_free", "dairy_free"}
+
+
+def test_a_recipe_in_another_language_is_judged_by_what_it_is_in_english():
+    def judged(lines, meant, estimate=None):
+        return set(diets.work_out([{"text": line} for line in lines], estimate, [], "Döner", "kebab", dict(zip(lines, meant)))[0])
+
+    assert MEATY <= judged(DONER, IN_ENGLISH) and "carnivore" not in judged(DONER, IN_ENGLISH)
+    # the whole spit as one serving has more than 10 g of carbs, which is next to nothing of its calories
+    assert MEATY | {"high_protein"} <= judged(DONER, IN_ENGLISH, numbers(16, 5, 270, matched=8, total=8, kcal=2700))
+    # "Paprika" can be the vegetable, and five onions are more than a little
+    assert "keto_carnivore" not in judged(["500 g Rind", "3 rote Paprika"], ["500 g beef", "3 red bell peppers"])
+    assert "keto_carnivore" not in judged(["500 g Rind", "5 Zwiebeln"], ["500 g beef", "5 onions"])
+    assert "nut_free" not in judged(["500 g Rind", "50 g Haselnüsse"], ["500 g beef", "50 g hazelnuts"])
+    assert "keto" not in judged(["500 g Rind", "300 g Kartoffeln"], ["500 g beef", "300 g potatoes"])
+
+
+def test_the_translation_and_the_nutrition_say_what_the_ingredients_are(clients, monkeypatch):  # noqa: F811
+    owner, _ = clients
+    recipe = owner.post("/api/recipes", json={"title": "Döner", "category": "kebab", "ingredients": DONER, "steps": STEPS}).json()["id"]
+    db.execute("UPDATE recipes SET diets_ai = '[\"gluten_free\"]' WHERE id = ?", (recipe,))
+    diets.refresh(recipe)
+    assert owner.get(f"/api/recipes/{recipe}").json()["diets"] == ["gluten_free"]
+
+    lines = [*IN_ENGLISH, "Slice the meat.", "Grill it."]
+    monkeypatch.setattr(ai, "_chat", lambda *_, **__: {"title": "Doner", "description": "", "notes": "", "lines": [
+        {"number": i, "text": line} for i, line in enumerate(lines, start=1)]})
+    settings.put("ollama_url", "http://ollama.local:11434")
+    settings.put("ollama_model", "gemma3:4b")
+    try:
+        assert owner.post(f"/api/recipes/{recipe}/translate", json={"language": "en"}).status_code == 200
+    finally:
+        settings.put("ollama_url", "")
+        settings.put("ollama_model", "")
+    now = owner.get(f"/api/recipes/{recipe}").json()
+    assert MEATY <= set(now["diets"]) and now["diets_from"] == "rules"
+
+    db.execute("DELETE FROM recipe_translations WHERE recipe_id = ?", (recipe,))
+    names = ["beef leg raw", "ground beef raw", "table salt", "paprika powder", "oregano dried", "black pepper", "cumin seed", "onion raw"]
+    estimate = {**numbers(4, 1, 65, matched=6, total=8, kcal=675), "items": [{"text": t, "name": n, "food": ""} for t, n in zip(DONER, names)]}
+    db.execute("UPDATE recipes SET nutrition_estimate = ? WHERE id = ?", (json.dumps(estimate), recipe))
+    diets.refresh(recipe)
+    assert MEATY <= set(owner.get(f"/api/recipes/{recipe}").json()["diets"])
+
+
+def test_the_ai_is_asked_once_what_foreign_ingredients_are(clients, monkeypatch):  # noqa: F811
+    owner, _ = clients
+    recipe = owner.post("/api/recipes", json={"title": "Döner", "category": "kebab", "ingredients": DONER, "steps": STEPS}).json()["id"]
+    english = owner.post("/api/recipes", json={"title": "Stew", "category": "stew", "ingredients": ["500g beef", "2 tbsp zizzle paste", "1 onion"],
+                                               "steps": ["Heat the oil in a pot and add the beef.", "Mix with the salt and cook for 60 minutes."]}).json()["id"]
+    db.execute("UPDATE recipes SET diets_ai = '[]' WHERE id IN (?, ?)", (recipe, english))
+    asked = []
+
+    def answer(prompt, schema, timeout=0):
+        asked.append(prompt)
+        found = []
+        for line in prompt.split("RECIPES:")[1].splitlines():
+            if line.strip():
+                foods = [{"line": i, "english": said} for i, said in enumerate([said for said in IN_ENGLISH if "oregano" not in said and "paprika" not in said], start=1)]
+                found.append({"number": int(line.split(".")[0]), "category": "other", "diets": [], "foods": foods if "Zwiebel" in line else []})
+        return {"recipes": found}
+
+    monkeypatch.setattr(ai, "_chat", answer)
+    settings.put("ollama_url", "http://ollama.local:11434")
+    settings.put("ollama_model", "gemma3:4b")
+    try:
+        categories.sort_saved()
+        now = owner.get(f"/api/recipes/{recipe}").json()
+        assert MEATY <= set(now["diets"]) and now["diets_from"] == "rules"
+        assert owner.get(f"/api/recipes/{english}").json()["diets_from"] == "ai"  # in English there is nothing to say in English
+        line = next(line for p in asked for line in p.splitlines() if "Rinderhack" in line)
+        assert "IN ENGLISH: 1) 750 gr Rindfleisch aus der Keule 2)" in line and "20 g Paprika" not in line.split("IN ENGLISH: ")[1]
+        copy = owner.post(f"/api/recipes/{recipe}/copy").json()["id"]
+        assert MEATY <= set(owner.get(f"/api/recipes/{copy}").json()["diets"])
+        # an AI that leaves the foods out isn't asked about them at every start
+        db.execute("UPDATE recipes SET diets_foods = NULL WHERE id = ?", (recipe,))
+        monkeypatch.setattr(ai, "_chat", lambda prompt, *_, **__: asked.append(prompt) or {"recipes": [{"number": 1, "category": "other", "diets": ["gluten_free"]}]})
+        categories.sort_saved()
+        assert owner.get(f"/api/recipes/{recipe}").json()["diets_from"] == "ai"
+        asked.clear()
+        categories.sort_saved()
+        assert not any("Rinderhack" in p for p in asked)
+    finally:
+        settings.put("ollama_url", "")
+        settings.put("ollama_model", "")
+
+
+@pytest.mark.parametrize("line, kind", [
+    # seen 1 Jan 2027: with these two a kabob of beef and lamb wasn't keto
+    ("Juice of half a lemon", "p"), ("1 small Serrano or jalapeño, finely diced (optional)", "p"),
+    ("Juice and zest of 1 lime", "p"), ("200 ml orange juice", "c"), ("1 tin tomatoes with their juice", "p"), ("½ cup crème fraîche", "d"),
+    # one word of these is another food
+    ("2 beef tomatoes", "p"), ("200 g oyster mushrooms", "p"), ("2 celery ribs", "p"), ("100 g goat's cheese", "d"), ("6 quail eggs", "e"),
+    ("400 g butternut squash", "c"), ("1 spaghetti squash", "p"), ("100 g sugar snap peas", "p"), ("2 tbsp corn oil", "p"), ("corn, peanut or vegetable oil", "p"),
+    ("250 g cherry or grape tomatoes", "p"), ("2 tbsp cider or red wine vinegar", "p"), ("1 banana shallot", "p"), ("1 vanilla bean", ""), ("1 tuna steak", "f"),
+    ("1 can white kidney or cannellini beans", "c"), ("2 cups tapioca flour", "c"), ("1 tbsp malt vinegar", "gp"), ("1 corn-fed chicken", "m"), ("4 salmon fillets, pin bones removed", "f"),
+    ("100 g parmesan (or a vegetarian alternative)", "d"), ("1 red pepper, diced", "p"), ("1 tsp crushed red pepper", ""), ("2 bay leaves", ""), ("2 lemon soles", "f"),
+    # and these it didn't know
+    ("4 peaches", "p"), ("1 bunch radishes", "p"), ("2 red chillies", "p"), ("50 ml brandy", "p"), ("1 cup half-and-half", "d"), ("300 g pizza dough", "cg"), ("2 tbsp horseradish", "p"),
+    ("100 g arugula", "p"), ("500 g halibut", "f"), ("1 tsp caraway seeds", ""), ("2 heads bok choy", "p"), ("1 cup dried cranberries", "c"), ("200 g orzo", "cg"), ("4 rashers gammon", "m"),
+])
+def test_everyday_ingredients_are_what_they_are(line, kind):
+    assert diets.what_is(line) == kind
+
+
+KABOBS = ["1 lb 80/20 ground beef", "1/2 lb ground lamb", "A couple generous pinches of salt", "1 tbsp paprika", "2 tsp aleppo pepper or chili flakes", "1/2 tsp turmeric",
+          "1 tsp coriander powder", "4-6 garlic cloves, finely minced", "1 large handful fresh parsley", "1 small Serrano or jalapeño, finely diced (optional)",
+          "2 tbsp mayo", "4 tbsp sour cream", "1/2 tbsp sumac", "Juice of half a lemon"]
+
+
+def test_kabobs_with_a_garlic_sauce_are_keto():
+    assert {"keto_carnivore", "keto", "low_carb", "gluten_free"} <= set(fits(KABOBS)[0]) and fits(KABOBS)[1] == "rules"
+    assert not {"dairy_free", "egg_free"} & set(fits(KABOBS)[0])
+    # the chilli wasn't in the food table, which changes nothing about a pound and a half of meat
+    estimate = {**numbers(6, 2, 38, matched=12, total=14, kcal=575), "items": [
+        {"text": line, "food": "" if "Serrano" in line or "salt" in line else "x", "grams": 450 if "beef" in line else 10} for line in KABOBS]}
+    assert {"keto_carnivore", "keto", "high_protein"} <= set(fits(KABOBS, estimate)[0])
+
+
+def test_a_spoon_of_sugar_is_not_a_sweet_dish():
+    assert "keto" in fits(["500g beef", "1 tsp sugar"])[0]
+    assert "keto" not in fits(["500g beef", "2 tbsp honey"])[0] and "low_carb" in fits(["500g beef", "2 tbsp honey"])[0]
+    assert not {"keto", "low_carb"} & set(fits(["500g beef", "1/2 cup sugar"])[0])
+    assert not {"keto", "low_carb"} & set(fits(["500g beef", "2 potatoes"])[0])

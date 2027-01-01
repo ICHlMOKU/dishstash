@@ -9,7 +9,7 @@ import json
 import re
 from datetime import date, timedelta
 
-from . import db, store
+from . import at_home, db, store
 from .ingredients import to_grocery
 
 _NIGHT = re.compile(
@@ -91,10 +91,22 @@ def evenings(user_id: int, first: date, days: int) -> list[dict]:
         todo = of(row)
         if todo:
             by_day.setdefault(row["plan_day"], {})[row["title"]] = todo
+    going = at_home.evenings(user_id, first, days)
+    evenings_of = {(date.fromisoformat(day) - timedelta(days=1)).isoformat(): meals for day, meals in by_day.items()}
     out = []
-    for day, meals in by_day.items():
-        names = list(meals)
-        body = "\n".join(line for todo in meals.values() for line in todo) if len(names) == 1 else "\n".join(f"{name}: {' '.join(todo)}" for name, todo in meals.items())
-        out.append({"day": (date.fromisoformat(day) - timedelta(days=1)).isoformat(),
-                    "title": f"Tonight, for tomorrow: {names[0]}" if len(names) == 1 else "Tonight, for tomorrow's meals", "body": body[:600]})
+    for evening in sorted({*evenings_of, *going}):
+        meals, names = evenings_of.get(evening, {}), list(evenings_of.get(evening, {}))
+        title = f"Tonight, for tomorrow: {names[0]}" if len(names) == 1 else "Tonight, for tomorrow's meals"
+        lines = [line for todo in meals.values() for line in todo] if len(names) == 1 else [f"{name}: {' '.join(todo)}" for name, todo in meals.items()]
+        if evening in going:
+            foods, dish = going[evening]
+            use = f"{_and(foods)} {'goes' if len(foods) == 1 else 'go'} off tomorrow." + (f" {_short(dish, 80)} uses {'it' if len(foods) == 1 else 'them' if len(foods) == 2 else 'some of it'}." if dish else "")
+            title = title if meals else "Use it before it goes off"
+            lines.append(use[:1].upper() + use[1:])
+        out.append({"day": evening, "title": title, "body": "\n".join(lines)[:600]})
     return out
+
+
+def _and(names: list[str]) -> str:
+    shown = names if len(names) <= 4 else [*names[:3], f"{len(names) - 3} more"]
+    return shown[0] if len(shown) == 1 else f"{', '.join(shown[:-1])} and {shown[-1]}"

@@ -102,7 +102,7 @@ def everything() -> dict[str, list]:
     """All that is kept, but for what a refused request may change: when someone was last here, and an AI use that is taken
     and given back."""
     tables = [r[0] for r in db.conn().execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite%'")]
-    return {table: [tuple(row) for row in db.conn().execute(f"SELECT * FROM {table}")] for table in tables if table not in ("sessions", "ai_usage")}
+    return {table: [tuple(row) for row in db.conn().execute(f"SELECT * FROM {table}")] for table in tables if table not in ("sessions", "ai_usage", "ai_uses")}
 
 
 def test_no_value_breaks_the_server(app_module, house, offline, monkeypatch):

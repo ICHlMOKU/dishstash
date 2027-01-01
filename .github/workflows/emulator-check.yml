@@ -17,7 +17,7 @@ jobs:
           mkdir -p /tmp/out
           export SIGNING_PASSPHRASE=only-for-this-check DISHSTASH_KEYSTORE=/tmp/check.p12
           keytool -genkeypair -alias dishstash -keystore $DISHSTASH_KEYSTORE -storetype PKCS12 -storepass $SIGNING_PASSPHRASE -keypass $SIGNING_PASSPHRASE -keyalg RSA -keysize 2048 -validity 30 -dname CN=check
-          for n in 75 76; do flutter build apk --release --target-platform android-x64 --build-number $n --dart-define=APP_VERSION=1.$n.0; cp build/app/outputs/flutter-apk/app-release.apk /tmp/out/$n.apk; $(ls -d $ANDROID_HOME/build-tools/* | tail -1)/apksigner verify --print-certs /tmp/out/$n.apk; done
+          for n in 79; do flutter build apk --release --target-platform android-x64 --build-number $n --dart-define=APP_VERSION=1.44.0; cp build/app/outputs/flutter-apk/app-release.apk /tmp/out/$n.apk; $(ls -d $ANDROID_HOME/build-tools/* | tail -1)/apksigner verify --print-certs /tmp/out/$n.apk; done
       - uses: actions/upload-artifact@v4
         with: { name: apks, path: /tmp/out }
   phone:
@@ -28,6 +28,9 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
         with: { name: apks, path: /tmp/apks }
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12" }
+      - run: pip install -q -r server/requirements.txt
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
@@ -36,6 +39,8 @@ jobs:
           api-level: ${{ matrix.api }}
           target: google_apis
           arch: x86_64
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          profile: pixel_6
           script: bash .github/emulator-check.sh
       - if: always()
         uses: actions/upload-artifact@v4

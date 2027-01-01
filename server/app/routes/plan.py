@@ -7,7 +7,7 @@ from datetime import date, timedelta
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from .. import ahead, ai, ai_providers, auth, db, diets, quota, store, weekplan
+from .. import ahead, eating, ai, ai_providers, auth, db, diets, quota, store, weekplan
 from .groceries import add_recipe_to_list
 
 router = APIRouter(prefix="/api")
@@ -54,7 +54,7 @@ def get_plan(start: str, days: int = 7, user=Depends(auth.current_user)):
     days = max(1, min(days, 31))
     last = first + timedelta(days=days - 1)
     rows = db.all_rows(
-        "SELECT p.*, r.id AS shown, r.title, r.image, r.total_minutes, r.source_kind, r.ingredients, r.steps FROM meal_plan p "
+        "SELECT p.*, r.id AS shown, r.title, r.image, r.total_minutes, r.source_kind, r.ingredients, r.steps, r.nutrition, r.nutrition_estimate FROM meal_plan p "
         f"LEFT JOIN recipes r ON r.id = p.recipe_id AND {store.visible_recipe_sql()} "
         "WHERE p.user_id = :uid AND p.day BETWEEN :first AND :last ORDER BY p.day, p.created_at",
         {"uid": user["id"], "first": first.isoformat(), "last": last.isoformat()},
@@ -76,11 +76,25 @@ def get_plan(start: str, days: int = 7, user=Depends(auth.current_user)):
                     "image": store.image_url(r["image"]),
                     "total_minutes": r["total_minutes"],
                     "source_kind": r["source_kind"],
+                    "serving": eating.serving(r),  # what one serving has in it, when that's known
                 } if r["shown"] else None,
             }
             for r in rows
         ],
+        "target": eating.target(user["id"]),
     }
+
+
+class Target(BaseModel):
+    """What this person wants to eat in a day; nothing for what they don't count."""
+    kcal: int | None = Field(None, ge=500, le=10000)
+    protein: int | None = Field(None, ge=1, le=1000)
+    carbs: int | None = Field(None, ge=1, le=2000)
+
+
+@router.put("/me/target")
+def set_target(body: Target, user=Depends(auth.current_user)):
+    return eating.set_target(user["id"], body.model_dump())
 
 
 @router.get("/plan/evenings")
@@ -135,13 +149,13 @@ def plan_ideas(body: IdeasBody, user=Depends(auth.current_user)):
     """Meals for the open places of a week, from this person's own recipes. Nothing is planned yet."""
     meals = [(day, slot) for day in sorted({_day(d) for d in body.days}) for slot in SLOTS if slot in {_slot(s) for s in body.slots}]
     day = quota.today()
-    refusal = None if body.quick else quota.take_ai(user["id"], day)
+    refusal = None if body.quick else quota.take_ai(user["id"], day, "week")
     found = None
     try:
         found = _ideas_for(user["id"], body, meals, not body.quick and refusal is None)
     finally:
         if not body.quick and refusal is None and not (found and found["by_ai"]):
-            quota.give_back_ai(user["id"], day)
+            quota.give_back_ai(user["id"], day, "week")
     if refusal and not body.quick:
         found["notes"].append(f"Planned without AI. {refusal}")
     return found

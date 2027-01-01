@@ -2,6 +2,7 @@
 import { html, useEffect, useLayoutEffect, useRef, useState } from './lib.js';
 import { ICONS } from './icons.js';
 import { attempt, go, toast } from './store.js';
+import { starsText } from './logic/eating.js';
 import { direction, minutesText } from './logic/text.js';
 
 const base = new URL('.', import.meta.url).pathname;
@@ -135,9 +136,10 @@ export const Words = ({ as = 'span', children, ...rest }) => {
 };
 
 /** What to know at a glance under a recipe's name. */
-export const Glance = ({ recipe }) => (recipe.total_minutes || recipe.has_video || recipe.favourite) ? html`<span class="glance">
+export const Glance = ({ recipe }) => (recipe.total_minutes || recipe.has_video || recipe.favourite || recipe.stars) ? html`<span class="glance">
   ${minutesText(recipe.total_minutes) && html`<span>${minutesText(recipe.total_minutes)}</span>`}
   ${recipe.has_video && html`<${Icon} name="circle-play" size=${16} /><span class="sr">With video</span>`}
+  ${recipe.stars && html`<span class="given"><${Icon} name="star" size=${15} />${starsText(recipe.stars)}<span class="sr"> of 5 stars</span></span>`}
   ${recipe.favourite && html`<${Icon} name="heart" size=${15} class="loved" /><span class="sr">Favourite</span>`}</span>` : null;
 
 export const RecipeCard = ({ recipe, extra }) => html`<article class="card">

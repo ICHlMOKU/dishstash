@@ -2,7 +2,8 @@
 import { html, render, useEffect, useState } from './lib.js';
 import { Button, Empty, Icon, Spinner, Toast } from './ui.js';
 import { api, go, loadSession, place, recipesChanged, Refused, remember, say, session, shared } from './store.js';
-import { AllRecipes, AtHome, Home, Sorted } from './pages/recipes.js';
+import { AtHome } from './pages/athome.js';
+import { AllRecipes, Home, Sorted } from './pages/recipes.js';
 import { Recipe } from './pages/recipe.js';
 import { Cook } from './pages/cook.js';
 import { Edit } from './pages/edit.js';

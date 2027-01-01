@@ -3,6 +3,71 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.44.0] - 2027-01-02
+
+Update the server first; the app then offers the same version by itself.
+
+### Added
+- **Home Screen widget:** tonight's dinner and your grocery list. Settings → This phone → **Home Screen widget**.
+- **Nutrition for your day and week:** the meal plan adds up calories, protein and net carbs, with your own target.
+- **Use it before it goes off:** tap a food under **What's at home?** and give it a date. Recipes that use it come first, and the
+  reminder the evening before tells you, with a recipe to use it in.
+- **Stars and your own photos** each time you cook something, and **Most stars** as an order.
+- **Print or save as PDF:** a recipe as you see it, or a whole folder as a cookbook.
+- **Cooking steps on your watch**, with **Next** and the step's timer, on any Wear OS watch. Nothing to install on it.
+- **"Recipe on my website", "link in bio":** Dishstash looks on the creator's website for the dish and takes the full recipe from there,
+  with the video.
+
+### Changed
+- What's at home is kept with your account, so the phone and the browser have the same list.
+
+### Fixed
+- **Diets know far more ingredients**, checked with 88,000 lines from real recipes. "Juice of half a lemon" counted as sugary juice and
+  "serrano or jalapeño" wasn't known, so some recipes weren't keto that are. All saved recipes are sorted again after the update.
+- A teaspoon or two of sugar or flour in a whole dish no longer rules out keto.
+
+## [1.43.0] - 2027-01-01
+
+Update the server first; the app then offers the same version by itself.
+
+### Added
+- **AI usage**, in Settings in the app and on the web page: how much AI you used in 7, 30 or 90 days, day by day, what it went on
+  (reading recipes, nutrition, translations and more), which AI answered and how many tokens it took. With a daily limit you see
+  what is left today: the bowl empties as you go.
+- **The admin** sees the same for everyone together and for each person; also from **People** → ⋮ → **AI usage**.
+
+Days from before this version show how much was used, not yet on what.
+
+## [1.42.0] - 2027-01-01
+
+Update the server first; the app then offers the same version by itself.
+
+### Added
+- **Settings → Updates:** which version this phone and your server have, a **Check for updates** button, and what happens when your
+  server has a new one: **Tell me**, **Download on Wi-Fi, then ask**, or **Install automatically**.
+- **A notification when there is an update**, also when Dishstash is closed: the phone asks your server a few times a day. The admin is
+  also told when there is a newer version than the server has. Each comes once and without a sound; **Check automatically** turns it off.
+- **Show what's new after an update** can be switched off.
+- The phone's log says what each look for an update found.
+
+### Changed
+- The switch **Update by itself** is now **Install automatically** under Settings → Updates. If it was on, it stays on.
+- The admin hears of a new version half an hour after it came out, no longer an hour.
+
+### Fixed
+- A short look at a video was marked as a problem in the log ("5 s of video took 5 s"), and so was the server noting it down.
+- The version at the top of the GitHub page could be an old one.
+
+## [1.41.1] - 2027-01-01
+
+Update the server first; the app then offers the same version by itself.
+
+### Fixed
+- **Diets of recipes in another language.** Dishstash knew its foods in English and left a German or Spanish recipe to the AI's guess, so
+  a doner of beef, spices and one onion wasn't keto. It now goes by what each ingredient is in English, and works out your saved recipes
+  again when the server starts. Diets you picked yourself stay.
+- A big recipe counted as one serving is no longer refused as keto when its carbs are next to nothing beside the meat.
+
 ## [1.41.0] - 2026-12-31
 
 Update the server first. This version of the app has to be installed by hand once more; from then on it can update itself.

@@ -179,8 +179,9 @@ SCHEMA = {
     "type": "object",
     "properties": {"recipes": {"type": "array", "items": {
         "type": "object",
-        "properties": {"number": {"type": "integer"}, "category": FIELD, "diets": diets.FIELD},
-        "required": ["number", "category", "diets"],
+        "properties": {"number": {"type": "integer"}, "category": FIELD, "diets": diets.FIELD, "foods": {"type": "array", "items": {
+            "type": "object", "properties": {"line": {"type": "integer"}, "english": {"type": "string"}}, "required": ["line", "english"]}}},
+        "required": ["number", "category", "diets", "foods"],
     }}},
     "required": ["recipes"],
 }
@@ -190,22 +191,39 @@ PROMPT = """Sort these recipes by the kind of dish, and say which diets each one
 each number give:
 {category}
 {diets}
+- foods: only for a recipe with "IN ENGLISH:" after it: for each line numbered there its number, and the \
+line in plain English with its amount, naming the food itself ("750 g beef leg", "1 red bell pepper", "2 tsp paprika powder"). \
+For the others an empty list.
 
 RECIPES:
 {recipes}
 """
 AT_ONCE = 20
+FOODS_AT_ONCE = 80  # lines to put in English in one answer, which can only be so long
 _UNCLEAR = "(category_from = 'guess' OR diets_from = 'unclear')"
 
 
 def ask(rows) -> int:
     """Asks the AI about these recipes and keeps its answers. How many it answered."""
+    done, some, much = 0, [], 0
+    for row in rows:
+        # said in English, the ingredients of a recipe in another language say which diets it fits
+        foods = [] if row["diets_from"] == "you" else diets.unknown(row)[:FOODS_AT_ONCE]
+        if some and foods and much + len(foods) > FOODS_AT_ONCE:
+            done, some, much = done + _ask(some), [], 0
+        some.append((row, foods))
+        much += len(foods)
+    return done + (_ask(some) if some else 0)
+
+
+def _ask(asked: list[tuple]) -> int:
     from . import ai  # which itself asks for a category with every new recipe
 
-    lines = []
-    for number, row in enumerate(rows, start=1):
+    rows, lines = [row for row, _ in asked], []
+    for number, (row, strange) in enumerate(asked, start=1):
         foods = "; ".join(str(i.get("text", ""))[:70] for i in json.loads(row["ingredients"] or "[]")[:40])
-        lines.append(f"{number}. {row['title'][:120]} ({foods})")
+        to_say = " IN ENGLISH: " + " ".join(f"{i}) {' '.join(line.split())[:100]}" for i, line in enumerate(strange, start=1)) if strange else ""
+        lines.append(f"{number}. {row['title'][:120]} ({foods}){to_say}")
     data = ai._chat(PROMPT.format(category=RULE, diets=diets.RULE, recipes="\n".join(lines)), SCHEMA, timeout=180.0)
     done = 0
     for item in data.get("recipes") or []:
@@ -221,11 +239,25 @@ def ask(rows) -> int:
             changed += db.execute("UPDATE recipes SET category = ?, category_from = 'ai' WHERE id = ? AND uid = ? AND category_from = 'guess'",
                                   (kind, recipe_id, uid)).rowcount
         if isinstance(fits, list):
-            changed += db.execute("UPDATE recipes SET diets_ai = ? WHERE id = ? AND uid = ? AND diets_from = 'unclear' AND ingredients = ?",
-                                  (json.dumps(diets.valid(fits)), recipe_id, uid, rows[number - 1]["ingredients"])).rowcount
+            foods = _foods(item.get("foods"), asked[number - 1][1])
+            changed += db.execute("UPDATE recipes SET diets_ai = ?, diets_foods = coalesce(?, diets_foods) WHERE id = ? AND uid = ? AND diets_from = 'unclear' AND ingredients = ?",
+                                  (json.dumps(diets.valid(fits)), foods, recipe_id, uid, rows[number - 1]["ingredients"])).rowcount
         diets.refresh(recipe_id)  # the kind of dish has a say in its diets too
         done += bool(changed)
     return done
+
+
+def _foods(said, lines: list[str]) -> str | None:
+    """What each of these lines is in English; empty for one the AI left out, so it isn't asked about again and again."""
+    found = dict.fromkeys(lines, "")
+    for item in said if isinstance(said, list) else []:
+        try:
+            number, text = int(item.get("line")), " ".join(str(item.get("english") or "").split())
+        except (TypeError, ValueError, AttributeError):
+            continue
+        if 1 <= number <= len(lines):
+            found[lines[number - 1]] = text[:200]
+    return json.dumps(found, ensure_ascii=False) if lines else None
 
 
 def sort_saved() -> None:
@@ -256,7 +288,7 @@ def sort_saved() -> None:
 
 def ask_about(recipe_id: int) -> bool:
     """A recipe just saved that its title and ingredients left unclear: the AI has a look, when there is one."""
-    row = db.one(f"SELECT id, uid, title, ingredients FROM recipes WHERE id = ? AND {_UNCLEAR}", (recipe_id,))
+    row = db.one(f"SELECT * FROM recipes WHERE id = ? AND {_UNCLEAR}", (recipe_id,))
     if row is None or not ai_providers.active() or not quota.ai_ok():
         return False
     try:
@@ -271,17 +303,17 @@ def _ask_for(user_id: int) -> None:
     last = 0  # each recipe is asked about once: one the AI leaves out isn't asked about again and again
     with ai_providers.acting_for(user_id):
         while ai_providers.active():
-            rows = db.all_rows(f"SELECT id, uid, title, ingredients FROM recipes WHERE owner_id = ? AND id > ? AND {_UNCLEAR} "
+            rows = db.all_rows(f"SELECT * FROM recipes WHERE owner_id = ? AND id > ? AND {_UNCLEAR} "
                                "ORDER BY id LIMIT ?", (user_id, last, AT_ONCE))
             if not rows:
                 return
             last, day = rows[-1]["id"], quota.today()
-            if quota.take_ai(user_id, day):
+            if quota.take_ai(user_id, day, "sorting"):
                 return
             try:
                 done = ask(rows)
             except BaseException as exc:
-                quota.give_back_ai(user_id, day)
+                quota.give_back_ai(user_id, day, "sorting")
                 if not isinstance(exc, ai_providers.AIUnavailable):
                     raise
                 log.warning("Couldn't ask an AI about %s unclear recipes; they stay as they are for now: %s", len(rows), exc)

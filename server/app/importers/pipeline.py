@@ -8,7 +8,7 @@ import re
 from .. import adverts, ai, ai_providers, cancel, logbook, misheard, quota, screen, settings, videos
 from ..parts import DONE_HEADING, SPOKEN_HEADING, WRITTEN_HEADING
 from ..text_parser import find_urls, has_recipe, parse_text
-from . import ImportFailed, ocr, social, web
+from . import creator_site, ImportFailed, ocr, social, web
 
 log = logging.getLogger("dishstash.import")
 
@@ -172,6 +172,15 @@ def _look(video, caption: str, spoken: str) -> str:
     return "\n\n".join(f"{heading}\n" + "\n".join(lines) for heading, lines in ((WRITTEN_HEADING, written), (DONE_HEADING, done)) if lines)
 
 
+def _of_post(recipe: dict, post: social.Post, platform: str, page: str) -> dict:
+    """A recipe from a website, kept as the post's: with its video, its creator, and where it was written."""
+    recipe.update(source_url=post.url, source_kind=platform)
+    recipe["author"] = post.author or recipe.get("author", "")
+    recipe["image_url"] = recipe.get("image_url") or post.image_url
+    recipe["notes"] = "\n".join(part for part in (recipe.get("notes"), f"Full recipe from {page}") if part)
+    return recipe
+
+
 def _read_social(post: social.Post, platform: str, video: str | None) -> dict:
     platform_name = PLATFORM_NAMES.get(platform, platform.title())
     caption = post.caption or ""
@@ -193,14 +202,15 @@ def _read_social(post: social.Post, platform: str, video: str | None) -> dict:
         except ImportFailed:
             continue
         if linked and linked.get("ingredients"):
-            linked.update(source_url=post.url, source_kind=platform)
-            linked["author"] = post.author or linked.get("author", "")
-            if not linked.get("image_url"):
-                linked["image_url"] = post.image_url
-            linked["notes"] = (linked.get("notes") or "") + (
-                f"\nFull recipe from {final_url}" if linked.get("notes") else f"Full recipe from {final_url}"
-            )
-            return linked
+            return _of_post(linked, post, platform, final_url)
+
+    # "Recipe on my website", "link in bio": it's looked for there before anybody has to listen to the video
+    elsewhere = not (quick and has_recipe(quick)) and creator_site.points(caption)
+    dish = creator_site.dish_in(caption)
+    if elsewhere and dish:
+        found = creator_site.find(post, [dish], caption)
+        if found:
+            return _of_post(found, post, platform, found.pop("page"))
 
     text = caption
     spoken = seen = ""
@@ -222,6 +232,12 @@ def _read_social(post: social.Post, platform: str, video: str | None) -> dict:
 
     title_hint = post.title if platform in ("youtube", "pinterest") and post.title else None
     recipe = _structure(text, hint=f"This is a {platform_name} post by {post.author}." if post.author else "", title_hint=title_hint)
+    # the caption's first words weren't the dish's name, or only the talk says where the recipe is: now its name is known
+    named = (recipe or {}).get("title") or ""
+    if named and named != dish and (elsewhere or (not (quick and has_recipe(quick)) and creator_site.points(spoken))):
+        found = creator_site.find(post, [named], caption)
+        if found:
+            return _of_post(found, post, platform, found.pop("page"))
     if _empty(recipe):
         raise ImportFailed(
             f"That {platform_name} post doesn't include the recipe in its caption"

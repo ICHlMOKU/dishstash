@@ -5,10 +5,12 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
+import '../util/eating.dart';
 import '../util/evening.dart';
 import '../util/format.dart';
 import '../util/pantry.dart';
 import '../widgets/common.dart';
+import '../widgets/day_target.dart';
 import '../widgets/evening_sheet.dart';
 import '../widgets/plan_day_picker.dart';
 import 'plan_week_screen.dart';
@@ -26,6 +28,7 @@ class PlanTab extends StatefulWidget {
 class _PlanTabState extends State<PlanTab> {
   DateTime _week = startOfWeek(DateTime.now());
   List<PlanEntry>? _entries;
+  DayTarget _target = const DayTarget();
   String? _error;
   int _loadedVersion = -1;
 
@@ -47,6 +50,7 @@ class _PlanTabState extends State<PlanTab> {
       if (!mounted) return;
       setState(() {
         _entries = listOf((data as Map)['entries'], PlanEntry.fromJson);
+        _target = DayTarget.fromJson(data['target']);
         _error = null;
       });
       unawaited(EveningReminder.instance.refresh(AppScope.read(context).api)); // the plan may have changed
@@ -191,6 +195,11 @@ class _PlanTabState extends State<PlanTab> {
     }
   }
 
+  Future<void> _aim() async {
+    final target = await editTarget(context, _target);
+    if (target != null && mounted) setState(() => _target = target);
+  }
+
   Future<void> _planWeek() async {
     final planned = await Navigator.of(context).push<int>(MaterialPageRoute(builder: (_) => PlanWeekScreen(week: _week)));
     if (planned == null || !mounted) return;
@@ -301,6 +310,14 @@ class _PlanTabState extends State<PlanTab> {
                         label: const Text('Plan my week'),
                       ),
                     ),
+                    WeekSum(
+                      days: [
+                        for (var i = 0; i < 7; i++)
+                          dayTotal(entries.where((e) => e.day == dayKey(DateTime(_week.year, _week.month, _week.day + i)))),
+                      ],
+                      target: _target,
+                      onTarget: _aim,
+                    ),
                     for (var i = 0; i < 7; i++) _day(theme, _week.add(Duration(days: i)), today, entries),
                   ],
                 ),
@@ -406,6 +423,7 @@ class _PlanTabState extends State<PlanTab> {
                 ),
               ),
             ),
+          DaySum(total: dayTotal(dayEntries), target: _target),
         ],
       ),
     );

@@ -9,6 +9,7 @@ import '../util/units.dart';
 import '../widgets/common.dart';
 import '../widgets/evening_sheet.dart';
 import '../widgets/pantry_sheet.dart';
+import '../widgets/phone_tiles.dart';
 import 'about_screen.dart';
 import 'backups_screen.dart';
 import 'guide_screen.dart';
@@ -19,6 +20,7 @@ import 'people_screen.dart';
 import 'smart_import_screen.dart';
 import 'storage_screen.dart';
 import 'updates_screen.dart';
+import 'usage_screen.dart';
 
 /// Your account, the server, and (for the admin) smart import and people.
 class SettingsScreen extends StatelessWidget {
@@ -237,6 +239,7 @@ class SettingsScreen extends StatelessWidget {
             subtitle: const Text('Keep your videos and photos in your own Google Drive, Dropbox or OneDrive'),
             onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const MyStorageScreen())),
           ),
+          const PhoneTiles(),
           const _Heading('Server'),
           ListTile(
             leading: const Icon(Icons.dns_outlined),
@@ -253,6 +256,13 @@ class SettingsScreen extends StatelessWidget {
                 ? (state.aiEnabled ? 'On. Choose which AIs read your recipes, and who may use them.' : 'Off. Turn on an AI to read messy captions and spoken videos.')
                 : (state.aiEnabled ? "On. Use the server's AI or your own keys." : "Off. Use the server's AI or add your own keys.")),
             onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SmartImportScreen())),
+          ),
+          ListTile(
+            key: const ValueKey('ai-usage'),
+            leading: const Icon(Icons.bar_chart_rounded),
+            title: const Text('AI usage'),
+            subtitle: Text(user?.isAdmin == true ? 'How much AI everyone used, and on what' : 'How much AI you used, on what, and what is left today'),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const UsageScreen())),
           ),
           if (user?.isAdmin == true) ...[
             const _Heading('Admin'),

@@ -1,7 +1,7 @@
 // The admin's people and backups.
 import { html, useRef, useState } from '../lib.js';
 import { Button, Confirm, Dialog, Field, Icon, Menu, Problem, Spinner, Switch } from '../ui.js';
-import { api, attempt, forget, loadSession, recipesChanged, say, useData } from '../store.js';
+import { api, attempt, forget, go, loadSession, recipesChanged, say, useData } from '../store.js';
 import { count } from '../logic/text.js';
 import { Avatar } from './people.js';
 import { Bar, sendFile } from './settings.js';
@@ -20,7 +20,7 @@ export function ServerPeople() {
   const [what, person] = open ?? [];
   return html`<section><p class="hint">People can also join with an invite link to a folder or grocery list you share.</p><${Button} kind="main" icon="user-plus" onClick=${() => setOpen(['add'])}>Add a person</${Button}>
       <div class="people tall">${data.map((p) => html`<div key=${p.id}><${Avatar} name=${p.display_name} size=${44} /><span><strong>${p.display_name}${p.is_you ? ' (you)' : ''}</strong><small>${p.username}${p.is_admin ? ', admin' : ''}, ${count(p.recipe_count, 'recipe')}</small><small>${usage(p)}</small></span>
-        ${!p.is_you && html`<${Menu} label=${`Change ${p.display_name}`} items=${[!p.is_admin && { icon: 'sliders-horizontal', label: 'Limits', run: () => setOpen(['limits', p]) }, { icon: 'key-round', label: 'Set a new password', run: () => setOpen(['password', p]) }, null, { icon: 'trash-2', label: 'Delete account', danger: true, run: () => setOpen(['delete', p]) }]} />`}</div>`)}</div></section>
+        ${!p.is_you && html`<${Menu} label=${`Change ${p.display_name}`} items=${[{ icon: 'chart-column', label: 'AI usage', run: () => go(`/settings/ai-usage?person=${p.id}`) }, !p.is_admin && { icon: 'sliders-horizontal', label: 'Limits', run: () => setOpen(['limits', p]) }, { icon: 'key-round', label: 'Set a new password', run: () => setOpen(['password', p]) }, null, { icon: 'trash-2', label: 'Delete account', danger: true, run: () => setOpen(['delete', p]) }]} />`}</div>`)}</div></section>
     ${what === 'add' && html`<${AddPerson} onClose=${close} onDone=${load} />`}${what === 'limits' && html`<${Limits} person=${person} onClose=${close} onDone=${load} />`}${what === 'password' && html`<${NewPassword} person=${person} onClose=${close} />`}
     ${what === 'delete' && html`<${Confirm} title=${`Delete ${person.display_name}?`} action="Delete account" onClose=${close} onConfirm=${async () => { await api.delete(`/api/users/${person.id}`); load(); }}>Their account, recipes, folders and lists are deleted for good.</${Confirm}>`}`;
 }
