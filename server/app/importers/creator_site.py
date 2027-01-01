@@ -10,6 +10,8 @@ import html as html_lib
 import json
 import logging
 import re
+import threading
+import time
 import unicodedata
 from http.cookiejar import LoadError, MozillaCookieJar
 from urllib.parse import quote, urljoin, urlparse
@@ -17,12 +19,14 @@ from urllib.parse import quote, urljoin, urlparse
 import httpx
 from bs4 import BeautifulSoup
 
-from .. import logbook, logins, net
+from .. import cancel, logbook, logins, net
 from . import ImportFailed, social, web
 
 log = logging.getLogger("dishstash.creator_site")
 
 MAX_BYTES = 6 * 1024 * 1024
+LONGEST = 45  # seconds, for all of it: then the video is read as usual
+_looking = threading.local()
 # "full recipe on my website", "link in bio", "recipe is on the blog", "grab it at the link in my profile"
 _POINTS = re.compile(
     r"\b(?:link|recipe|details|ingredients|measurements)\b[^.!?\n]{0,60}\b(?:in|on|at|from|via)\b[^.!?\n]{0,20}\b(?:bio|profile|website|web ?site|blog|site|page|link ?tree)\b"
@@ -84,7 +88,10 @@ def dish_in(caption: str) -> str:
 
 
 def _get(client: httpx.Client, url: str, headers: dict | None = None) -> tuple[str, str]:
-    """The address it ended up at and its text; empty when there's none."""
+    """The address it ended up at and its text; empty when there's none, or no time left for it."""
+    cancel.check()
+    if time.monotonic() > getattr(_looking, "until", float("inf")):
+        return url, ""
     try:
         net.check_url(url)
         with client.stream("GET", url, headers=headers) as response:
@@ -188,6 +195,7 @@ def find(post: social.Post, wanted: list[str], text: str = "") -> dict | None:
     wanted = [name for name in dict.fromkeys(wanted) if _words(name)][:3]
     if not wanted:
         return None
+    _looking.until = time.monotonic() + LONGEST
     with logbook.timed("looking on the creator's website"):
         sites = sites_in(text or post.caption) or profile_links(post.platform, post.author)
         log.info("The recipe may be on the creator's website: %s", ", ".join(urlparse(site).hostname or "" for site in sites) or "none found in the caption or on their profile")
