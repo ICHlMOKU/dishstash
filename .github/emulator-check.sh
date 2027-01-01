@@ -23,7 +23,7 @@ adb shell am start -n $P/.MainActivity >/dev/null; sleep 12; adb shell am force-
 D=/data/user/0/$P; O=$(adb shell stat -c %u $D | tr -d '\r')
 adb push /tmp/prefs.xml $D/shared_prefs/FlutterSharedPreferences.xml >/dev/null; adb shell "chown -R $O:$O $D/shared_prefs; restorecon -R $D"
 adb shell am start -n $P/.MainActivity >/dev/null; sleep 14; dump >/dev/null; sleep 2; shot 1_home; tap "Wait" 3; tap "Got it" 3; shot 1b_home
-echo "== widget"; tap "Settings" 4; adb shell input swipe 500 1500 500 500 400; sleep 2; shot 2_settings; tap "Home Screen widget" 5; shot 3_add; dump | grep -o 'text="[^"]*"' | sort -u | head; tap "Add to home" 4; tap "Add automatically" 4
+echo "== widget"; adb shell input tap 972 212; sleep 4; adb shell input swipe 500 1600 500 700 600; sleep 3; shot 2_settings; tap "Home Screen widget" 5; shot 3_add; dump | grep -o 'text="[^"]*"' | sort -u | head; tap "Add to home" 4; tap "Add automatically" 4
 adb shell input keyevent HOME; sleep 6; shot 4_widget; adb shell input swipe 900 1000 100 1000 300; sleep 3; shot 4b_widget
 adb shell dumpsys appwidget | grep -i dishstash | head -5
 echo "== the list changes, the app is opened and left"
@@ -31,7 +31,7 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/
 adb shell am start -n $P/.MainActivity >/dev/null; sleep 5; adb shell input keyevent HOME; sleep 7; shot 5_widget
 dump | grep -o 'text="[^"]*"' | sort -u | head -40
 adb shell cmd uimode night yes; sleep 5; shot 5b_dark; adb shell cmd uimode night no
-echo "== sign out empties it"; adb shell am start -n $P/.MainActivity >/dev/null; sleep 4; tap "Settings" 4; tap "Sign out" 3; tap "Sign out" 5; shot 6_out; adb shell input keyevent HOME; sleep 6; shot 7_signed_out
+echo "== sign out empties it"; adb shell am start -n $P/.MainActivity >/dev/null; sleep 4; adb shell input tap 972 212; sleep 4; tap "Sign out" 3; tap "Sign out" 5; shot 6_out; adb shell input keyevent HOME; sleep 6; shot 7_signed_out
 adb logcat -d | grep -A14 "FATAL EXCEPTION" | head -60
 echo "== end"
 python3 -m pip install -q pillow; python3 - <<'PY'
