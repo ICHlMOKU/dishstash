@@ -148,3 +148,11 @@ def test_subtitles_a_word_at_a_time_are_no_recipe():
     assert screen.without_subtitles(["garlic", "onion", "salt", "enjoy"]) == ["garlic", "onion", "salt", "enjoy"]
     assert ai._notes("one\nmore\nhouse\nhusband\nevery\nIt freezes perfectly.") == "It freezes perfectly."
     assert ai._notes("Delicious!\nFreezes well.") == "Delicious!\nFreezes well."
+
+
+def test_a_site_that_trips_it_up_costs_nothing(pearl, monkeypatch):
+    def broken(*_):
+        raise RuntimeError("something nobody thought of")
+    monkeypatch.setattr(creator_site, "_sites", broken)
+    monkeypatch.setattr(social, "transcribe", lambda path: "Full recipes on my website")
+    assert pipeline._read_social(post(STORY), "instagram", "v.mp4")["title"] == "Creamy Italian Meatballs"

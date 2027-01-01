@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import re
 
-from .. import adverts, ai, ai_providers, cancel, logbook, misheard, quota, screen, settings, videos
+from .. import adverts, ai, ai_providers, cancel, db, logbook, misheard, quota, screen, settings, videos
 from ..parts import DONE_HEADING, SPOKEN_HEADING, WRITTEN_HEADING
 from ..text_parser import find_urls, has_recipe, parse_text
 from . import creator_site, ImportFailed, ocr, social, web
@@ -174,7 +174,22 @@ def _look(video, caption: str, spoken: str) -> str:
 
 def _measured(ingredients: list[dict]) -> bool:
     """At least half of them have an amount, as a written-out recipe does."""
-    return bool(ingredients) and sum(1 for line in ingredients if re.search(r"[\d½¼¾⅓⅔۰-۹٠-٩]", line["text"])) * 2 >= len(ingredients)
+    return bool(ingredients) and sum(1 for text in _texts(ingredients) if re.search(r"[\d½¼¾⅓⅔۰-۹٠-٩]", text)) * 2 >= len(ingredients)
+
+
+def _texts(ingredients: list) -> list[str]:
+    return [line["text"] if isinstance(line, dict) else str(line) for line in ingredients]
+
+
+def _on_their_site(post: social.Post, wanted: list[str], said: str = "", known: list[str] | None = None) -> dict | None:
+    """Looking there is a chance for more, never a reason that the recipe isn't saved."""
+    try:
+        return creator_site.find(post, wanted, said, known, _read_page)
+    except (cancel.Cancelled, db.Restored):
+        raise
+    except Exception:
+        log.exception("Looking on the creator's website failed; the recipe is read from the post")
+        return None
 
 
 def _read_page(url: str, html: str) -> dict | None:
@@ -229,7 +244,7 @@ def _read_social(post: social.Post, platform: str, video: str | None) -> dict:
     whole = _whole(quick) and _measured(quick["ingredients"])
     dish = creator_site.dish_in(caption)
     if not whole and dish and creator_site.points(caption):
-        found = creator_site.find(post, [dish], read=_read_page)
+        found = _on_their_site(post, [dish])
         if found:
             return _of_post(found, post, platform, found.pop("page"))
 
@@ -256,10 +271,10 @@ def _read_social(post: social.Post, platform: str, video: str | None) -> dict:
     # now the dish's name is known, and what's in it: a recipe that came without its amounts, or that is said to be on the
     # creator's website, is looked for there
     named = (recipe or {}).get("title") or ""
-    known = [line["text"] for line in (recipe or {}).get("ingredients") or []]
+    known = _texts((recipe or {}).get("ingredients") or [])
     said = f"{spoken}\n{seen}"
     if not whole and named and platform != "pinterest" and (not _measured((recipe or {}).get("ingredients") or []) or creator_site.points(f"{caption}\n{said}")):
-        found = creator_site.find(post, [named, *([dish] if dish else [])], said, known, _read_page)
+        found = _on_their_site(post, [named, *([dish] if dish else [])], said, known)
         if found:
             return _of_post(found, post, platform, found.pop("page"))
     if _empty(recipe):
