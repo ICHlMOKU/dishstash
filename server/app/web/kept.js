@@ -12,7 +12,7 @@ export const copyCount = shared(0);
 export const unsure = shared(remember.get('ticks-unsure', []));
 export const unsureRead = () => { remember.set('ticks-unsure', []); unsure.set([]); };
 
-const KEEP = /^\/api\/(auth\/status|recipes|lists|lists\/\d+|folders|folders\/\d+|plan\?start=[\d-]+&days=7)$/;
+const KEEP = /^\/api\/(auth\/status|recipes|lists|lists\/\d+|folders|folders\/\d+|me\/food|plan\?start=[\d-]+&days=7)$/;
 const RECIPE = /^\/api\/recipes\/(\d+)$/;
 const LIST = /^\/api\/lists\/(\d+)$/;
 
