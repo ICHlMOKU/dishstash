@@ -185,6 +185,28 @@ def _measured(ingredients: list[dict]) -> bool:
     return bool(ingredients) and sum(1 for text in _texts(ingredients) if re.search(r"[\d½¼¾⅓⅔۰-۹٠-٩]", text)) * 2 >= len(ingredients)
 
 
+def _none_lost(recipe: dict | None, quick: dict | None) -> None:
+    """Puts back what the AI left out of a list of ingredients that is written out in the caption."""
+    there = [set(_letters(text)) for text in _texts((recipe or {}).get("ingredients") or [])]
+    if not there or not quick:
+        return
+    lines = _texts(quick["ingredients"])
+    lost = [(at, line) for at, line in enumerate(lines)
+            if (words := set(_letters(line))) and not any(len(words & other) * 2 > min(len(words), len(other) or 1) for other in there)]
+    if not lost or len(lost) * 2 > len(lines):  # with most of it gone it was read in another way, such as in another language
+        return
+    for at, line in lost:
+        recipe["ingredients"].insert(min(at, len(recipe["ingredients"])), {"text": line, "group": None})
+    log.warning("The AI left out %s of the %s ingredients in the caption, and they were put back\n%s", len(lost), len(lines), "\n".join(line for _, line in lost))
+
+
+_MEASURES = set("cup cups tbsp tsp tablespoon tablespoons teaspoon teaspoons gram grams ml kg lb lbs oz small medium large taste fresh the and for with plus".split())
+
+
+def _letters(line: str) -> list[str]:
+    return [word[:4] for word in re.findall(r"[^\W\d_]{3,}", line.lower()) if word not in _MEASURES]  # "mayo" is "mayonnaise"
+
+
 def _texts(ingredients: list) -> list[str]:
     return [line["text"] if isinstance(line, dict) else str(line) for line in ingredients]
 
@@ -285,6 +307,8 @@ def _read_social(post: social.Post, platform: str, video: str | None) -> dict:
 
     title_hint = post.title if platform in ("youtube", "pinterest") and post.title else None
     recipe = _structure(text, hint=f"This is a {platform_name} post by {post.author}." if post.author else "", title_hint=title_hint)
+    if _whole(quick):
+        _none_lost(recipe, quick)
     # now the dish's name is known, and what's in it: a recipe that came without its amounts, or that is said to be on the
     # creator's website, is looked for there
     named = (recipe or {}).get("title") or ""

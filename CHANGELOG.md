@@ -3,6 +3,15 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.45.1] - 2027-01-02
+
+Update the server first; the app then offers the same version by itself.
+
+### Fixed
+- **Ingredients missing from a list in the caption:** a line like "•½ cup mayo" or "•Salt & pepper" was taken for a heading and
+  dropped. Save such a recipe again to get all of it. What the AI leaves out of a written-out list is now put back too, and the log
+  says so.
+
 ## [1.45.0] - 2027-01-02
 
 Update the server first; the app then offers the same version by itself.

@@ -522,3 +522,44 @@ def test_named_ingredient_groups_keep_their_name_and_cooking_time_is_method():
     groups = [item["group"] for item in recipe["ingredients"]]
     assert "مواد اولیه" in groups and "زمان پخت و درجه" not in groups
     assert not any(item["text"] == "مرغ" for item in recipe["ingredients"])
+
+
+DIP = """Smoky Chilli Dip 🔥
+👉 all my recipes in bio 🔗
+—
+INGREDIENTS
+•½ cup mayo
+•1-2 tbsp chilli paste (to taste)
+•1 tbsp lime juice
+•½ tsp lime zest
+•2 small garlic cloves (grated)
+•Salt & pepper (to taste)
+INSTRUCTIONS
+Whisk it all until smooth. Season to taste.
+—
+#dip"""
+
+
+def test_a_point_of_a_list_is_no_heading():
+    from app.parts import split_parts
+    found = split_parts(DIP)
+    assert [(part.name, part.kind) for part in found] == [("", "part"), ("INSTRUCTIONS", "method")]
+    assert found[0].text.count("•") == 6
+    for mark in "•-✅🔸*":
+        names = [part.name for part in split_parts(f"{mark} For the sauce:\n{mark} 1 egg\n{mark} Salt ✨\n{mark} ¾ cup oil\n\n{mark} For the dough 👇\n{mark} 500 g flour\n{mark} Yeast")]
+        assert names == ["sauce", "dough"], mark
+    assert [part.name for part in split_parts("🔸 Dough\n500 g flour\n200 g butter\n🔸 Sauce\n1 egg")] == ["Dough", "Sauce"]
+
+
+def test_what_an_ai_leaves_out_of_the_captions_list_is_put_back():
+    from app.importers import pipeline
+    from app.text_parser import parse_text
+    quick = parse_text(DIP)
+    recipe = {"ingredients": [{"text": t, "group": None} for t in ("1-2 tbsp chilli paste", "1 tbsp lime juice", "2 garlic cloves, grated", "salt and pepper")]}
+    pipeline._none_lost(recipe, quick)
+    assert [line["text"] for line in recipe["ingredients"]][::3] == ["½ cup mayo", "½ tsp lime zest"] and len(recipe["ingredients"]) == 6
+    pipeline._none_lost(recipe, quick)
+    assert len(recipe["ingredients"]) == 6
+    other = {"ingredients": [{"text": "1 œuf", "group": None}, {"text": "sel", "group": None}]}
+    pipeline._none_lost(other, quick)
+    assert len(other["ingredients"]) == 2

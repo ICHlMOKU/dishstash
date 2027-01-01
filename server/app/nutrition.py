@@ -156,6 +156,7 @@ _ALSO = [(re.compile(pattern, re.I), words) for pattern, words in (
     (r"\bcoriander(?: seeds?)?(?: ground)? powder\b|\bground coriander\b|\bcoriander ground\b", "spices coriander seed"),
     (r"\b(?:italian|mixed|herb|dried) (?:style )?(?:herbs?|seasoning)\b", "spices oregano dried"),
     (r"\bmint\b", "spearmint fresh"),
+    (r"\b(?:gochujang|sriracha|sambal|harissa|ch?ill?i (?:paste|sauce)|hot sauce)\b", "sauce hot chile sriracha"),
     (r"\b(?:powdered|icing|confectioner'?s) sugar\b", "sugars powdered"),
     (r"\b(?:corn ?flour|corn ?starch)\b", "cornstarch"),
     (r"\b(?:double|heavy|whipping|thickened) cream\b", "cream fluid heavy whipping"),

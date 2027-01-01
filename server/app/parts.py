@@ -43,7 +43,7 @@ MAIN_INGREDIENTS = re.compile(
     re.IGNORECASE,
 )
 # A line with a number in it: an amount, in Persian or Western digits.
-HAS_NUMBER = re.compile(r"\d|[۰-۹]")
+HAS_NUMBER = re.compile(r"\d|[۰-۹½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞]")
 
 
 # and a number that isn't one: "Prep time 15 minutes", "Serves 4", "4.8 (120 reviews)", or a 15 on a line of its own
@@ -97,6 +97,18 @@ def heading(line: str) -> str | None:
     return None
 
 
+_MARK = re.compile(r"^[^\w\s#@\"'(]")
+
+
+def _in_a_list(lines: list[str]) -> set[int]:
+    """Which lines are points of a list: the line before or after starts with the same mark. "•Salt & pepper" between
+    "•1 tsp honey" and "•1 egg" is something to put in, and not the heading of a part."""
+    marks = [(at, line[0]) for at, line in enumerate(lines) if line and _MARK.match(line)]
+    filled = [at for at, line in enumerate(lines) if line]
+    place = {at: n for n, at in enumerate(filled)}
+    return {at for one, other in zip(marks, marks[1:]) if one[1] == other[1] and place[other[0]] - place[one[0]] == 1 for at in (one[0], other[0])}
+
+
 def split_parts(text: str) -> list[Part]:
     """The caption's parts in order.
 
@@ -128,10 +140,13 @@ def split_parts(text: str) -> list[Part]:
                 cleaned = LEADING_WORDS.sub("", name).strip() or name
             parts.append(Part(cleaned, "\n".join(line for line in body if line), kind))
 
-    for line in lines:
+    listed = _in_a_list(lines)
+    for at, line in enumerate(lines):
         if not line:
             continue
-        found = line if line in VIDEO_HEADINGS else heading(line)
+        # a point of a list can still be a heading, when it ends like one: "• For the sauce:"
+        point = at in listed and not re.search(r"[:：👇⬇↓]\W*$", line)
+        found = line if line in VIDEO_HEADINGS else None if point else heading(line)
         if found is not None:
             close()
             if found in VIDEO_HEADINGS or MAIN_INGREDIENTS.match(found) or METHOD_WORDS.match(found):
