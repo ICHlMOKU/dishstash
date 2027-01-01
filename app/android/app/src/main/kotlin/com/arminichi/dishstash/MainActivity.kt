@@ -74,6 +74,11 @@ class MainActivity : FlutterActivity() {
         UpdateWatch.seen(applicationContext)
     }
 
+    override fun onPause() {
+        super.onPause()
+        KitchenWidget.refresh(applicationContext) // older Androids can take ten seconds to get to onStop
+    }
+
     override fun onStop() {
         UpdateWatch.inFront = false
         KitchenWidget.refresh(applicationContext) // the plan or the list may have changed
