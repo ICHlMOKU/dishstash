@@ -29,11 +29,8 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  test:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
@@ -42,11 +39,28 @@ jobs:
       - name: Install server and test tools
         run: |
           sudo apt-get update && sudo apt-get install -y tesseract-ocr tesseract-ocr-eng fonts-dejavu-core ffmpeg
-          pip install -r server/requirements.txt pytest
+          pip install -r server/requirements.txt pytest pytest-xdist
+      # every file of tests has a server of its own, so they can run side by side
       - name: Run server tests
         working-directory: server
-        run: python -m pytest -q tests
-      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+        run: python -m pytest -q -n auto --dist loadfile tests
+
+  # each kind of processor on a machine of its own kind: pretending to be an ARM one took over ten minutes
+  image:
+    strategy:
+      matrix:
+        include:
+          - {arch: amd64, machine: ubuntu-latest}
+          - {arch: arm64, machine: ubuntu-24.04-arm}
+    runs-on: ${{ matrix.machine }}
+    outputs:
+      amd64: ${{ steps.number.outputs.amd64 }}
+      arm64: ${{ steps.number.outputs.arm64 }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
@@ -80,12 +94,43 @@ jobs:
           docker exec try python -c "import yt_dlp, curl_cffi; print('yt-dlp', yt_dlp.version.__version__)"
           test "$(docker exec try stat -c %u /data/dishstash.db /videos | sort -u)" = 1234
           docker rm -f try
-      - name: Publish it for both kinds of processors
+      # without a name, so nobody gets it before the tests passed too
+      - name: Send it to the registry
+        id: sent
         if: github.ref == 'refs/heads/main'
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
-          push: true
-          platforms: linux/amd64,linux/arm64
+          platforms: linux/${{ matrix.arch }}
           build-args: VERSION=${{ env.VERSION }}
-          tags: ${{ env.IMAGE }}:latest
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+      - name: Keep its number
+        id: number
+        if: github.ref == 'refs/heads/main'
+        env:
+          DIGEST: ${{ steps.sent.outputs.digest }}
+        run: echo "${{ matrix.arch }}=$DIGEST" >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: [test, image]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish both as the newest version
+        env:
+          AMD64: ${{ needs.image.outputs.amd64 }}
+          ARM64: ${{ needs.image.outputs.arm64 }}
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
+          [[ "$AMD64" == sha256:* && "$ARM64" == sha256:* ]]
+          docker buildx imagetools create -t "$IMAGE:latest" "$IMAGE@$AMD64" "$IMAGE@$ARM64"
+          docker buildx imagetools inspect "$IMAGE:latest"
