@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 
 from . import db, fridge, language
 
@@ -70,8 +71,8 @@ RULE = ("- diets: every diet ALL the ingredients fit, or an empty list. Leave a 
 # Salt, water and dry spices are nothing in particular: they fit every diet.
 _FOODS = {
     "m": "chicken,beef,lamb,mutton,goat,pork,veal,turkey,duck,meat,steak,mince,bacon,ham,prosciutto,pancetta,chorizo,salami,"
-         "pepperoni,liver,kidney,tongue,oxtail,shank,brisket,rib,tallow,lard,suet,duck fat,bone broth,chicken stock,beef stock,"
-         "chicken broth,beef broth,chicken bouillon,gelatin,gelatine,bone,marrow,quail,rabbit,venison,kangaroo,"
+         "pepperoni,liver,kidney,tongue,oxtail,shank,brisket,tallow,lard,suet,duck fat,bone broth,chicken stock,beef stock,"
+         "chicken broth,beef broth,chicken bouillon,gelatin,gelatine,bone marrow,quail,rabbit,venison,kangaroo,"
          "مرغ,گوشت,گوسفندی,گوساله,گوسفند,بوقلمون,اردک,ماهیچه,زبان,جگر,دنبه,قلم,استخوان,ژامبون,چرخ کرده,چرخکرده,راسته,فیله,"
          "بلدرچین,ژلاتین,آب مرغ,عصاره مرغ,عصاره گوشت,سینه مرغ,ران مرغ,کتف,بال مرغ,کله پاچه,دل و جگر",
     "mg": "sausage,meatball,nugget,sausage meat,سوسیس,کالباس,ناگت",
@@ -113,7 +114,7 @@ _FOODS = {
          "almond meal,walnut,pistachio,cashew,peanut,peanut butter,almond butter,hazelnut,pine nut,pecan,macadamia,sesame seed,"
          "sesame,tahini,chia,chia seed,flaxseed,sunflower seed,pumpkin seed,cocoa,cocoa powder,cocoa butter,oil,olive oil,"
          "vegetable oil,canola oil,sesame oil,sunflower oil,peanut oil,vinegar,rice vinegar,white vinegar,balsamic vinegar,"
-         "apple cider vinegar,mustard,dijon mustard,dijon,vegetable stock,vegetable broth,wine,red wine,white wine,harissa,sriracha,"
+         "apple vinegar,apple cider vinegar,mustard,dijon mustard,dijon,vegetable stock,vegetable broth,wine,red wine,white wine,harissa,sriracha,"
          "hot sauce,tabasco,rose water,rosewater,seaweed,nori,sauerkraut,kimchi,artichoke,okra,bean sprout,watercress,salad,herb,"
          "fresh herb,soy milk,oat milk,coconut water,tamari,dried lime,vegetable,psyllium,xanthan gum,erythritol,stevia,margarine,"
          "coconut flour,coconut yoghurt,coconut yogurt,coconut sugar,vine leaf,tamarind,"
@@ -135,9 +136,115 @@ _FOODS = {
         "پودر کاری,ادویه کاری,نمک و فلفل,نعنا خشک,نعناع خشک,آب جوش,آب سرد,آب گرم,آب ولرم,گل محمدی,تخم گشنیز,پودر گشنیز,سیاه دانه",
 }
 
+# What real recipes say besides, found by running 88,000 ingredient lines of five big recipe sites through this table. The
+# longest name wins, so these also put right what one word alone gets wrong: a beef tomato isn't beef, oyster mushrooms
+# aren't oysters, corn oil has no starch and goat's cheese isn't goat.
+_MORE = [
+    ("m", "goose,pheasant,squab,pigeon,poussin,hen,cornish hen,game hen,cornish game hen,gammon,pastrami,corned beef,filet mignon,sirloin,chuck,"
+          "ground chuck,ground round,tenderloin,ribeye,rib eye,pork rib,beef rib,short rib,spare rib,sparerib,prime rib,lamb rib,back rib,baby back rib,"
+          "rib roast,mortadella,speck,guanciale,nduja,bresaola,foie gras,sweetbread,tripe,trotter,ham hock,hock,bison,elk,buffalo meat,dripping,"
+          "beef dripping,demi glace,pork rind,crackling,jerky,snail,stock,broth,stock cube,bouillon,bouillon cube,corn fed chicken,beef bone,marrow bone,"
+          "chicken bone,soup bone,veal bone,pork bone,ham bone,lamb bone,pate,bouillon granule,veal scallop,liverwurst,capicola,soppressata"),
+    ("mg", "black pudding,haggis,hot dog,frankfurter,bratwurst,kielbasa,andouille,merguez,morcilla,spam"),
+    ("f", "halibut,tilapia,catfish,haddock,sea bass,bass,monkfish,sole,flounder,plaice,skate,turbot,whiting,pollock,hake,mullet,red mullet,swordfish,"
+          "mahi mahi,branzino,grouper,perch,bream,eel,crabmeat,crab meat,lobster meat,crawfish,crayfish,langoustine,cockle,whelk,abalone,cuttlefish,"
+          "bonito,bonito flake,katsuobushi,dashi,nam pla,nuoc mam,anchovy paste,clam juice,tuna steak,salmon steak,halibut steak,fish steak,swordfish steak,"
+          "cod steak,fish bone,shrimp stock,seafood,seafood stock,butter clam,clam broth,lobster stock,tobiko,arctic char,sturgeon,sprat,lox"),
+    ("d", "half and half,queso fresco,queso,gorgonzola,stilton,roquefort,chevre,goat cheese,goat s cheese,goat milk,goat s milk,goat yogurt,goat s yogurt,"
+          "goat s milk cheese,goat feta,sheep milk,boursin,provolone,monterey jack,pepper jack,gouda,havarti,manchego,asiago,cotija,fontina,emmental,burrata,"
+          "clotted cream,camembert,taleggio,muenster,edam,jarlsberg,stracchino,crema,mexican crema,curd cheese"),
+    ("dc", "whipped topping,cool whip,irish cream,creme chantilly,sherbet,frozen yogurt,frozen yoghurt,white chocolate,chocolate milk,butterscotch,toffee,"
+           "cream liqueur"),
+    ("dce", "eggnog,creme anglaise"), ("dcp", "nutella,hazelnut spread,chocolate hazelnut spread"), ("de", "ranch dressing,ranch,caesar dressing,hollandaise,bearnaise"),
+    ("dp", "tzatziki,pesto"), ("dgc", "cream of mushroom soup,cream of chicken soup,cream of celery soup,croissant,cream cracker"),
+    ("dgce", "brioche,tortellini,ravioli,panettone"),
+    ("e", "quail egg,duck egg,goose egg,quail s egg,egg wash,egg substitute,tartar sauce,tartare sauce,remoulade,miracle whip"),
+    ("gc", "pizza dough,bread dough,pie dough,tart dough,dough,pie crust,pie shell,tart shell,tart crust,pastry shell,ciabatta,sourdough,sourdough starter,focaccia,"
+           "bread roll,dinner roll,hoagie roll,kaiser roll,crusty roll,sandwich roll,bagel,muffin,english muffin,toast,crostini,matzo,matzoh,matzo meal,"
+           "matzoh meal,pretzel,waffle,pancake,cornbread,gingersnap,wafer,vanilla wafer,oreo,shortbread,brownie,brownie mix,flatbread,chapati,roti,"
+           "orzo,tagliatelle,pappardelle,orecchiette,ziti,rigatoni,farfalle,fusilli,cavatappi,bucatini,vermicelli,angel hair,cannelloni,manicotti,"
+           "gnocchi,spaghettini,fettucini,linguini,capellini,ditalini,rotini,farro,spelt,freekeh,kamut,wheat germ,wheat bran,bran,wheat berry,soba,"
+           "wonton wrapper,gyoza wrapper,dumpling wrapper,spring roll wrapper,egg roll wrapper,cornflake,corn flake,granola,cream of wheat,cookie butter,"
+           "rice krispy,stuffing,stuffing mix,tempura,batter,soba noodle,cake mix,kecap manis,sweet soy sauce,black bean sauce,gochujang,pumpernickel"),
+    ("g", "shoyu,ponzu,soybean paste"), ("gp", "malt vinegar"),
+    ("cm", "marshmallow,mini marshmallow"),
+    ("c", "butternut squash,butternut,acorn squash,winter squash,kabocha,delicata squash,yam,watermelon,lychee,persimmon,currant,dried currant,prune,"
+          "dried cranberry,dried cherry,dried blueberry,dried pear,dried apple,dried peach,dried mango,candied fruit,candied ginger,candied orange peel,"
+          "candied lemon peel,candied citron,candied cherry,candied peel,crystallised ginger,crystallized ginger,mixed peel,glace cherry,maraschino cherry,"
+          "chutney,mango chutney,cranberry sauce,relish,pickle relish,preserve,jelly,marmalade,cordial,lemon curd,mincemeat,applesauce,apple sauce,"
+          "apple butter,pie filling,cherry pie filling,popcorn,tortilla chip,potato chip,corn chip,masa,masa harina,hominy,grit,arrowroot,glucose,treacle,"
+          "black treacle,millet,buckwheat,buckwheat flour,sorghum,sorghum flour,teff,amaranth,tapioca flour,tapioca starch,potato flour,chickpea flour,"
+          "gram flour,besan,corn flour,cassava flour,sweet rice flour,glutinous rice flour,rice paper,rice paper wrapper,rice cake,rice stick,"
+          "rice vermicelli,sweetcorn,cream style corn,creamed corn,custard powder,pudding mix,sprinkle,frosting,icing,candy,sweet tart,fondant,mirin,"
+          "grenadine,lemonade,tonic water,ginger ale,ginger beer,root beer,cream soda,cream of coconut,sorbet,gelato,butterscotch chip,plum sauce,"
+          "duck sauce,cocktail sauce,liqueur,orange liqueur,coffee liqueur,triple sec,cointreau,grand marnier,kahlua,amaretto,limoncello,creme de cassi,"
+          "creme de menthe,chartreuse,frangelico,cider,apple cider,hard cider,black eyed pea,pigeon pea,dried pea,yellow pea,carob,chestnut,"
+          "chestnut puree,stem ginger,honeycomb,muscovado,demerara,turbinado,jaggery,piloncillo,panela,rock sugar,nectar,mandarin segment,"
+          "barbeque sauce,sweet relish,peppermint candy,gummy,instant polenta,potato flake,hash brown,tater tot,french fry"),
+    ("p", "beet,beet green,arugula,radish,brussel sprout,sprout,radicchio,endive,belgian endive,escarole,frisee,squash,yellow squash,summer squash,spaghetti squash,"
+          "pattypan squash,bok choy,pak choi,bok choi,choy sum,gai lan,chinese broccoli,chard,swiss chard,collard,collard green,mustard green,turnip green,"
+          "dandelion green,spring green,mixed green,salad green,baby green,cavolo nero,kohlrabi,daikon,tomatillo,celeriac,celery root,jicama,horseradish,"
+          "wasabi,wasabi powder,wasabi paste,galangal,gingerroot,serrano,chile,poblano,habanero,chipotle,guajillo,ancho,anaheim chile,scotch bonnet,"
+          "pimento,pimiento,pepperoncini,cornichon,samphire,kombu,wakame,truffle,morel,chanterelle,porcini,shiitake,enoki,cremini,portobello,portobella,"
+          "maitake,oyster mushroom,king oyster mushroom,lobster mushroom,hen of the wood,chicory,sorrel,mizuna,mesclun,mache,romaine,iceberg,bibb lettuce,"
+          "little gem,lovage,shiso,perilla,pandan leaf,borage,nettle,purslane,rutabaga,swede,chayote,bamboo shoot,water chestnut,heart of palm,palm heart,"
+          "nopale,fiddlehead,cardoon,salsify,sunchoke,jerusalem artichoke,ramp,chervil,salsa,salsa verde,pico de gallo,guacamole,chimichurri,adobo,adobo sauce,"
+          "chipotle in adobo,curry paste,red curry paste,green curry paste,sambal,sambal oelek,chilli paste,chili paste,chile paste,vinaigrette,italian dressing,"
+          "salad dressing,shortening,vegetable shortening,crisco,corn oil,grape seed oil,grapeseed oil,rice bran oil,avocado oil,walnut oil,almond oil,"
+          "pumpkin seed oil,cooking oil,frying oil,rice wine vinegar,rice wine,wine vinegar,champagne vinegar,sherry vinegar,cider vinegar,malt free vinegar,"
+          "sugar snap pea,sugar snap,snap pea,snow pea,mangetout,mange tout,string bean,runner bean,french bean,wax bean,haricot vert,snake bean,bean curd,"
+          "beansprout,mung bean sprout,soybean,soya bean,baby corn,baby sweetcorn,grape tomato,cherry tomato,plum tomato,beef tomato,beefsteak tomato,"
+          "lamb s lettuce,lamb lettuce,banana shallot,banana pepper,crab apple,celery rib,celery stick,celery heart,walnut meat,nut meat,coconut meat,"
+          "unsweetened chocolate,baking chocolate,unsweetened baking chocolate,coconut butter,nut butter,cashew butter,cocoa nib,cacao nib,cacao,cacao powder,"
+          "nut,mixed nut,pepita,hemp seed,flax,flax seed,flaxseed meal,flax meal,flax seed meal,hazelnut flour,cashew flour,pumpkin seed kernel,"
+          "pasta sauce,spaghetti sauce,pizza sauce,marinara,marinara sauce,tomato sauce,sun dried tomato,"
+          "green pepper,yellow pepper,orange pepper,red pepper,sweet pepper,sweet red pepper,roasted red pepper,roasted pepper,green bell pepper,"
+          "red bell pepper,piquillo pepper,poblano pepper,habanero pepper,serrano pepper,jalapeno pepper,shishito pepper,padron pepper,chile pepper,chili pepper,"
+          "green chile,green chilli,green chili,red chile,red chilli,red chili,bird s eye chilli,thai chile,thai chilli,"
+          "cranberry,rhubarb,plum,apricot,nectarine,kiwi,kiwi fruit,papaya,pomegranate,pomegranate seed,passion fruit,quince,kumquat,clementine,tangerine,"
+          "mandarin,mandarin orange,grapefruit,melon,cantaloupe,honeydew,honeydew melon,guava,dragon fruit,star fruit,blackberry,gooseberry,redcurrant,"
+          "blackcurrant,boysenberry,mulberry,fruit,lime zest,lemon peel,orange peel,lemongra,preserved lemon,"
+          "brandy,cognac,vodka,rum,bourbon,whisky,whiskey,gin,tequila,mezcal,sherry,port,madeira,marsala,vermouth,champagne,prosecco,sake,calvado,kirsch,"
+          "armagnac,grappa,pernod,ouzo,absinthe,campari,bitter,angostura bitter,aperol,sofrito,tapenade,nutritional yeast,veggie"),
+    ("", "vanilla bean,vanilla pod,vanilla bean paste,vanilla paste,coffee bean,coffee,instant coffee,espresso,espresso powder,coffee granule,tea,black tea,green tea,"
+         "tea bag,matcha,club soda,soda water,sparkling water,mineral water,seltzer,cake yeast,fleur de sel,mace,marjoram,sage,savory,summer savory,"
+         "caraway,caraway seed,poppy seed,nigella seed,anise seed,aniseed,anise,fennel seed,celery seed,celery salt,garlic salt,onion salt,mustard seed,curry leaf,"
+         "kaffir lime leaf,makrut lime leaf,lime leaf,bouquet garni,herbe de provence,five spice,five spice powder,chaat masala,file powder,juniper berry,juniper,"
+         "pumpkin pie spice,pumpkin spice,apple pie spice,chile powder,red chile powder,chipotle powder,chipotle chile powder,chipotle chili powder,"
+         "ancho chile powder,ancho chili powder,chile flake,red chile flake,red chili flake,red chilli flake,crushed red pepper,ground red pepper,hot pepper flake,"
+         "red pepper powder,hot red pepper,cooking spray,nonstick cooking spray,nonstick spray,pan spray,"
+         "splenda,sweetener,monk fruit,peppermint extract,almond extract,orange extract,lemon extract,coffee extract,coffee essence,rum extract,"
+         "asafoetida,hing,annatto,dill seed,fenugreek seed,meat tenderizer,pasta water,pasta cooking water,potato water,aleppo pepper,szechuan pepper,"
+         "sichuan peppercorn,lemon pepper,dried chive,dried herb,dried rosemary,dried tarragon,dried sage,dried marjoram,powdered ginger,onion flake,"
+         "monosodium glutamate,lavender,rose petal,berbere,gochugaru,togarashi,achiote,smoked salt,maple extract,lecithin,food dye,food color,gelatin free,parchment paper,cupcake liner,pectin,citric acid,baking spray"),
+    ("m", "serrano ham,honeycomb tripe,rump roast,chuck roast,pot roast,roast beef,loin chop,rib chop,duckling,suckling pig,pig cheek,pig,capon,guinea fowl,ostrich,bologna,fatback,"
+          "schmaltz,scrapple,bacon bit"),
+    ("mg", "gravy,gravy mix"),
+    ("f", "fish broth,shrimp broth,lobster broth,seafood broth,dashi stock,lemon sole,shad,scrod,codfish,bluefish,kipper,smelt,whitebait,pompano,mako shark,cusk,fish ball"),
+    ("d", "velveeta,bocconcini,fromage blanc,bechamel,alfredo sauce"), ("ce", "meringue,macaroon,amaretti"),
+    ("p", "vegetable bouillon,vegetable stock cube,vegetable bouillon cube,mushroom broth,mushroom stock,tomato broth,chestnut mushroom,bread and butter pickle,pinenut,"
+          "soy yogurt,soy yoghurt,almond yogurt,almond yoghurt,oat yogurt,soy cream,oat cream,cashew cream,cashew milk,taco sauce,enchilada sauce,picante sauce,romesco,"
+          "cabernet,cabernet sauvignon,merlot,chardonnay,riesling,pinot noir,pinot grigio,chianti,sauvignon blanc,zinfandel,burgundy,cachaca,pisco,scotch,"
+          "broccolini,broccoli rabe,rabe,cress,micro green,satsuma,yuzu,citron,dressing,lotus root,lotu root,edible flower,umeboshi"),
+    ("gp", "ale,pale ale,lager"),
+    ("gc", "wonton skin,biscotti,challah,crepe,doughnut,donut,streusel,pierogi,pierogy,pizza crust,crust,roll,hamburger roll,hot dog roll,hot dog bun,crescent roll,baking mix,"
+           "bisquick,cereal,chex,farina,saltine,ginger snap,sponge finger,crumpet,scone"),
+    ("c", "rice milk,taco shell,tostada,tostada shell,marzipan,praline,halva,halvah,licorice,liquorice,fudge,yuca,yucca,taro,taro root,sago,coke,sweet and sour sauce,"
+          "sour mix,jellybean,jelly bean,hot chocolate mix,hot chocolate powder,hot cocoa mix,frozen limeade concentrate,date syrup,hibiscus syrup,caramel sauce"),
+]
+
+
+# what taking the plural off leaves behind: "peaches" → "peache", "bay leaves" → "bay leave", "chillies" → "chilly"
+_SINGULAR = {"peache": "peach", "radishe": "radish", "squashe": "squash", "leave": "leaf", "chilly": "chilli", "chily": "chili", "cooky": "cookie", "halve": "half",
+             "loave": "loaf", "pretzle": "pretzel", "garlicky": "garlic", "chily": "chili"}
+
+
+def _name(text: str) -> str:
+    return " ".join(_SINGULAR.get(word, word) for word in fridge._plain(text).split())
+
 
 def _any(words: str) -> re.Pattern:
-    names = sorted((fridge._plain(word) for word in words.split(",")), key=len, reverse=True)
+    names = sorted((_name(word) for word in words.split(",")), key=len, reverse=True)
     return re.compile(rf"(?<!\w)(?:{'|'.join(map(re.escape, names))})(?: ?(?:های|ها|ی))?(?!\w)")
 
 
@@ -167,7 +274,7 @@ def _mediterranean(lines: list[str]) -> tuple[bool, bool]:
 
 
 def _text(lines: list[str]) -> str:
-    return " | ".join(" ".join(fridge._plain(re.sub(r"[()\[\]]", " ", line.replace("\u200c", " "))).split()) for line in lines)
+    return " | ".join(" ".join(_name(re.sub(r"[()\[\]]", " ", line.lower().translate(_ACCENTS).replace("\u200c", " "))).split()) for line in lines)
 
 
 # "without nuts", "egg free": what comes after or before isn't in it
@@ -210,7 +317,8 @@ def _none_of(bad: re.Pattern, fine: re.Pattern, text: str) -> bool:
 
 
 # What may season a keto carnivore dish. "A little" is up to three onions, a cup of herbs or half a cup of oil.
-_SEASONING = _any("onion,red onion,brown onion,shallot,spring onion,scallion,chive,garlic,ginger,ginger root,chilli,chili,jalapeno,lemon,lime,"
+_SEASONING = _any("onion,red onion,brown onion,shallot,spring onion,scallion,chive,garlic,ginger,ginger root,chilli,chili,chile,jalapeno,jalapeno pepper,serrano,serrano pepper,serrano chile,habanero,thai chile,green chilli,red chilli,green chili,"
+                  "red chili,bird s eye chilli,chipotle,gingerroot,horseradish,wasabi,caper,lemon,lime,lemon peel,lime zest,"
                   "lemon juice,lime juice,lemon zest,parsley,coriander,cilantro,basil,mint,dill,thyme,rosemary,tarragon,herb,fresh herb,"
                   "oil,olive oil,vegetable oil,sesame oil,coconut oil,avocado oil,canola oil,vinegar,white vinegar,apple cider vinegar,mustard,"
                   "dijon,dijon mustard,hot sauce,tomato paste,"
@@ -238,6 +346,24 @@ def _is_little(line: str, english: str = "") -> bool:
     return much <= 3 or not _COUNTED.search(plain)
 
 
+_SPOONS = re.compile(r"(tea ?spoons?|tsps?|t|table ?spoons?|tbsps?|tbs|tbl|pinch(?:es)?|dash(?:es)?|drops?|قاشق چای ?خوری|قاشق غذا ?خوری|ق چ|ق غ|پنس)\b", re.I)
+
+
+def _teaspoons(line: str) -> float:
+    """How many teaspoons a line is, or a lot when it says anything else: a spoon of sugar in a stew is next to nothing."""
+    low = line.lower().replace("\u200c", " ").translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")).strip()
+    found = _NUMBER.match(low)
+    whole, part, under = found.groups()
+    much = float((whole or "0").replace(",", ".")) / (float(under) or 1 if under else 1) + _PARTS.get(part, 0) or 1.0
+    unit = _SPOONS.match(re.sub(r"^(?:an? |level |heaped |small )+", "", low[found.end():].strip()))
+    if unit is None:
+        return 1000.0
+    word = unit.group(1).replace(" ", "")
+    if word.startswith(("pinch", "dash", "drop", "پنس")):
+        return .2
+    return much * (3 if word.startswith(("tab", "tb", "قاشقغذا", "قغ")) else 1)
+
+
 def _only_seasoned(lines: list[str], kinds: list[str | None], english: list[str]) -> bool:
     """Every plant food in it is there for the taste, and there's only a little of it."""
     for line, kind, meant in zip(lines, kinds, english):
@@ -249,15 +375,15 @@ def _only_seasoned(lines: list[str], kinds: list[str | None], english: list[str]
 
 def _table() -> dict[str, str]:
     table = {}
-    for flags, words in _FOODS.items():
+    for flags, words in (*_FOODS.items(), *_MORE):
         for word in words.split(","):
-            table[fridge._plain(word)] = flags
+            table[_name(word)] = flags
     return table
 
 
 _TABLE = _table()
 _LONGEST = max(len(name.split()) for name in _TABLE)
-_NOT_REALLY = re.compile(r"\b(?:vegan|plant[- ]based|vegetarian|meat[- ]free|meatless|mock)\b|گیاهی|وگان")
+_NOT_REALLY = re.compile(r"\b(?:vegan|plant[- ]based|vegetarian|meat[- ]free|meatless|mock|imitation)\b(?!(?: [\w-]+)? (?:alternative|substitute|option|equivalent))|گیاهی|وگان")
 _GLUTEN_FREE = re.compile(r"\bgluten[- ]?free\b|بدون گلوتن")
 _DAIRY_FREE = re.compile(r"\bdairy[- ]?free\b")  # lactose-free milk is still milk
 _EGG_FREE = re.compile(r"\b(?:flax|chia) eggs?\b|\begg[- ]?(?:replacer|free)\b|\beggless\b|بدون تخم ?مرغ")
@@ -266,11 +392,34 @@ _EGG_FREE = re.compile(r"\b(?:flax|chia) eggs?\b|\begg[- ]?(?:replacer|free)\b|\
 _CHOICE = re.compile(r"[()\[\]]|\s+or\s+|(?<!\d)/|/(?!\d)|\s+یا\s+")
 
 
+# "jalapeño", "crème fraîche", "purée": without their accents, as the table has them. Arabic letters stay as they are.
+_ACCENTS = {code: unicodedata.normalize("NFKD", chr(code))[0] for code in range(0xC0, 0x250) if unicodedata.normalize("NFKD", chr(code))[0].isascii()}
+# "juice of half a lemon", "tomatoes with their juice": next to no sugar, unlike a glass of orange juice
+_SOUR = re.compile(r"\b(?:lemon|lime|yuzu|tomato(?:es)?|cucumber|onion|ginger|garlic|pickle|caper|olive|celery|sauerkraut|kimchi|meat|chicken|beef|lamb|pork|pan|clam|oyster)s?\b")
+_SWEET_JUICE = re.compile(r"\b(?:orange|apple|pineapple|grape(?:fruit)?|mango|pomegranate|cranberry|cherry|pear|peach|carrot|clementine|mandarin|tangerine|fruit)s? juice|"
+                          r"juices? (?:of|from) .*\b(?:orange|clementine|mandarin|tangerine|grapefruit|apple)")
+# said of something else, or of what isn't in it
+_ASIDE = re.compile(r"\b(?:sugar[- ]free|no[- ](?:added[- ])?sugar(?:[- ]added)?|without (?:added )?sugar)\b|\bpin[- ]?bones?\b|\bbone[- ]in\b|\bcorn[- ]fed\b|\bsingle malt\b|"
+                    r"\([^)]*\b(?:depending|if using|omit|should be)\b[^)]*\)|\bfor (?:dusting|dredging|coating|rubbing|greasing) .*")
+
+
 def what_is(line: str) -> str | None:
     """The flags of the foods in an ingredient line, or None when it names none this file knows. "Dairy-free" and the
     like count for the food they are said of: in "cow's milk (or dairy-free milk)" the first is still milk."""
     parts: list[str] = []
-    for part in _CHOICE.split(line.lower().replace("\u200c", " ")):
+    line = line.lower().translate(_ACCENTS).replace("\u200c", " ")
+    if _SOUR.search(line) and not _SWEET_JUICE.search(line):
+        line = re.sub(r"\bjuices?\b", " ", line)
+    line = _ASIDE.sub(" ", line)
+    if "tomato" in line:
+        line = re.sub(r"\bgrapes?\b", " ", line)  # "cherry or grape tomatoes"
+    if re.search(r"\boil\b", line) and not re.search(r"\b(?:kernels?|cobs?|ears?)\b", line):
+        line = re.sub(r"\b(?:corn|grapes?|rice bran)\b", " ", line)  # "corn, peanut or vegetable oil"
+    if "vinegar" in line:
+        line = re.sub(r"\b(?:cider|wine|champagne|rice)\b(?! or malt)", " ", line)  # "cider or red wine vinegar"
+    if "bean" in line:
+        line = re.sub(r"\bkidney\b", " ", line)  # "white kidney or cannellini beans"
+    for part in _CHOICE.split(line):
         if parts and (_foods_in(part) is None or _foods_in(parts[-1]) is None):
             parts[-1] += f" {part}"  # "flour (gluten-free)": said of the food before it
         else:
@@ -281,7 +430,7 @@ def what_is(line: str) -> str | None:
 
 def _foods_in(low: str) -> set[str] | None:
     # an endnote such as "(or beef)" counts as an ingredient too, so nothing in brackets is dropped
-    words = fridge._plain(low).split()
+    words = _name(low).split()
     found, known, at = set(), False, 0
     while at < len(words):
         for length in range(min(_LONGEST, len(words) - at), 0, -1):
@@ -330,7 +479,18 @@ def _counted_all(estimate: dict) -> bool:
     if estimate.get("matched") == estimate.get("total"):
         return True
     items = [item for item in estimate.get("items") or [] if isinstance(item, dict)]
-    return bool(items) and all(item.get("food") or what_is(str(item.get("text") or "")) == "" for item in items)
+    if not items:
+        return False
+    grams = [float(item["grams"]) if isinstance(item.get("grams"), (int, float)) else 0.0 for item in items]
+
+    def fine(item: dict, weight: float) -> bool:
+        if item.get("food"):
+            return True
+        kind = what_is(str(item.get("text") or ""))
+        # a chilli or some parsley that wasn't found changes nothing; flour or sugar would
+        return kind == "" or (kind is not None and not set(kind) & set("cgh") and 0 < weight <= sum(grams) * .03)
+
+    return all(fine(item, weight) for item, weight in zip(items, grams))
 
 
 def _kind(line: str, english: str) -> str | None:
@@ -353,13 +513,14 @@ def work_out(ingredients: list[dict], estimate: dict | None, said: list[str] | N
     both = lines + [other for other in meant if other]
     clear = all(kind is not None for kind in kinds)
     has = set("".join(kind or "" for kind in kinds))
+    starch = [_teaspoons(line) for line, kind in zip(lines, kinds) if "c" in (kind or "")]
     mediterranean, could_be = _mediterranean(in_english)
     everything = _text([title, *both])
     allowed = {
         "carnivore": not has & set("pcgh") and bool(has & set("mfe")),
         "keto_carnivore": not has & set("cgh") and bool(has & set("mfe")) and category not in _NO_MEAL and _only_seasoned(lines, kinds, meant),
-        "keto": "c" not in has,
-        "low_carb": "c" not in has,
+        "keto": sum(starch) <= 2,
+        "low_carb": sum(starch) <= 6 and (bool(has & set("mfe")) or not starch),
         "low_calorie": False,
         "high_protein": False,
         "paleo": not has & set("dg") and _none_of(_NOT_PALEO, _PALEO, _text(both)),
