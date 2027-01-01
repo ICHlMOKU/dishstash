@@ -46,6 +46,17 @@ MAIN_INGREDIENTS = re.compile(
 HAS_NUMBER = re.compile(r"\d|[۰-۹]")
 
 
+# and a number that isn't one: "Prep time 15 minutes", "Serves 4", "4.8 (120 reviews)", or a 15 on a line of its own
+_NO_AMOUNT = re.compile(
+    r"^[\W\d_]*$|^\W*[\d\W]+\s*(?:mins?|minutes?|hours?|hrs?|h|days?|people|persons?|portions?|servings?)\b\W*$|\b(?:serves|servings?:?\s*\d|yields?|makes \d|prep|(?:cook(?:ing)?|total|active|rest(?:ing)?|bak(?:e|ing)) time"
+    r"|comments?|reviews?|ratings?|votes?|likes?|views?|followers?|k?cal(?:ories)?\b|\d stars?(?! anise)|(?:jan|febr)uary|march \d|april|june|july|august|(?:septem|octo|novem|decem)ber|(?:19|20)\d\d)\b",
+    re.IGNORECASE)
+
+
+def is_amount(line: str) -> bool:
+    return bool(HAS_NUMBER.search(line)) and not _NO_AMOUNT.search(line)
+
+
 def is_plain_ingredients_heading(name: str) -> bool:
     """ "مواد لازم", "Ingredients", "مواد لازم برای ۸ نفر", "Zutaten für 4 Personen": the recipe's one ingredient
     list, which needs no group name. "مواد اولیه" (the main ingredients) or "Ingredients for the sauce" name a
@@ -135,7 +146,7 @@ def split_parts(text: str) -> list[Part]:
         else:
             intro.append(line)
     close()
-    if sum(1 for line in intro if HAS_NUMBER.search(line)) >= 2:
+    if sum(1 for line in intro if is_amount(line)) >= 2:
         parts.insert(0, Part("", "\n".join(intro), "part"))
     return parts
 

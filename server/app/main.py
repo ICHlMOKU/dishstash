@@ -7,6 +7,7 @@ import logging
 import os
 import tempfile
 import time
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.exception_handlers import http_exception_handler
@@ -59,8 +60,9 @@ def _who(request: Request) -> str | None:
     return user["display_name"] if user else None
 
 
-def _before(request: Request) -> tuple[str | None, dict[str, str]]:
-    return _who(request), activity.names(request.url.path)
+def _before(request: Request) -> tuple[str | None, bool, dict[str, str]]:
+    user = auth.user_from_request(request)
+    return user["display_name"] if user else None, bool(user and user["is_admin"]), activity.names(request.url.path)
 
 
 @app.exception_handler(StarletteHTTPException)
@@ -100,6 +102,12 @@ async def a_backup_came(request: Request, exc: db.Restored):
 app.add_middleware(limits.BodyLimit)
 
 
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon():
+    """Browsers ask for it on every page that doesn't say where its icon is, such as one that's being printed."""
+    return FileResponse(Path(__file__).parent / "web" / "icons" / "icon-192.png", media_type="image/png", headers={"Cache-Control": "max-age=604800"})
+
+
 @app.middleware("http")
 async def no_cache_api(request: Request, call_next):
     path = request.url.path
@@ -118,7 +126,8 @@ async def no_cache_api(request: Request, call_next):
     changes = request.method not in ("GET", "HEAD", "OPTIONS")
     # who it is and what it's about, read before the request runs (a signed-out person or a deleted recipe is gone
     # afterwards)
-    who, known = await run_in_threadpool(_before, request) if changes else (None, {})
+    who, admin, known = await run_in_threadpool(_before, request) if changes else (None, False, {})
+    told = activity.listen()
     response = await call_next(request)
     response.headers["Cache-Control"] = "no-store"
     took = time.monotonic() - began
@@ -131,7 +140,9 @@ async def no_cache_api(request: Request, call_next):
                 pass
         # only the app's own name for the phone: a browser's is long and says little
         activity.record(request.method, path, response.status_code, who, known=known, took=took,
-                        device=" ".join(request.headers.get("x-dishstash-device", "").split())[:80], reason=request.state.reason)
+                        device=" ".join(request.headers.get("x-dishstash-device", "").split())[:80], reason=request.state.reason, told=told, own=admin)
+    if changes and not failed and (said := activity.said(request.method, path, known, told)):
+        response.headers["X-Dishstash-Said"] = said
     return response
 
 

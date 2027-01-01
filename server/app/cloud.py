@@ -299,6 +299,8 @@ def note() -> str:
 
 def _gb(n: int) -> str:
     value = n / 1024 ** 3
+    if 0 < n < 1024 ** 2:
+        return f"{max(1, round(n / 1024))} KB"
     return f"{value:.1f} GB" if value >= 1 else f"{round(n / 1024 ** 2)} MB"
 
 

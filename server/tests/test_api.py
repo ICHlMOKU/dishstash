@@ -923,7 +923,7 @@ def test_the_server_log_is_kept_for_the_app_and_hides_keys(clients):
     refused = next(line for line in lines if "GET /api/recipes/999999 failed (404)" in line["message"])
     assert not refused["message"].startswith("Sam: GET")  # the reason comes first
     assert refused["level"] == "warning" and refused["message"].startswith("Sam: ")
-    assert "Google Pixel · 0." in refused["message"] and len(refused["message"].split("\n")) == 3  # the reason, then the phone
+    assert "Google Pixel" in refused["message"] and len(refused["message"].split("\n")) == 3  # the reason, then the phone
     assert not any("/api/lists/1" in t for t in texts)  # requests that worked are left out
     problems = owner.get("/api/logs", params={"problems": True}).json()["lines"]
     assert problems and all(line["level"] in ("warning", "error") for line in problems)

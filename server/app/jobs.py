@@ -98,6 +98,11 @@ def _without_amount(lines: list[str]) -> str:
     return f"{len(bare)} without an amount ({', '.join(bare)[:160]})" if bare else ""
 
 
+def _listed(lines: list[str], longest: int = 3000) -> str:
+    text = "\n".join(f"{n}. {' '.join(line.split())}" for n, line in enumerate(lines, 1))
+    return text if len(text) <= longest else text[:longest].rsplit("\n", 1)[0] + "\n…"
+
+
 def _what_came_out(recipe) -> str:
     written = language.of(recipe)
     return " · ".join(part for part in (
@@ -150,6 +155,10 @@ def _save(job_id: str, user_id: int, kind: str, payload, folder_id: int | None) 
         elif recipe:
             missing = [what for what in ("ingredients", "steps") if not json.loads(recipe[what] or "[]")]
             look = quota.worth_a_look() or bool(missing)
+            for what in ("ingredients", "steps"):
+                lines = [line.get("text", "") if isinstance(line, dict) else str(line) for line in json.loads(recipe[what] or "[]")]
+                if lines:
+                    log.info("The %s as they were kept: %s\n%s", what, len(lines), _listed(lines))
             log.log(
                 logging.WARNING if look else logging.INFO,
                 "Saved \"%s\" (recipe %s) for %s\n%s%s\n%s\n%s\n%s%s",

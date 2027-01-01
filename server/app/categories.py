@@ -281,7 +281,7 @@ def sort_saved() -> None:
         db.execute("UPDATE recipes SET diets_from = 'unclear' WHERE diets_from = 'ai'")
         settings.put("diets_known", known)
     if changed:
-        log.info("Worked out the diets of %s saved recipes again\n%s", len(changed), "\n".join(changed[:40]))
+        log.info("Worked out the diets of %s again\n%s", f"{len(changed)} saved recipes" if len(changed) > 1 else "a saved recipe", "\n".join(changed[:40]))
     for owner in db.all_rows(f"SELECT DISTINCT owner_id FROM recipes WHERE {_UNCLEAR}"):
         _ask_for(owner["owner_id"])
 

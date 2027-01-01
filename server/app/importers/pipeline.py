@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
+from urllib.parse import urlparse
 
 from .. import adverts, ai, ai_providers, cancel, db, logbook, misheard, quota, screen, settings, videos
 from ..parts import DONE_HEADING, SPOKEN_HEADING, WRITTEN_HEADING
@@ -103,6 +104,8 @@ def _import_page(url: str, html: str) -> dict:
         return recipe
     meta = web.page_meta(html)
     text = web.page_text(html)
+    if creator_site.locked(text):
+        raise ImportFailed(f"That recipe is locked: {_host(url)} only shows it to paying subscribers.")
     if len(text) < 80 and not meta["description"]:
         raise ImportFailed("That page doesn't have a recipe on it.")
     structured = _structure(
@@ -130,6 +133,8 @@ def import_social(url: str, platform: str) -> dict:
         PLATFORM_NAMES.get(platform, platform), post.url, len(post.caption or ""),
         ("video link found" if post.video_url else "video") if post.is_video else "no video",
     )
+    if (post.caption or "").strip():
+        log.info("The words under the post%s\n%s", f", by {post.author}" if post.author else "", logbook.quoted(post.caption))
     cancel.check()
     if post.is_video and not quota.videos_ok():
         quota.note("Saved without its video: the storage limit is reached.")
@@ -158,6 +163,9 @@ def _whole(quick: dict | None) -> bool:
     return adverts.lists_food([item["text"] for item in quick["ingredients"]])  # and not what a cookbook has in it
 
 
+FROM_THE_SCREEN = "Partly read from the video's screen, so check the amounts."
+
+
 def _look(video, caption: str, spoken: str) -> str:
     """What an AI reads off the video's screen, under headings, or "" when there's nothing or none of them can see."""
     try:
@@ -168,7 +176,7 @@ def _look(video, caption: str, spoken: str) -> str:
         return ""
     quota.used_ai()
     if written:
-        quota.note("Partly read from the video's screen, so check the amounts.", fine=True)
+        quota.note(FROM_THE_SCREEN, fine=True)
     return "\n\n".join(f"{heading}\n" + "\n".join(lines) for heading, lines in ((WRITTEN_HEADING, written), (DONE_HEADING, done)) if lines)
 
 
@@ -204,12 +212,19 @@ def _read_page(url: str, html: str) -> dict | None:
         return None
     quota.used_ai()
     if not recipe or not recipe.get("ingredients") or not _measured(recipe["ingredients"]):
+        log.info("%s was read, and has %s", url, f"{len(recipe['ingredients'])} ingredients, most without an amount" if recipe and recipe.get("ingredients") else "no ingredients")
         return None
     return {**recipe, "image_url": meta["image_url"]}
 
 
+def _host(url: str) -> str:
+    return (urlparse(url).hostname or url).removeprefix("www.")
+
+
 def _of_post(recipe: dict, post: social.Post, platform: str, page: str) -> dict:
     """A recipe from a website, kept as the post's: with its video, its creator, and where it was written."""
+    quota.drop_note(FROM_THE_SCREEN)  # those amounts aren't the ones that are kept
+    quota.recipe_was(f"read from {page}")
     recipe.update(source_url=post.url, source_kind=platform)
     recipe["author"] = post.author or recipe.get("author", "")
     recipe["image_url"] = recipe.get("image_url") or post.image_url
@@ -243,9 +258,11 @@ def _read_social(post: social.Post, platform: str, video: str | None) -> dict:
     # "Recipe on my website", "link in bio": it's looked for there before anybody has to listen to the video
     whole = _whole(quick) and _measured(quick["ingredients"])
     dish = creator_site.dish_in(caption)
+    locked = ""
     if not whole and dish and creator_site.points(caption):
         found = _on_their_site(post, [dish])
-        if found:
+        locked = (found or {}).get("locked", "")
+        if found and not locked:
             return _of_post(found, post, platform, found.pop("page"))
 
     text = caption
@@ -273,10 +290,16 @@ def _read_social(post: social.Post, platform: str, video: str | None) -> dict:
     named = (recipe or {}).get("title") or ""
     known = _texts((recipe or {}).get("ingredients") or [])
     said = f"{spoken}\n{seen}"
-    if not whole and named and platform != "pinterest" and (not _measured((recipe or {}).get("ingredients") or []) or creator_site.points(f"{caption}\n{said}")):
+    if not whole and not locked and named and platform != "pinterest" and (not _measured((recipe or {}).get("ingredients") or []) or creator_site.points(f"{caption}\n{said}")):
         found = _on_their_site(post, [named, *([dish] if dish else [])], said, known)
-        if found:
+        locked = (found or {}).get("locked", "")
+        if found and not locked:
             return _of_post(found, post, platform, found.pop("page"))
+    if locked and _empty(recipe):
+        raise ImportFailed(f"The recipe is only for paying subscribers of {_host(locked)}, and the post doesn't say it: {locked}")
+    if locked:
+        quota.note(f"The full recipe is on {_host(locked)}, only for paying subscribers. This is what the post and its video say.")
+        recipe["notes"] = "\n".join(part for part in (recipe.get("notes"), f"The full recipe, for subscribers: {locked}") if part)
     if _empty(recipe):
         raise ImportFailed(
             f"That {platform_name} post doesn't include the recipe in its caption"

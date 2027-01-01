@@ -21,7 +21,7 @@ from urllib.parse import quote, urljoin, urlparse
 import httpx
 from bs4 import BeautifulSoup
 
-from .. import cancel, logbook, logins, net
+from .. import cancel, logbook, logins, net, parts
 from . import social, web
 
 log = logging.getLogger("dishstash.creator_site")
@@ -36,6 +36,10 @@ _POINTS = re.compile(
 _DOMAIN = re.compile(r"(?<![@\w.-])(?:https?://)?((?:[a-z0-9-]{2,40}\.){1,3}(?:com|net|org|co|blog|recipes|kitchen|cooking|food|io|tv|ca|eu|de|fr|nl|dk|ie|nz|au|uk|app|shop|club))(?![\w@-]|\.\w)", re.I)
 _HUBS = ("linktr.ee", "beacons.ai", "bio.link", "bio.site", "linkin.bio", "lnk.bio", "campsite.bio", "hoo.be", "msha.ke", "stan.store", "linkpop.com", "solo.to", "tap.bio",
          "liinks.co", "allmylinks.com", "direct.me", "snipfeed.co", "komi.io", "shor.by", "milkshake.app", "carrd.co")
+# where many creators keep their recipes, each on a page of their own that lists them all
+_SHELVES = ("provecho.co", "provecho.bio")
+# a page that shows the dish's name and keeps the recipe for who pays
+_LOCKED = re.compile(r"\b(?:recipe|post|content) is locked\b|\bsubscribe to (?:unlock|read|view|see)\b|\b(?:for|only) (?:paid|paying) (?:subscribers|members)\b|\bmembers[- ]only\b|\bunlock this recipe\b", re.I)
 # never where a recipe is
 _ELSEWHERE = ("amazon.", "amzn.", "spotify.", "apple.", "google.", "patreon.", "substack.com", "whatsapp.", "wa.me", "t.me", "telegram.", "threads.", "twitter.", "x.com", "snapchat.",
               "discord.", "paypal.", "shopmy.us", "ltk.", "liketk.it", "bit.ly", "gofundme.", "barnesandnoble.", "target.com", "walmart.", "etsy.", "eventbrite.", "twitch.")
@@ -106,9 +110,15 @@ def same_food(known: list[str], page: str) -> float | None:
     return sum(1 for words in foods if words[-1] in there or sum(w in there for w in words) * 2 > len(words)) / len(foods)
 
 
+# "Want the full recipe?", "Comment KEBAB": said to whoever reads it, and no dish
+_ASKS = re.compile(r"\b(?:do you want|want (?:the|this|my|a|to)|full recipe|comment|follow (?:me|us|for)|save this|link in|dm me|tag (?:a|someone)|e-?book|cookbook|subscribe)\b", re.I)
+
+
 def dish_in(caption: str) -> str:
     """The first line that could be a dish's name, without tags and little pictures."""
     for line in (caption or "").splitlines():
+        if _ASKS.search(line):
+            continue
         line = re.sub(r"[#@]\S+", " ", line)
         line = re.split(r"[.!?:|(–—]|\s-\s|\brecipe\b", line, maxsplit=1, flags=re.I)[0]
         if 1 <= len(_words(line)) <= 9:
@@ -116,20 +126,29 @@ def dish_in(caption: str) -> str:
     return ""
 
 
+_CODES = {401: ", it wants a sign-in", 403: ", it doesn't let the server in", 404: ", there's no such page", 429: ", it was asked too often and wants a break"}
+
+
 def _get(client: httpx.Client, url: str, headers: dict | None = None) -> tuple[str, str]:
     """The address it ended up at and its text; empty when there's none, or no time left for it."""
     cancel.check()
     if time.monotonic() > getattr(_looking, "until", float("inf")):
         return url, ""
+    host = urlparse(url).hostname or ""
+    if host in getattr(_looking, "gone", ()):
+        return url, ""
     try:
         net.check_url(url)
         with client.stream("GET", url, headers=headers) as response:
             if response.status_code != 200:
-                log.info("%s answered %s", urlparse(url).hostname, response.status_code)
+                log.info("%s answered %s%s\n%s", host, response.status_code, _CODES.get(response.status_code, ""), url)
                 return str(response.url), ""
             return str(response.url), net.read_capped(response, MAX_BYTES, max_seconds=30).decode(response.encoding or "utf-8", errors="replace")
     except (httpx.HTTPError, httpx.InvalidURL, net.TooBig, net.Blocked) as exc:
-        log.info("%s couldn't be read: %s", urlparse(url).hostname, net.blocked_reason(exc) or exc.__class__.__name__)
+        gone = isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout, net.Blocked))  # nothing there: no need to ask it three times more
+        if gone and hasattr(_looking, "gone"):
+            _looking.gone.add(host)
+        log.info("%s couldn't be read: %s\n%s", host, net.blocked_reason(exc) or ("there is no such website, or it's off" if gone else exc.__class__.__name__), url)
         return url, ""
 
 
@@ -203,11 +222,22 @@ def _fitting(pairs, wanted: list[str], tags: list[str]) -> list[str]:
 SURE = 0.05  # anything above is a title that fits; below it only shares a word
 
 
+def _shelf(client: httpx.Client, site: str) -> list[tuple[str, str]]:
+    """Every recipe of a creator on Provecho with its name. The page has the list in its data."""
+    base, page = _get(client, site)
+    data = BeautifulSoup(page, "html.parser").find("script", id="__NEXT_DATA__") if page else None
+    try:
+        recipes = json.loads(data.string or "")["props"]["pageProps"]["creatorRecipes"]["all"] if data else []
+        return [(f"https://www.provecho.co/platform/recipe/{one['id']}", str(one["name"])) for one in recipes if re.fullmatch(r"\w{5,40}", str(one.get("id"))) and one.get("name")]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return []
+
+
 def _search(client: httpx.Client, site: str, wanted: list[str], tags: list[str]) -> list[tuple[str, str]]:
     """The pages of a website about this dish with their titles: asked the way WordPress answers, which most food blogs run on, then
     its search page."""
-    parts = urlparse(site)
-    root = f"{parts.scheme}://{parts.netloc}"
+    at = urlparse(site)
+    root = f"{at.scheme}://{at.netloc}"
     asked = []
     for name in wanted:
         words = _words(name)
@@ -249,20 +279,41 @@ def heard(text: str, author: str) -> list[str]:
     return [url for url in dict.fromkeys(out) if _usable(url)][:6]
 
 
+def locked(text: str) -> bool:
+    """A page says who may read it, and has no amounts on it. A page that only asks to subscribe has the recipe as well."""
+    return bool(_LOCKED.search(text)) and sum(1 for line in text.splitlines() if parts.is_amount(line) and not _LOCKED.search(line)) < 4
+
+
+def _shelved(url: str) -> bool:
+    return _of((urlparse(url).hostname or "").lower(), _SHELVES)
+
+
 def _sites(post: social.Post, text: str) -> Iterator[str]:
     """Where the recipe may be: an address in the caption or the talk, the one on their profile, or their name with .com."""
     yield from sites_in(post.caption)
     yield from sites_in(text)
-    yield from profile_links(post.platform, post.author)
+    links = profile_links(post.platform, post.author)
+    if links:
+        log.info("The links on the profile of %s\n%s", post.author, "\n".join(links))
+    yield from links
     yield from heard(text, post.author)
     name = re.sub(r"[^a-z0-9]", "", post.author.lower())
     if post.platform in ("instagram", "tiktok") and len(name) >= 6 and re.fullmatch(r"[\w.]+", post.author.strip().lstrip("@")):
         yield f"https://{name}.com/"
+        if not links:
+            # the profile couldn't be seen, and most people have the same name everywhere
+            log.info("No link could be read from %s's profile, so it's looked for under the same name elsewhere%s", post.author,
+                     "\nSigning in to Instagram in the settings lets the server see profiles" if post.platform == "instagram" and not _cookies("instagram") else "")
+            handle = quote(post.author.strip().lstrip("@").lower())
+            if post.platform == "instagram":
+                yield from profile_links("tiktok", post.author)
+            yield from (f"https://{place}/{handle}" for place in ("www.provecho.co", "linktr.ee", "beacons.ai", "stan.store"))
 
 
 def find(post: social.Post, wanted: list[str], text: str = "", known: list[str] | None = None,
          read: Callable[[str, str], dict | None] | None = None) -> dict | None:
-    """The recipe of this post on its creator's website; None when it isn't found.
+    """The recipe of this post on its creator's website; None when it isn't found. Only {"locked": address} when it's there for
+    paying readers.
 
     [text] is what is said and shown in the video, [known] the ingredients that came out of it. A page without recipe data of
     its own is read with [read] (the AI)."""
@@ -270,11 +321,13 @@ def find(post: social.Post, wanted: list[str], text: str = "", known: list[str] 
     if not wanted:
         return None
     tags = [tag.lower() for tag in re.findall(r"#(\w{6,40})", post.caption)]
-    _looking.until = time.monotonic() + LONGEST
+    _looking.until, _looking.gone = time.monotonic() + LONGEST, set()
     seen: set[str] = set()
     with logbook.timed("looking on the creator's website"), net.client(timeout=20.0, headers={"User-Agent": web.BROWSER_UA, "Accept-Language": "en"}) as client:
         waiting = list(dict.fromkeys(_sites(post, text)))
-        log.info("The recipe may be on the creator's website. Looking for \"%s\" on: %s", wanted[0], ", ".join(urlparse(site).hostname or "" for site in waiting) or "none found")
+        log.info("The recipe may be on the creator's website. Looking for \"%s\" on: %s\n%s", wanted[0], ", ".join(urlparse(site).hostname or "" for site in waiting) or "none found",
+                 "\n".join(part for part in (f"also as: {', '.join(wanted[1:])}" if wanted[1:] else "", f"tags of the post: {', '.join(tags)}" if tags else "",
+                                             f"known to be in it: {', '.join(known)[:400]}" if known else "nothing known yet of what is in it") if part))
         while waiting and len(seen) < 10:
             site = waiting.pop(0)
             if site in seen:
@@ -282,27 +335,44 @@ def find(post: social.Post, wanted: list[str], text: str = "", known: list[str] 
             seen.add(site)
             if _of((urlparse(site).hostname or "").lower(), _HUBS):
                 base, page = _get(client, site)
-                pairs = [(u, t) for u, t in _links(page, base) if _usable(u) and not _of((urlparse(u).hostname or "").lower(), _HUBS)]
-                homes = dict.fromkeys(f"https://{urlparse(u).netloc}/" for u, _ in pairs)
+                # what a page shows once its script ran is in the script
+                inside = [(json.loads(f'"{u}"'), "") for u in re.findall(r'"(?:url|href|link)"\s*:\s*"(https?:[^"\s\\]*(?:\\u002[fF][^"\s\\]*)*)"', page)]
+                pairs = [(u, t) for u, t in [*_links(page, base), *inside] if _usable(u) and not _of((urlparse(u).hostname or "").lower(), _HUBS)]
+                homes = dict.fromkeys(u if _shelved(u) else f"https://{urlparse(u).netloc}/" for u, _ in sorted(pairs, key=lambda one: not _shelved(one[0])))
                 waiting = [*list(homes)[:3], *waiting]
                 pairs = [(u, t) for u, t in pairs if max(alike(name, t) for name in wanted)]
+            elif _shelved(site) and "/recipe/" not in site:
+                pairs = _shelf(client, site)
             else:
                 # right to a page: perhaps to this very recipe
                 pairs = ([(site, wanted[0])] if len(urlparse(site).path) > 2 else []) + _search(client, site, wanted, tags)
             titles = dict(pairs)
-            tried = 0
-            for url in _fitting(pairs, wanted, tags):
-                if tried >= 4:
-                    break
-                tried += 1
-                recipe = _take(client, url, titles[url], wanted, tags, known or [], read)
+            host = urlparse(site).hostname
+            fitting = _fitting(pairs, wanted, tags)
+            if pairs:
+                log.info("%s has %s, %s with a name like it\n%s", host, _pages(len(pairs)), len(fitting) or "none",
+                         "\n".join(titles[url][:100] for url in fitting[:12]) or "such as " + ", ".join(title[:60] for _, title in pairs[:8] if title))
+            close: list[tuple[float, dict]] = []  # not sure by their names, but much of what's in the video is in them
+            for url in fitting[:6]:
+                recipe = _take(client, url, titles[url], wanted, tags, known or [], read, close)
                 if recipe:
                     return recipe
-            log.info("%s has no page that fits (%s looked at)", urlparse(site).hostname, tried)
+            # the one that has far more of it than any other
+            close.sort(key=lambda one: -one[0])
+            if close and close[0][0] >= 0.6 and (len(close) == 1 or close[0][0] - close[1][0] >= 0.2):
+                log.info("\"%s\" has the most of what's in the video: %.0f%%", close[0][1]["title"][:100], close[0][0] * 100)
+                recipe = _read_it(close[0][1], read)
+                if recipe:
+                    return recipe
+            log.info("%s has no page that fits (%s looked at)", host, min(len(fitting), 6))
     return None
 
 
-def _take(client, url: str, title: str, wanted: list[str], tags: list[str], known: list[str], read) -> dict | None:
+def _pages(n: int) -> str:
+    return f"{n} page{'' if n == 1 else 's'} about it"
+
+
+def _take(client, url: str, title: str, wanted: list[str], tags: list[str], known: list[str], read, close: list) -> dict | None:
     final, page = _get(client, url)
     if not page:
         return None
@@ -310,10 +380,24 @@ def _take(client, url: str, title: str, wanted: list[str], tags: list[str], know
     named = title if url == final or not recipe else recipe.get("title") or title
     sure = _tagged(tags, title) or max(alike(name, each) for name in wanted for each in (named, (recipe or {}).get("title") or ""))
     words = web.page_text(page)
+    if sure and not (recipe and recipe.get("ingredients")) and locked(words):
+        log.info("\"%s\" is there, but only for who pays for it. It's read from the post instead\n%s", title[:100], final)
+        return {"locked": final}
     same = same_food(known, " ".join(line["text"] for line in recipe["ingredients"]) if recipe and recipe.get("ingredients") else words)
     # the title fits, and what's in it doesn't say otherwise; or only what's in it fits, and then nearly all of it
+    how = "too little is known of what's in the video to compare" if same is None else f"{same * 100:.0f}% of what's in the video is in it"
+    one = {"recipe": recipe, "page": page, "final": final, "title": title}
     if not (sure and (same is None or same >= 0.5)) and not (same is not None and same >= 0.8):
+        log.info("Not \"%s\": %s, %s\n%s", title[:100], "the name fits" if sure else "only a word of the name is the same", how, final)
+        if same is not None and not sure:
+            close.append((same, one))
         return None
+    log.info("\"%s\" it is: %s, %s\n%s", title[:100], "the name fits" if sure else "only a word of the name is the same", how, final)
+    return _read_it(one, read)
+
+
+def _read_it(one: dict, read) -> dict | None:
+    recipe, page, final = one["recipe"], one["page"], one["final"]
     if not (recipe and recipe.get("ingredients")) and read:
         recipe = read(final, page)
     if recipe and recipe.get("ingredients"):

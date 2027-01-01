@@ -391,10 +391,34 @@ def chat(prompt: str, schema: dict, timeout: float = 240.0, pictures: list[bytes
             continue
         log.info("Answered by %s (%s%s) in %.1f s\n%s", provider.name, provider.model, whose, time.monotonic() - started,
                  " · ".join(part for part in (
-                     what, f"{len(prompt):,} characters asked", f"{len(pictures)} pictures shown" if pictures else "", _used.text) if part))
+                     what, f"{len(prompt):,} characters asked", f"{len(pictures)} pictures shown" if pictures else "", _used.text) if part)
+                 + f"\nit said: {in_short(answer)}")
         count_answer(provider)
         return answer
     raise AIUnavailable(" · ".join(problems))
+
+
+def in_short(answer, longest: int = 700) -> str:
+    """An AI's answer as somebody would read it in the log: its words, without what only a program needs."""
+    def words(value) -> str:
+        if isinstance(value, dict):
+            return " ".join(said for each in value.values() if (said := words(each)))
+        if isinstance(value, (list, tuple)):
+            return "; ".join(said for each in value if (said := words(each)))
+        if isinstance(value, bool):
+            return "yes" if value else "no"
+        return " ".join(str("" if value is None else value).split())
+
+    if not isinstance(answer, dict):
+        return words(answer)[:longest]
+    parts = []
+    for name, value in answer.items():
+        said = words(value)
+        if said:
+            count = f" ({len(value)})" if isinstance(value, list) and len(value) > 1 else ""
+            room = max(120, longest // max(1, len(answer)))
+            parts.append(f"{name.replace('_', ' ')}{count}: {said[:room].rstrip() + '…' if len(said) > room else said}")
+    return " · ".join(parts)[:longest * 2] or "nothing"
 
 
 def ask(provider: Provider, prompt: str, schema: dict, timeout: float = 240.0, pictures: list[bytes] | None = None) -> dict:

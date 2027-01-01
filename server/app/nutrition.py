@@ -79,7 +79,8 @@ Ingredients:
 """
 
 PICK_PROMPT = """For each numbered food below, pick the database entry that is the same food in the same state
-(raw or cooked, fresh or dried). Answer with the entry's number as choice, or 0 when none of them is that food.
+(raw or cooked, fresh or dried). Of a herb, a spice or a seasoning mix that isn't listed itself, the one most like it will do. Answer
+with the entry's number as choice, or 0 when none of them is that food.
 
 {blocks}
 """
@@ -144,19 +145,48 @@ def foods() -> list[Food]:
         return _foods
 
 
+# what people call it, and what the table does
+_ALSO = [(re.compile(pattern, re.I), words) for pattern, words in (
+    (r"\b(?:bread ?crumbs?|panko)\b", "bread crumbs dry grated plain"),
+    (r"\bmayo\b", "mayonnaise salad dressing regular"),
+    (r"\b(?:beef|bone) (?:stock|broth|bouillon)\b", "soup beef broth canned ready to serve"),
+    (r"\bchicken (?:stock|broth|bouillon)\b", "soup chicken broth ready to serve"),
+    (r"\bvegetable (?:stock|broth|bouillon)\b", "soup vegetable broth ready to serve"),
+    (r"\b(?:aleppo|cayenne|ch?ill?i(?:es)? (?:flakes?|pepper flakes?)|red pepper flakes?|pul biber|gochugaru)\b", "spices pepper red cayenne"),
+    (r"\bcoriander(?: seeds?)?(?: ground)? powder\b|\bground coriander\b|\bcoriander ground\b", "spices coriander seed"),
+    (r"\b(?:italian|mixed|herb|dried) (?:style )?(?:herbs?|seasoning)\b", "spices oregano dried"),
+    (r"\bmint\b", "spearmint fresh"),
+    (r"\b(?:powdered|icing|confectioner'?s) sugar\b", "sugars powdered"),
+    (r"\b(?:corn ?flour|corn ?starch)\b", "cornstarch"),
+    (r"\b(?:double|heavy|whipping|thickened) cream\b", "cream fluid heavy whipping"),
+    (r"\b(?:plain|all.purpose|white) flour\b", "wheat flour white all purpose enriched bleached"),
+    (r"\b(?:bell pepper|capsicum)\b", "peppers sweet red raw"),
+    (r"\b(?:spring onions?|scallions?|green onions?)\b", "onions spring or scallions raw"),
+    (r"\baubergine\b", "eggplant raw"), (r"\bcourgettes?\b", "squash summer zucchini raw"), (r"\bprawns?\b", "crustaceans shrimp raw"),
+    (r"\b(?:minced?|ground) beef\b|\bbeef mince\b", "beef ground raw"),
+)]
+# how a food is, and not which one it is
+_STATE = {"raw", "cooked", "fresh", "dried", "dry", "plain", "ground", "whole", "canned", "frozen", "powder", "style"}
 COOKED = {"cooked", "boiled", "fried", "roasted", "baked", "grilled", "steamed", "braised", "stewed"}
 
 
 def search(name: str, limit: int = 6) -> list[Food]:
     """Foods in the table most like the name: sharing the most words, the main food named first, raw unless cooked."""
+    also = next((words for pattern, words in _ALSO if pattern.search(name)), "")
+    found = _search(also, 3) if also else []
+    return (found + [food for food in _search(name, limit) if food not in found])[:max(limit, len(found))]
+
+
+def _search(name: str, limit: int) -> list[Food]:
     table = foods()
     wanted = _words(name)
     if not wanted:
         return []
-    counts: dict[int, int] = {}
+    # "beef broth" is the soup with both words in it, before the forty cuts of beef that start with one of them
+    counts: dict[int, float] = {}
     for word in set(wanted):
         for i in _index.get(word, []):
-            counts[i] = counts.get(i, 0) + 1
+            counts[i] = counts.get(i, 0) + (1 if word in _STATE else 2)
     cooked = bool(COOKED & set(wanted))
 
     def score(i: int) -> float:
@@ -389,6 +419,16 @@ def _done(uid: str, state: str, message: str = "") -> None:
         _jobs[uid] = {"status": state, "message": message}
 
 
+def _counted(item: dict) -> str:
+    """"1 lb beef mince = Beef, ground, raw · 454 g · 1152 kcal", as a step in the log."""
+    weight = f"{item.get('grams') or 0} g"
+    if item.get("food"):
+        return f"{item['text']} = {item['food']} · {weight} · {item.get('kcal') or 0} kcal"
+    if not item.get("grams"):
+        return f"{item['text']} = nothing to count"
+    return f"{item['text']} = not found in the food table ({item.get('name') or 'no name'}, {weight})"
+
+
 def _as_asked(recipe_id: int, uid: str, recipe: dict):
     """The recipe, when it's still the one that was asked about, with the same ingredients and servings."""
     row = db.one("SELECT ingredients, servings FROM recipes WHERE id = ? AND uid = ?", (recipe_id, uid))
@@ -407,6 +447,7 @@ def _run(recipe_id: int, recipe: dict, uid: str, refund=lambda: None) -> None:
         refund()
         _done(uid, "failed", "The recipe was changed meanwhile. Work it out again.")
         return
+    log.info("What each ingredient was counted as\n%s", "\n".join(_counted(item) for item in estimate["items"][:80]))
     diets.refresh(recipe_id)  # its carbs and protein tell keto and high protein better than the ingredients do
     each = estimate["per_serving"]
     unknown = [item["text"] for item in estimate["items"] if not item["food"]]

@@ -219,6 +219,16 @@ class Api {
     }
   }
 
+  /// What exactly was changed, as the server says it: "favourite: no → yes". Its first line is what was done, which the
+  /// phone has its own words for.
+  static List<String> _said(http.Response response) {
+    try {
+      return Uri.decodeComponent(response.headers['x-dishstash-said'] ?? '').split('\n').skip(1).toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
   Future<dynamic> _exchange(String what, Future<http.Response> Function() call, Duration timeout, bool bytes) async {
     http.Response response;
     final clock = Stopwatch()..start();
@@ -262,7 +272,7 @@ class Api {
       final done = describeAction(what) ?? describeRead(what);
       final size = '${(response.bodyBytes.length / 1024).toStringAsFixed(1)} KB';
       if (done != null) {
-        AppLog.info(withNames(done), details: 'the server answered ${response.statusCode} in ${took()} · $size');
+        AppLog.info(withNames(done), details: [..._said(response), 'the server answered ${response.statusCode} in ${took()} · $size'].join('\n'));
       } else if (clock.elapsed > const Duration(seconds: 4)) {
         AppLog.warning('Slow answer: $what', source: 'server', details: '${took()} · $size');
       }

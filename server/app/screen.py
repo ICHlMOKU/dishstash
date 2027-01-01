@@ -158,5 +158,7 @@ def read(video: Path, caption: str, language: str) -> tuple[list[str], list[str]
     data = ai_providers.chat(
         PROMPT.format(count=len(pictures), seconds=round(seconds), language=language, caption=about), SCHEMA, 240.0, pictures=pictures)
     written, done = without_subtitles(_lines(data.get("written"))), _lines(data.get("done"))
-    log.info("On the screen: %s lines written, %s actions shown\n%s", len(written), len(done), " · ".join(written)[:500] or "no words about the recipe")
+    log.info("On the screen: %s lines written, %s actions shown\n%s", len(written), len(done), " · ".join(written)[:900] or "no words about the recipe")
+    if done:
+        log.info("What is done in the video\n%s", "\n".join(done)[:1500])
     return written, done

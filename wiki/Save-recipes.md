@@ -10,6 +10,8 @@ The **Recipes** tab opens with your latest recipe across the top and the few you
 
 Many videos only say where the recipe is. Dishstash looks there for you: it opens the website named in the caption, said out loud or shown in the video, or else the one on the creator's Instagram or TikTok profile (also through a page of links such as Linktree). There it finds the dish by its name and by what is in it, and takes the full recipe. A page that is only written text is read by your [AI](Smart-import). It also looks when a video gives the ingredients without their amounts. It keeps the video, and the recipe's notes say which page it came from.
 
+**Provecho**, where many creators keep their recipes, is looked at too. A free recipe is taken from there. One that's locked for paying subscribers can't be: you get what the video says and shows, and the link to the full one in the notes. If you pay for it, open that link, copy the recipe and save it with **Paste recipe text**.
+
 It doesn't always work: some creators' sites can't be searched, or keep recipes behind a payment or an app. Instagram may also want [your sign-in](#instagram-tiktok-and-facebook-sign-in) to show a profile. Then the recipe is read from the video as usual. If you find the page yourself, open it and tap **Share → Dishstash**.
 
 ## Inside Dishstash

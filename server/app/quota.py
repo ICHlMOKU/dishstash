@@ -212,5 +212,10 @@ def note(text: str, *, fine: bool = False) -> None:
         _notes.set(_notes.get() + (text,))
 
 
+def drop_note(text: str) -> None:
+    """It isn't so any more: the recipe came from somewhere better."""
+    _notes.set(tuple(note for note in _notes.get() if note != text))
+
+
 def notes() -> str:
     return " ".join(_notes.get())

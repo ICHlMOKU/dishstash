@@ -10,7 +10,7 @@ from collections import defaultdict
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
 
-from .. import ai, ai_providers, auth, cloud, db, first_setup
+from .. import activity, ai, ai_providers, auth, cloud, db, first_setup
 from .invites import accept_invite, load_invite
 
 router = APIRouter(prefix="/api")
@@ -90,6 +90,7 @@ def _ai_for(user: dict | None) -> bool:
 
 # The app's own choices kept with the account, so a new phone or a reinstall gets them back.
 APP_SETTINGS = {"units": ("asWritten", "metric", "us")}
+_SETTING_WORDS = {"asWritten": "as written", "metric": "grams and ml", "us": "cups and ounces"}
 
 
 def app_settings(user_id: int) -> dict:
@@ -103,12 +104,14 @@ class AppSettings(BaseModel):
 
 @router.put("/me/settings")
 def save_app_settings(body: AppSettings, user=Depends(auth.current_user)):
+    before = app_settings(user["id"])
     for key, allowed in APP_SETTINGS.items():
         value = getattr(body, key)
         if value is None:
             continue
         if value not in allowed:
             raise HTTPException(400, f"{key} can't be {value}.")
+        activity.tell_change(key, _SETTING_WORDS.get(before.get(key), "not chosen yet"), _SETTING_WORDS[value])
         db.execute(
             "INSERT INTO user_settings (user_id, key, value) VALUES (?, ?, ?) "
             "ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value",

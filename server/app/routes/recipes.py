@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from fastapi import APIRouter, Body, Depends, File, HTTPException, Request, Response, UploadFile
 from pydantic import BaseModel, Field
 
-from .. import at_home, ai, ai_providers, auth, categories, cloud, db, diets, fridge, helper, images, moments, nutrition, pantry, quota, speech, store, subtitles, translate, videos
+from .. import activity, at_home, ai, ai_providers, auth, categories, cloud, db, diets, fridge, helper, images, moments, nutrition, pantry, quota, speech, store, subtitles, translate, videos
 from .share import public_base
 
 router = APIRouter(prefix="/api")
@@ -99,7 +99,10 @@ def my_food(user=Depends(auth.current_user)):
 
 @router.put("/me/food")
 def save_my_food(body: HomeFood, user=Depends(auth.current_user)):
-    return {"food": at_home.put(user["id"], [item.model_dump() for item in body.food[:at_home.MOST]])}
+    was = at_home.of(user["id"])
+    now = at_home.put(user["id"], [item.model_dump() for item in body.food[:at_home.MOST]])
+    activity.tell_list("at home", *([f"{food['name']}{' (goes off ' + food['goes_off'] + ')' if food['goes_off'] else ''}" for food in foods] for foods in (was, now)))
+    return {"food": now}
 
 
 @router.post("/recipes/cookable")
@@ -116,6 +119,8 @@ def cookable(body: AtHome, user=Depends(auth.current_user)):
         for f in fridge.cookable([f["row"] for f in found], [food], always):
             uses.setdefault(f["row"]["id"], []).append(food)
     found.sort(key=lambda f: -len(uses.get(f["row"]["id"], [])))
+    activity.tell(f"has {', '.join(fridge.split(body.have))[:300]}" + (f"; to use up first: {', '.join(fridge.split(body.soon))[:200]}" if body.soon else ""))
+    activity.tell(f"{len(found)} recipes found" + (": " + ", ".join(f'"{f["row"]["title"][:50]}" ({f["have"]} of {f["total"]})' for f in found[:5]) if found else ""))
     return {"recipes": [
         {**store.recipe_summary(f["row"], marks.get(f["row"]["id"])), "have": f["have"], "total": f["total"],
          "missing": f["missing"], "missing_indexes": f["missing_indexes"], "uses_soon": uses.get(f["row"]["id"], [])}
@@ -166,6 +171,14 @@ def get_recipe(recipe_id: int, user=Depends(auth.current_user)):
     return store.recipe_full(store.get_visible_recipe(recipe_id, user["id"]), user["id"])
 
 
+def _tell_edit(before, after) -> None:
+    for name in ("title", "description", "author", "servings", "prep_minutes", "cook_minutes", "total_minutes", "notes"):
+        activity.tell_change(name.replace("_", " "), before[name], after[name])
+    for name in ("ingredients", "steps"):
+        activity.tell_list(name, *([str(line.get("text") or "") if isinstance(line, dict) else str(line) for line in lines]
+                                   for lines in (json.loads(row[name] or "[]") for row in (before, after))))
+
+
 @router.put("/recipes/{recipe_id}")
 def edit_recipe(recipe_id: int, data: dict = Body(...), user=Depends(auth.current_user)):
     row = store.get_own_recipe(recipe_id, user["id"])
@@ -177,6 +190,7 @@ def edit_recipe(recipe_id: int, data: dict = Body(...), user=Depends(auth.curren
     if "total_minutes" not in data and ("prep_minutes" in data or "cook_minutes" in data):
         merged["total_minutes"] = None
     store.update_recipe(recipe_id, merged)
+    _tell_edit(row, db.one("SELECT * FROM recipes WHERE id = ?", (recipe_id,)) or row)
     categories.start(user["id"])
     return store.recipe_full(db.one("SELECT * FROM recipes WHERE id = ?", (recipe_id,)), user["id"])
 
@@ -299,6 +313,11 @@ def mark(recipe_id: int, body: Mark, user=Depends(auth.current_user)):
     """A favourite, and this person's own note. Nobody else sees either."""
     store.get_visible_recipe(recipe_id, user["id"])
     db.execute("INSERT OR IGNORE INTO recipe_marks (user_id, recipe_id) VALUES (?, ?)", (user["id"], recipe_id))
+    before = db.one("SELECT favourite, note FROM recipe_marks WHERE user_id = ? AND recipe_id = ?", (user["id"], recipe_id))
+    if before and body.favourite is not None:
+        activity.tell_change("favourite", bool(before["favourite"]), body.favourite)
+    if before and body.note is not None:
+        activity.tell_change("note", before["note"], body.note.strip()[:4000], private=True)
     if body.favourite is not None:
         db.execute("UPDATE recipe_marks SET favourite = ? WHERE user_id = ? AND recipe_id = ?",
                    (int(body.favourite), user["id"], recipe_id))
@@ -328,7 +347,7 @@ def not_cooked(recipe_id: int, user=Depends(auth.current_user)):
 
 def _my_cook(recipe_id: int, cook_id: int, user_id: int):
     store.get_visible_recipe(recipe_id, user_id)
-    row = db.one("SELECT id, photo FROM recipe_cooked WHERE id = ? AND user_id = ? AND recipe_id = ?", (cook_id, user_id, recipe_id))
+    row = db.one("SELECT id, photo, stars FROM recipe_cooked WHERE id = ? AND user_id = ? AND recipe_id = ?", (cook_id, user_id, recipe_id))
     if row is None:
         raise HTTPException(404, "That time isn't there any more.")
     return row
@@ -341,7 +360,8 @@ class Stars(BaseModel):
 @router.put("/recipes/{recipe_id}/cooked/{cook_id}")
 def rate_cook(recipe_id: int, cook_id: int, body: Stars, user=Depends(auth.current_user)):
     """How it turned out that time: one to five stars, or none. Only this person sees them."""
-    _my_cook(recipe_id, cook_id, user["id"])
+    before = _my_cook(recipe_id, cook_id, user["id"])
+    activity.tell_change("stars", before["stars"], body.stars, private=True)
     db.execute("UPDATE recipe_cooked SET stars = ? WHERE id = ?", (body.stars, cook_id))
     return store.my_marks(recipe_id, user["id"])
 

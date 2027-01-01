@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
-from .. import auth, db, store
+from .. import activity, auth, db, store
 from .invites import create_invite
 from .share import public_base
 
@@ -62,6 +62,7 @@ def create_folder(body: FolderBody, user=Depends(auth.current_user)):
     cursor = db.execute(
         f"INSERT INTO folders (id, owner_id, name, created_at) VALUES ({db.next_id('folders')}, ?, ?, ?)", (user["id"], _name(body.name), db.now())
     )
+    activity.tell(f"called \"{_name(body.name)}\"")
     return {"id": cursor.lastrowid, "name": _name(body.name)}
 
 
@@ -105,6 +106,7 @@ def get_folder(folder_id: int, user=Depends(auth.current_user)):
 @router.put("/folders/{folder_id}")
 def rename_folder(folder_id: int, body: FolderBody, user=Depends(auth.current_user)):
     store.require_folder(folder_id, user["id"], owner_only=True)
+    activity.tell(f"now called \"{_name(body.name)}\"")
     db.execute("UPDATE folders SET name = ? WHERE id = ?", (_name(body.name), folder_id))
     return {"ok": True}
 
@@ -123,6 +125,7 @@ def add_recipe(folder_id: int, body: AddRecipe, user=Depends(auth.current_user))
     store.require_folder(folder_id, user["id"])
     row = store.get_visible_recipe(body.recipe_id, user["id"])
     recipe_id = row["id"]
+    activity.tell(f"\"{row['title'][:80]}\" (recipe {recipe_id})" + ("" if row["owner_id"] == user["id"] else ", as a copy of somebody else's"))
     if db.one("SELECT 1 FROM folder_recipes WHERE folder_id = ? AND recipe_id = ?", (folder_id, recipe_id)):
         return {"ok": True, "recipe_id": recipe_id, "copied": False}
     if row["owner_id"] != user["id"]:

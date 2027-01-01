@@ -10,7 +10,7 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from .. import auth, db, eating, media, store
+from .. import activity, auth, db, eating, media, store
 from ..webpage import V
 from .share import SOURCE_NAMES, _minutes
 
@@ -122,6 +122,8 @@ ol li::marker {{ font-weight:700; color:#B5760A; }}
 @router.post("/recipes/{recipe_id}/print")
 def print_recipe(recipe_id: int, body: Shown, user=Depends(auth.current_user)):
     row = store.get_visible_recipe(recipe_id, user["id"])
+    if body.title and body.title != row["title"]:
+        activity.tell(f"as \"{body.title[:80]}\"")
     return _page(body.title or row["title"], _recipe(row, body))
 
 

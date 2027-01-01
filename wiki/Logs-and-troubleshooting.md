@@ -23,24 +23,25 @@ Tap it for every step on the way, with the seconds since it began. **Copy this o
 
 **Server** (admin only):
 
-- **Everything anyone changes**, with who, which recipe, folder or list by name, from which phone, and how long it took.
-- **Every recipe saved, step by step**: the link, how the post was read, the caption's length, what kind of video it is (size, sharpness, pictures a second, length) and what was said in it, which AI read it, and what came out (ingredients, which of them have no amount, steps, servings, language), or why it failed. The last line says where the time went: downloading, listening, looking at the screen, the AI.
+- **Everything anyone changes**, with who, which recipe, folder or list by name, and what exactly: "servings: 4 → 6", the ingredients that were added or removed, the meal that moved from one day to another. Other people's notes, stars and targets for a day aren't in it, only that they changed them.
+- **Every recipe saved, step by step**: the link, the words under the post, what kind of video it is (size, sharpness, pictures a second, length), what was said and shown in it, which web pages of the creator were looked at and why one was or wasn't taken, which AI read it, and what came out (ingredients, which of them have no amount, steps, servings, language), or why it failed. The last line says where the time went: downloading, listening, looking at the screen, the AI.
 - **Every video somebody watches**: how much of it, how fast it started, how often it stopped to wait and for how long, whether it ran slow, and what kind of video it is. A browser also says how many pictures it had to skip.
-- **Every AI answer**: which AI and model, whose key, what it was asked for (reading a recipe, translating, weighing ingredients…), how long it took and how many tokens it used. When one fails, why, and which is asked next.
-- **Nutrition**: the numbers, and which ingredients weren't found in the food table.
+- **Every AI answer**: which AI and model, whose key, what it was asked for (reading a recipe, translating, weighing ingredients…), how long it took, how many tokens it used, and what it answered, in short. When one fails, why, and which is asked next.
+- **Nutrition**: the numbers, and what every ingredient was counted as, with its weight and calories, or that it wasn't found in the food table.
+- **The Home Screen widget**: what it shows, each time that changes.
 - **Steps read aloud**: the step's first words, for whom, and whether it was new or the kept copy.
 - **Requests that failed**, with who asked and the server's reason, and answers that took longer than 4 seconds.
 - Sign-ins and failed sign-ins, limits used up, cloud storage moves and warnings, backups.
 
-**This browser** (on the web page): what you changed and how long it took, the connection going and coming back, timers, what hands-free heard, and errors. Search, copy or save it. It keeps the last 600 lines, in that browser only.
+**This browser** (on the web page): what you changed, from what to what, and how long it took, the connection going and coming back, timers, what hands-free heard, and errors. Search, copy or save it. It keeps the last 600 lines, in that browser only.
 
 **This phone**:
 
-- What you do: recipes and folders you open, tabs, changes, imports and how they ended, with how fast the server answered.
+- What you do: recipes and folders you open, tabs, changes and what exactly changed, imports and how they ended, with how fast the server answered.
 - **Cooking**: which step, each step read aloud and in which voice, every command hands-free heard and what it took it for, short things it heard and didn't understand, and each timer (when it was set, for how long, when it was up, when you stopped it).
 - Requests that failed and why, every change of network (Wi-Fi or mobile data, signal, adblocker, DNS), and crashes. The same problem repeating is one line with a count.
 
-What you type, such as notes, searches and passwords, isn't logged. The server's log does name recipes, folders and imported links, also other people's: the admin can read those there.
+Passwords and searches are never logged, and your own notes, stars and targets only in your own phone's or browser's log (and in the server's when you're the admin). The server's log does name recipes, folders, groceries, planned meals, food at home and imported links with what is in them, also other people's: the admin can read those there.
 
 **Search** finds any word in the log. **Problems** shows only what went wrong, **Saved recipes** only the recipes people saved. **Copy** or **Share** sends the log, for example to whoever helps you. Keys, passwords and sign-in cookies are always replaced with `[hidden]`; names, links and your server's address are not, so look it over before posting it in public.
 

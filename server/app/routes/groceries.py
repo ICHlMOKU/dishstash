@@ -11,7 +11,7 @@ from functools import lru_cache
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from .. import auth, db, pantry, shopping, store, translate
+from .. import activity, auth, db, pantry, shopping, store, translate
 from ..ingredients import CATEGORIES, merge_amounts, to_grocery
 from .invites import create_invite
 from .share import public_base
@@ -181,6 +181,7 @@ def create_list(body: ListBody, user=Depends(auth.current_user)):
         f"INSERT INTO grocery_lists (id, owner_id, name, created_at, updated_at) VALUES ({db.next_id('grocery_lists')}, ?, ?, ?, ?)",
         (user["id"], _list_name(body.name), stamp, stamp),
     )
+    activity.tell(f"called \"{_list_name(body.name)}\"")
     return {"id": cursor.lastrowid}
 
 
@@ -258,6 +259,7 @@ def get_list(list_id: int, user=Depends(auth.current_user)):
 @router.put("/lists/{list_id}")
 def rename_list(list_id: int, body: ListBody, user=Depends(auth.current_user)):
     store.require_list(list_id, user["id"], owner_only=True)
+    activity.tell(f"now called \"{_list_name(body.name)}\"")
     db.execute("UPDATE grocery_lists SET name = ? WHERE id = ?", (_list_name(body.name), list_id))
     return {"ok": True}
 
@@ -281,6 +283,7 @@ def new_item(list_id: int, body: ItemBody, user=Depends(auth.current_user)):
         for line in lines:
             add_item(list_id, user["id"], line, category=body.category)
         store.touch_list(list_id)
+    activity.tell("added " + "; ".join(lines)[:500])
     return get_list(list_id, user)
 
 
@@ -309,7 +312,9 @@ def get_pantry(user=Depends(auth.current_user)):
 
 @router.put("/me/pantry")
 def put_pantry(body: PantryBody, user=Depends(auth.current_user)):
-    return {"foods": pantry.put(user["id"], body.foods[:300])}
+    was, now = pantry.get(user["id"]), pantry.put(user["id"], body.foods[:300])
+    activity.tell_list("always at home", was, now)
+    return {"foods": now}
 
 
 @router.put("/lists/{list_id}/items/{item_id}")
@@ -337,7 +342,18 @@ def update_item(list_id: int, item_id: int, body: ItemUpdate, user=Depends(auth.
         if changes:
             db.execute(f"UPDATE grocery_items SET {', '.join(f'{name} = ?' for name in changes)} WHERE id = ?", (*changes.values(), item["id"]))
             store.touch_list(list_id)
+    _tell_item(item, changes, told)
     return {"ok": True, **told}
+
+
+def _tell_item(item, changes: dict, told: dict) -> None:
+    if "checked" in changes:
+        activity.tell(f"{'ticked off' if changes['checked'] else 'put back'} {item['name'][:80]}")
+    elif told:
+        activity.tell(f"{item['name'][:80]}: an older tick, not used")
+    for name in ("name", "amount", "category"):
+        if name in changes:
+            activity.tell_change(f"{name} of {item['name'][:80]}", item[name], changes[name])
 
 
 def _place(user_id: int, item, body: ItemUpdate) -> dict:
@@ -369,6 +385,9 @@ def _the_item(list_id: int, item_id: int, uid: str | None):
 @router.delete("/lists/{list_id}/items/{item_id}")
 def delete_item(list_id: int, item_id: int, uid: str = "", user=Depends(auth.current_user)):
     store.require_list(list_id, user["id"])
+    item = db.one("SELECT name, amount FROM grocery_items WHERE id = ? AND list_id = ?", (item_id, list_id))
+    if item:
+        activity.tell(" ".join(part for part in (item["amount"], item["name"][:80]) if part))
     with db.transaction():
         db.execute("DELETE FROM grocery_items WHERE id = ? AND list_id = ? AND ? IN ('', uid)", (item_id, list_id, uid))
         store.touch_list(list_id)
@@ -378,6 +397,8 @@ def delete_item(list_id: int, item_id: int, uid: str = "", user=Depends(auth.cur
 @router.post("/lists/{list_id}/clear")
 def clear(list_id: int, body: ClearBody, user=Depends(auth.current_user)):
     store.require_list(list_id, user["id"])
+    gone = [row["name"] for row in db.all_rows("SELECT name FROM grocery_items WHERE list_id = ? AND (checked = 1 OR ? = 'all') ORDER BY id", (list_id, body.which))]
+    activity.tell(f"{len(gone)} items{', the unticked ones too' if body.which == 'all' else ''}" + (f": {', '.join(gone)[:500]}" if gone else ""))
     if body.which == "all":
         db.execute("DELETE FROM grocery_items WHERE list_id = ?", (list_id,))
     else:

@@ -1,6 +1,6 @@
 """The server's log: what it did and what went wrong.
 
-Every line goes to three places: the container log (as before), the file /data/logs/dishstash.log (five files of 1 MB),
+Every line goes to three places: the container log (as before), the file /data/logs/dishstash.log (five files of 2 MB),
 and the last 2,000 lines the app shows in Settings → Logs. Those are kept in /data/logs/recent.jsonl too, so they are
 still there after the server was updated or restarted.
 
@@ -64,7 +64,7 @@ class _HidingFormatter(logging.Formatter):
 
 _SOURCES = {"jobs": "Saving", "import": "Saving", "social": "Post", "videos": "Video", "screen": "Video", "web": "Web page", "ocr": "Photo",
             "ai": "AI", "moments": "Video steps", "speech": "Reading aloud", "logins": "Sign-in", "accounts": "People", "setup": "Server",
-            "activity": "Activity", "translate": "Translation", "playing": "Video", "push": "Reminders", "ask": "Questions", "quota": "Limits", "shopping": "Groceries"}
+            "activity": "Activity", "translate": "Translation", "playing": "Video", "push": "Reminders", "ask": "Questions", "quota": "Limits", "shopping": "Groceries", "widget": "Widget", "creator_site": "Web page", "printing": "Printing"}
 
 
 def _source(name: str) -> str:
@@ -147,6 +147,12 @@ def timing():
         _spent.reset(before)
 
 
+def quoted(text: str, longest: int = 1500) -> str:
+    """What somebody wrote or said, as a step in the log: without empty lines, and not endless."""
+    lines = "\n".join(line.strip() for line in str(text).splitlines() if line.strip())
+    return lines if len(lines) <= longest else f"{lines[:longest].rstrip()}… ({len(lines) - longest:,} more characters)"
+
+
 def how_long(seconds: float) -> str:
     return f"{seconds:.1f} s" if seconds < 100 else f"{int(seconds) // 60} min {int(seconds) % 60} s"
 
@@ -214,7 +220,7 @@ class Ring(logging.Handler):
         path = folder / "recent.jsonl"
         older = [file for file in (folder / "recent.jsonl.1", path) if file.exists()]
         lines = [line for file in older for line in _read_back(file)] if older else _from_text(folder / "dishstash.log")
-        kept = RotatingFileHandler(path, maxBytes=1_500_000, backupCount=1, encoding="utf-8")
+        kept = RotatingFileHandler(path, maxBytes=4_000_000, backupCount=1, encoding="utf-8")
         kept.setFormatter(logging.Formatter("%(message)s"))
         with self._guard:
             now = list(self.lines)
@@ -303,7 +309,7 @@ def setup() -> None:
     try:
         folder = db.DATA_DIR / "logs"
         folder.mkdir(parents=True, exist_ok=True)
-        to_file = RotatingFileHandler(folder / "dishstash.log", maxBytes=1_000_000, backupCount=4, encoding="utf-8")
+        to_file = RotatingFileHandler(folder / "dishstash.log", maxBytes=2_000_000, backupCount=4, encoding="utf-8")
         to_file.setFormatter(_HidingFormatter(FORMAT))
         handlers.append(to_file)
         ring.keep_in(folder)

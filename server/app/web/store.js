@@ -17,6 +17,14 @@ const DEVICE = `${browser} on ${system}`;
 
 const words = { POST: 'Sent', PUT: 'Changed', DELETE: 'Removed' };
 
+/** What the server says was changed, with its details: "You changed your favourite or note on recipe 7 …". */
+function said(response) {
+  try {
+    const [what, ...details] = decodeURIComponent(response.headers.get('x-dishstash-said') ?? '').split('\n');
+    return [what && `You ${what.replace(/"[^"]*"|\btheir\b|\bthey\b/g, (word) => ({ their: 'your', they: 'you' })[word] ?? word)}`, ...details];
+  } catch { return ['']; }
+}
+
 async function ask(method, path, body, { wait } = {}) {
   const form = body instanceof FormData;
   const began = performance.now();
@@ -43,7 +51,10 @@ async function ask(method, path, body, { wait } = {}) {
   reached();
   const took = performance.now() - began;
   if (response.ok) {
-    if (method !== 'GET' || took > 3000) log.info(`${words[method] ?? 'Slow answer'}: ${path}`, { source: 'server', details: `${Math.round(took)} ms` });
+    if (method !== 'GET' || took > 3000) {
+      const [what, ...details] = said(response);
+      log.info(what || `${words[method] ?? 'Slow answer'}: ${path}`, { source: 'server', details: [...details, `${Math.round(took)} ms`].join('\n') });
+    }
     return data;
   }
   const detail = data?.detail;

@@ -7,7 +7,7 @@ from datetime import date, timedelta
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from .. import ahead, eating, ai, ai_providers, auth, db, diets, quota, store, weekplan
+from .. import activity, ahead, eating, ai, ai_providers, auth, db, diets, quota, store, weekplan
 from .groceries import add_recipe_to_list
 
 router = APIRouter(prefix="/api")
@@ -94,7 +94,10 @@ class Target(BaseModel):
 
 @router.put("/me/target")
 def set_target(body: Target, user=Depends(auth.current_user)):
-    return eating.set_target(user["id"], body.model_dump())
+    was, now = eating.target(user["id"]), eating.set_target(user["id"], body.model_dump())
+    for name, what in (("kcal", "calories"), ("protein", "protein, g"), ("carbs", "carbs, g")):
+        activity.tell_change(what, was[name], now[name], private=True)
+    return now
 
 
 @router.get("/plan/evenings")
@@ -113,7 +116,13 @@ def add_entry(body: PlanBody, user=Depends(auth.current_user)):
         f"INSERT INTO meal_plan (id, user_id, day, slot, recipe_id, note, created_at) VALUES ({db.next_id('meal_plan')}, ?, ?, ?, ?, ?, ?)",
         (user["id"], _day(body.day), _slot(body.slot), body.recipe_id or None, body.note.strip()[:200], db.now()),
     )
+    activity.tell(f"{_meal(body.recipe_id, body.note)} for {_slot(body.slot).lower()} on {_day(body.day)}")
     return {"id": cursor.lastrowid}
+
+
+def _meal(recipe_id: int | None, note: str) -> str:
+    row = db.one("SELECT title FROM recipes WHERE id = ?", (recipe_id,)) if recipe_id else None
+    return f"\"{(row['title'] if row else note.strip() or 'a recipe')[:80]}\""
 
 
 class Shown(BaseModel):
@@ -158,6 +167,10 @@ def plan_ideas(body: IdeasBody, user=Depends(auth.current_user)):
             quota.give_back_ai(user["id"], day, "week")
     if refusal and not body.quick:
         found["notes"].append(f"Planned without AI. {refusal}")
+    activity.tell(" · ".join(part for part in (
+        f"{len(meals)} meals", f"diets {diets.words(body.diets)}" if diets.valid(body.diets) else "", f"{body.max_minutes} minutes at most" if body.max_minutes else "",
+        f"wish: {' '.join(body.wish.split())[:200]}" if body.wish.strip() else "", "picked by the AI" if found["by_ai"] else "picked without AI") if part))
+    activity.tell("\n".join(f"{idea['day']} {idea['slot'].lower()}: {idea['recipe']['title'][:80] if idea['recipe'] else 'nothing that fits'}" for idea in found["ideas"]))
     return found
 
 
@@ -176,6 +189,7 @@ def add_many(body: ManyBody, user=Depends(auth.current_user)):
         rows.append((user["id"], _day(meal.day), _slot(meal.slot), meal.recipe_id, "", db.now()))
     with db.transaction():
         ids = [db.execute(f"INSERT INTO meal_plan (id, user_id, day, slot, recipe_id, note, created_at) VALUES ({db.next_id('meal_plan')}, ?, ?, ?, ?, ?, ?)", row).lastrowid for row in rows]
+    activity.tell("\n".join(f"{day} {slot.lower()}: {_meal(recipe_id, '')}" for _, day, slot, recipe_id, *_ in rows))
     return {"ids": ids}
 
 
@@ -187,12 +201,16 @@ def move_entry(entry_id: int, body: PlanMove, user=Depends(auth.current_user)):
     day = _day(body.day) if body.day else row["day"]
     slot = _slot(body.slot) if body.slot else row["slot"]
     db.execute("UPDATE meal_plan SET day = ?, slot = ? WHERE id = ?", (day, slot, entry_id))
+    activity.tell_change(_meal(row["recipe_id"], row["note"]), f"{row['slot'].lower()} on {row['day']}", f"{slot.lower()} on {day}")
     return {"ok": True}
 
 
 @router.delete("/plan/{entry_id}")
 def delete_entry(entry_id: int, user=Depends(auth.current_user)):
+    row = db.one("SELECT * FROM meal_plan WHERE id = ? AND user_id = ?", (entry_id, user["id"]))
     db.execute("DELETE FROM meal_plan WHERE id = ? AND user_id = ?", (entry_id, user["id"]))
+    if row:
+        activity.tell(f"{_meal(row['recipe_id'], row['note'])}, {row['slot'].lower()} on {row['day']}")
     return {"ok": True}
 
 
@@ -220,4 +238,5 @@ def plan_to_list(body: PlanToList, user=Depends(auth.current_user)):
             recipes += 1
     if recipes == 0:
         raise HTTPException(400, "There are no recipes planned for those days.")
+    activity.tell(f"{items} items from {recipes} recipes, {first} to {last}" + (f"; always at home: {', '.join(at_home)[:300]}" if at_home else ""))
     return {"recipes": recipes, "items": items, "at_home": at_home}

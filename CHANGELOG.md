@@ -3,6 +3,26 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.45.0] - 2027-01-02
+
+Update the server first; the app then offers the same version by itself.
+
+### Added
+- **Logs with everything in them.** A change says what it was and what it is now ("favourite: no → yes", which ingredients were added
+  or removed, which meal moved from when to when). A saved recipe also has the words under the post, what was said and shown in the
+  video, which web pages were looked at and why one was or wasn't taken, what the AI answered, and the ingredients and steps as they
+  were kept. Nutrition lists what every ingredient was counted as, with its weight and calories. The phone's and the browser's own
+  logs say what changed too.
+- **"Link in bio" on Provecho:** many creators keep their recipes there. A free one is taken. One that is locked for paying
+  subscribers is read from the video instead, and the recipe says so, with the link to the full one.
+- When Instagram doesn't show a profile, the same name is looked for on TikTok, Provecho, Linktree, Beacons and Stan.
+
+### Fixed
+- **Recipes from a web page:** the story above the recipe was sometimes read as ingredients.
+- **Recipes from the creator's website** said they were partly read from the video's screen. They say which page they come from.
+- **Nutrition finds more foods:** broth, breadcrumbs, mayo, chilli flakes, ground coriander, mint and seasoning mixes were left out.
+- Printing from the phone left a false problem in the log.
+
 ## [1.44.1] - 2027-01-02
 
 Update the server first; the app then offers the same version by itself.

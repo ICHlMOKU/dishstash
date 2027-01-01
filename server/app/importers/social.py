@@ -17,7 +17,7 @@ from urllib.parse import quote, urlparse
 import httpx
 from bs4 import BeautifulSoup
 
-from .. import cancel, db, logins, net, settings
+from .. import cancel, db, logbook, logins, net, settings
 from ..images import BROWSER_UA
 from . import ImportFailed
 
@@ -655,6 +655,6 @@ def transcribe(media: Path) -> str:
         subtitles.heard(media.name, said, str(getattr(info, "language", "") or ""))
     except Exception as exc:  # the recipe is read all the same
         log.warning("Couldn't keep what was said in %s for its subtitles: %s", media.name, exc)
-    log.info("Video speech: %s characters, language %s\n%.0f s of video listened to in %.1f s", len(text),
-             getattr(info, "language", "?"), getattr(info, "duration", 0) or 0, time.monotonic() - started)
+    log.info("Video speech: %s characters, language %s\n%.0f s of video listened to in %.1f s\n%s", len(text),
+             getattr(info, "language", "?"), getattr(info, "duration", 0) or 0, time.monotonic() - started, logbook.quoted(text) or "nobody says anything")
     return text.strip()

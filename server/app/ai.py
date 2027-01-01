@@ -6,6 +6,7 @@ Which AI answers (Ollama, Gemini, Claude, ChatGPT) and in what order is up to ai
 from __future__ import annotations
 
 import logging
+import re
 
 from . import adverts, ai_providers, categories, diets, parts
 from .ai_providers import MAX_ANSWER_TOKENS, AIUnavailable  # noqa: F401  (used by other modules and tests)
@@ -234,7 +235,10 @@ def _as_int(value):
 
 
 def _lines(values) -> list[str]:
-    return [str(v).strip() for v in values or [] if str(v).strip()]
+    return [_TO_TASTE.sub(r"\1, to taste", str(v).strip()) for v in values or [] if str(v).strip()]
+
+
+_TO_TASTE = re.compile(r"^to taste[,:]? +(.+)$", re.I)  # as a page with its amounts in a column of their own is read
 
 
 def _notes(notes: str) -> str:
@@ -305,7 +309,7 @@ def structure_recipe(text: str, hint: str = "") -> dict | None:
     one_by_one = not watched or adverts.lists_food(
         [line for part in found if part.kind == "part" for line in part.text.splitlines()])
     if one_by_one and parts.has_several_parts(found):
-        log.info("Reading %s parts one at a time: %s", len(found), ", ".join(p.name for p in found))
+        log.info("Reading %s parts one at a time: %s", len(found), ", ".join(p.name or "the main ingredients" for p in found))
         recipe = _structure_parts(text, found, hint_line, language)
         if recipe is None or recipe["ingredients"]:
             return recipe

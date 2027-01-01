@@ -156,3 +156,58 @@ def test_a_site_that_trips_it_up_costs_nothing(pearl, monkeypatch):
     monkeypatch.setattr(creator_site, "_sites", broken)
     monkeypatch.setattr(social, "transcribe", lambda path: "Full recipes on my website")
     assert pipeline._read_social(post(STORY), "instagram", "v.mp4")["title"] == "Creamy Italian Meatballs"
+
+
+# a creator whose recipes are on Provecho: the list is in the page's data, and a recipe can be locked
+
+def shelf(internet, *names, text="Ingredients This recipe is locked. Please subscribe to unlock."):
+    data = json.dumps({"props": {"pageProps": {"creatorRecipes": {"all": [{"id": f"abcdef{n}", "name": name} for n, name in enumerate(names)]}}}})
+    internet["https://www.provecho.co/hungrydylan"] = internet["https://provecho.co/hungrydylan"] = f'<script id="__NEXT_DATA__" type="application/json">{data}</script>'
+    for n, name in enumerate(names):
+        internet[f"https://www.provecho.co/platform/recipe/abcdef{n}"] = f"<title>{name}</title><body><h1>{name}</h1><p>1 hr 15 min</p><p>8 sticks</p><p>{text}</p></body>"
+
+
+def watched(monkeypatch, recipe):
+    monkeypatch.setattr(pipeline, "_structure", lambda *a, **k: recipe and json.loads(json.dumps(recipe)))
+    pipeline.quota.begin_import(0)
+
+
+STICKS = {"title": "Hot honey mozzarella sticks", "notes": "", "ingredients": [{"text": "mozzarella"}, {"text": "hot honey"}], "steps": [{"text": "Fry."}]}
+
+
+@pytest.mark.parametrize("links", [["https://provecho.co/hungrydylan", "https://kit.example/ebook"], []])  # []: Instagram didn't show the profile
+def test_a_locked_recipe_is_told_and_the_post_is_read(app_module, internet, monkeypatch, links):
+    monkeypatch.setattr(creator_site, "profile_links", lambda platform, name: links)
+    shelf(internet, "Fried Mac & Cheese Balls", "Hot Honey Garlic Mozzarella Sticks 😍")
+    watched(monkeypatch, STICKS)
+    recipe = pipeline._read_social(post("HOT HONEY MOZZARELLA STICKS\nRecipe: link in bio", author="hungrydylan"), "instagram", None)
+    assert recipe["steps"] and recipe["notes"] == "The full recipe, for subscribers: https://www.provecho.co/platform/recipe/abcdef1"
+    assert "only for paying subscribers" in pipeline.quota.notes() and pipeline.quota.worth_a_look()
+    assert internet["asked"].count("https://www.provecho.co/platform/recipe/abcdef1") == 1  # not looked for twice
+
+
+def test_a_locked_recipe_the_post_says_nothing_about(app_module, internet, monkeypatch):
+    monkeypatch.setattr(creator_site, "profile_links", lambda platform, name: ["https://provecho.co/hungrydylan"])
+    shelf(internet, "Hot Honey Garlic Mozzarella Sticks")
+    watched(monkeypatch, None)
+    with pytest.raises(pipeline.ImportFailed, match="only for paying subscribers of provecho.co"):
+        pipeline._read_social(post("HOT HONEY MOZZARELLA STICKS\nRecipe: link in bio", author="hungrydylan"), "instagram", None)
+
+
+def test_a_free_recipe_there_is_taken(app_module, internet, monkeypatch):
+    monkeypatch.setattr(creator_site, "profile_links", lambda platform, name: ["https://linktr.ee/hungrydylan"])
+    internet["https://linktr.ee/hungrydylan"] = '<script>{"links":[{"title":"Ebook","url":"https:\\u002F\\u002Fkit.example\\u002Febook"},{"title":"Recipes","url":"https:\\u002F\\u002Fprovecho.co\\u002Fhungrydylan"}]}</script>'
+    shelf(internet, "Hot Honey Garlic Mozzarella Sticks")
+    internet["https://www.provecho.co/platform/recipe/abcdef0"] = page("Hot Honey Garlic Mozzarella Sticks", ("200 g mozzarella", "3 tbsp honey"))
+    recipe = pipeline._read_social(post("HOT HONEY MOZZARELLA STICKS\nRecipe: link in bio", author="hungrydylan"), "instagram", None)
+    assert [line["text"] for line in recipe["ingredients"]] == ["200 g mozzarella", "3 tbsp honey"]
+
+
+def test_a_page_that_only_asks_to_subscribe_isnt_locked():
+    assert creator_site.locked("Kabobs\nThis recipe is locked. Please subscribe to unlock.") and not creator_site.locked("Kabobs\n400 g beef\n1 onion")
+    assert not creator_site.locked("Kabobs\n400 g beef\n1 onion\n2 tsp salt\n1 egg\nSubscribe to see my newsletter")
+
+
+def test_a_link_to_a_locked_recipe_says_so():
+    with pytest.raises(pipeline.ImportFailed, match="locked: provecho.co only shows it"):
+        pipeline._import_page("https://www.provecho.co/platform/recipe/abcdef0", "<title>Sticks</title><body><h1>Sticks</h1><p>This recipe is locked. Please subscribe to unlock.</p></body>")

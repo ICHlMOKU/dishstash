@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from fastapi import APIRouter, Depends
 
 from .. import auth, db, store
@@ -10,6 +12,8 @@ from .plan import _day
 router = APIRouter(prefix="/api")
 
 LINES = 30
+log = logging.getLogger("dishstash.widget")
+_shown: dict[int, str] = {}  # what each person's widget said last: a line in the log only when that changed
 
 
 @router.get("/widget")
@@ -29,5 +33,10 @@ def widget(day: str, list_id: int = 0, user=Depends(auth.current_user)):
         left = db.all_rows("SELECT name, amount FROM grocery_items WHERE list_id = ? AND checked = 0 ORDER BY id", (lists[0]["id"],))
         groceries = {"id": lists[0]["id"], "name": lists[0]["name"], "left": len(left),
                      "items": [{"name": item["name"], "amount": item["amount"]} for item in left[:LINES]]}
+    says = (f"tonight {', '.join((meal['title'] or meal['note'])[:60] for meal in meals) or 'nothing planned'}; "
+            + (f"{groceries['left']} things to buy on \"{groceries['name'][:60]}\"" if groceries else "no grocery list"))
+    if _shown.get(user["id"]) != f"{day} {says}":
+        _shown[user["id"]] = f"{day} {says}"
+        log.info("The Home Screen widget of %s was brought up to date\n%s", user["display_name"], says)
     return {"day": day, "groceries": groceries, "dinner": [
         {"id": meal["id"], "title": meal["title"] or meal["note"], "image": store.image_url(meal["image"]), "total_minutes": meal["total_minutes"]} for meal in meals]}
