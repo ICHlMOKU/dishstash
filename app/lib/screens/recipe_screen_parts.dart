@@ -200,9 +200,17 @@ class _Facts extends StatelessWidget {
 
 /// A colour for a kind of thing on a recipe: a pale or deep ground with its own ink, for light and for dark.
 class _Tint {
-  const _Tint(this.lightGround, this.lightInk, this.darkGround, this.darkInk);
+  const _Tint(this.lightGround, this.lightInk, this.darkGround, this.darkInk, {this.lightFull, this.onDarkFull});
 
   final Color lightGround, lightInk, darkGround, darkInk;
+
+  /// What is open now, filled with its colour: white on a deep one in the light, deep on a bright one (its ink) in the dark.
+  final Color? lightFull, onDarkFull;
+
+  // the three parts of a recipe
+  static const ingredients = _Tint(Color(0xFFDAF0E0), Color(0xFF1F6B3A), Color(0xFF1C4230), Color(0xFF8FDDA8), lightFull: Color(0xFF2A7A45), onDarkFull: Color(0xFF0B2415));
+  static const steps = _Tint(Color(0xFFFBE2D9), Color(0xFF9B3A1C), Color(0xFF4B2A20), Color(0xFFF7A48B), lightFull: Color(0xFFC04F2B), onDarkFull: Color(0xFF34140A));
+  static const notes = _Tint(Color(0xFFDDE9FB), Color(0xFF24508F), Color(0xFF1D3350), Color(0xFF9CC0F7), lightFull: Color(0xFF2F62AE), onDarkFull: Color(0xFF0C1E38));
 
   static const protein = _Tint(Color(0xFFFBE0E8), Color(0xFF9C1F46), Color(0xFF4A2030), Color(0xFFFFA9C0));
   static const carbs = _Tint(Color(0xFFFBEBCB), Color(0xFF664705), Color(0xFF43350F), Color(0xFFFFD572));
@@ -211,6 +219,8 @@ class _Tint {
   static const folder = _Tint(Color(0xFFEAE2FA), Color(0xFF5A3A9C), Color(0xFF33284F), Color(0xFFC9B0F5));
   static const cooked = _Tint(Color(0xFFFBE2D9), Color(0xFF9B3A1C), Color(0xFF4B2A20), Color(0xFFF7A48B));
   static const cheaper = _Tint(Color(0xFFDAF0E0), Color(0xFF1F6B3A), Color(0xFF1C4230), Color(0xFF8FDDA8));
+
+  (Color, Color) full(BuildContext context) => Theme.of(context).brightness == Brightness.dark ? (darkInk, onDarkFull!) : (lightFull!, Colors.white);
 
   (Color, Color) of(BuildContext context) => Theme.of(context).brightness == Brightness.dark ? (darkGround, darkInk) : (lightGround, lightInk);
 }
@@ -348,23 +358,28 @@ class _RoundAction extends StatelessWidget {
 
 /// Ingredients, Steps and Notes as one switch, the chosen part filled in ink.
 class _Sections extends StatelessWidget {
-  const _Sections({required this.labels, required this.selected, required this.onSelect});
+  const _Sections({required this.selected, required this.onSelect});
 
-  final List<String> labels;
   final int selected;
   final ValueChanged<int> onSelect;
 
+  static const _parts = [
+    (Icons.shopping_basket_outlined, 'Ingredients', _Tint.ingredients, 27),
+    (Icons.checklist_rounded, 'Steps', _Tint.steps, 20),
+    (Icons.sticky_note_2_outlined, 'Notes', _Tint.notes, 20),
+  ];
+
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(color: scheme.surfaceContainerLow, borderRadius: BorderRadius.circular(18)),
-      child: Row(
-        children: [
-          for (var i = 0; i < labels.length; i++)
-            Expanded(
-              child: Semantics(
+    return Row(
+      children: [
+        for (final (i, (icon, label, tint, wide)) in _parts.indexed) ...[
+          if (i > 0) const SizedBox(width: 8),
+          Expanded(
+            flex: wide,
+            child: Builder(builder: (context) {
+              final (ground, ink) = i == selected ? tint.full(context) : tint.of(context);
+              return Semantics(
                 button: true,
                 selected: i == selected,
                 child: GestureDetector(
@@ -372,26 +387,164 @@ class _Sections extends StatelessWidget {
                   behavior: HitTestBehavior.opaque,
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 180),
-                    height: 42,
+                    height: 52,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
                     alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: i == selected ? scheme.onSurface : Colors.transparent,
-                      borderRadius: BorderRadius.circular(14),
+                    decoration: BoxDecoration(color: ground, borderRadius: BorderRadius.circular(18)),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Icon(icon, size: 20, color: ink),
+                        const SizedBox(width: 7),
+                        Text(label, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: ink)),
+                      ]),
                     ),
-                    child: Text(
-                      labels[i],
-                      style: TextStyle(
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w700,
-                        color: i == selected ? scheme.surface : scheme.onSurfaceVariant,
-                      ),
-                    ),
+                  ),
+                ),
+              );
+            }),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// As written, metric or US, in the green of the ingredients.
+class _UnitsSwitch extends StatelessWidget {
+  const _UnitsSwitch({super.key, required this.units, required this.onPick});
+
+  final Units units;
+  final ValueChanged<Units> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final (ground, ink) = _Tint.ingredients.of(context);
+    final (full, onFull) = _Tint.ingredients.full(context);
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(color: ground, borderRadius: BorderRadius.circular(17)),
+      child: Row(children: [
+        for (final (value, label) in const [(Units.asWritten, 'As written'), (Units.metric, 'Metric'), (Units.us, 'US')])
+          Expanded(
+            child: Semantics(
+              button: true,
+              selected: value == units,
+              child: GestureDetector(
+                onTap: () => onPick(value),
+                behavior: HitTestBehavior.opaque,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  height: 44,
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(color: value == units ? full : Colors.transparent, borderRadius: BorderRadius.circular(13)),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(label, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: value == units ? onFull : ink)),
                   ),
                 ),
               ),
             ),
-        ],
-      ),
+          ),
+      ]),
+    );
+  }
+}
+
+/// One step on the way: its number on a line that runs on to the next, its text with the foods in colour, and what it needs.
+class _StepOnPath extends StatelessWidget {
+  const _StepOnPath({required this.number, required this.text, required this.foods, required this.last, required this.below});
+
+  final int number;
+  final String text;
+  final List<StepFood> foods;
+
+  /// The line stops here.
+  final bool last;
+  final Widget below;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final (ground, ink) = _Tint.steps.of(context);
+    final (full, onFull) = _Tint.steps.full(context);
+    final words = <TextSpan>[];
+    var at = 0;
+    for (final food in foods) {
+      words
+        ..add(TextSpan(text: text.substring(at, food.start)))
+        ..add(TextSpan(text: text.substring(food.start, food.end), style: TextStyle(color: ink, fontWeight: FontWeight.w700)));
+      at = food.end;
+    }
+    words.add(TextSpan(text: text.substring(at)));
+    return Stack(
+      children: [
+        if (!last)
+          Positioned(
+            left: 19,
+            top: 46,
+            bottom: 4,
+            child: Container(width: 3, decoration: BoxDecoration(color: ground, borderRadius: BorderRadius.circular(3))),
+          ),
+        Padding(
+          padding: EdgeInsets.only(bottom: last ? 8 : 24),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 41,
+                height: 41,
+                padding: const EdgeInsets.all(6),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: full, shape: BoxShape.circle),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text('$number', style: TextStyle(fontFamily: titleFont, fontWeight: FontWeight.w800, fontSize: 18, height: 1.1, color: onFull)),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        width: double.infinity,
+                        child: Text.rich(TextSpan(children: words), textDirection: directionOf(text), style: theme.textTheme.bodyLarge),
+                      ),
+                      below,
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// An ingredient a step needs: its picture, and how much or what.
+class _Need extends StatelessWidget {
+  const _Need({required this.picture, required this.label});
+
+  final String picture;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(7, 5, 13, 5),
+      decoration: BoxDecoration(color: theme.colorScheme.surfaceContainerLowest, borderRadius: BorderRadius.circular(99)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Image.asset(picture, width: 24, height: 24, excludeFromSemantics: true),
+        const SizedBox(width: 7),
+        Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall?.copyWith(fontSize: 13.5))),
+      ]),
     );
   }
 }
@@ -458,7 +611,7 @@ class _IngredientRow extends StatelessWidget {
                   padding: const EdgeInsets.only(left: 12),
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 140),
-                    child: Text(amount, textAlign: TextAlign.end, style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w700, color: scheme.tertiary)),
+                    child: Text(amount, textAlign: TextAlign.end, style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w700, color: _Tint.ingredients.of(context).$2)),
                   ),
                 ),
               AnimatedContainer(

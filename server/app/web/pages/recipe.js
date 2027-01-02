@@ -4,9 +4,10 @@ import { Button, Confirm, copyText, Dialog, Empty, Field, Icon, IconButton, Menu
 import { api, attempt, back, go, recipesChanged, saveUnits, say, session, units, useData } from '../store.js';
 import { CATEGORIES, DIETS } from '../logic/data.js';
 import { showIngredient, showStep, splitAmount } from '../logic/amounts.js';
+import { foodsIn, needsOf } from '../logic/step_foods.js';
 import { shortTime, timesIn } from '../logic/times.js';
 import { starsText } from '../logic/eating.js';
-import { addDays, count, dayKey, dayLabel, grouped, ingredientIcon, minutesText, neat, SOURCES } from '../logic/text.js';
+import { addDays, count, dayKey, dayLabel, direction, grouped, ingredientIcon, minutesText, neat, SOURCES } from '../logic/text.js';
 import { startTimer } from './timers.js';
 import { leftOut, NutritionCard, useNutrition } from './nutrition.js';
 import { stayedOff } from './pantry.js';
@@ -78,6 +79,7 @@ export function Recipe({ id }) {
   const grams = new Map((original.nutrition_estimate?.items ?? []).map((item) => [item.text, item.grams]));
   // the pictures know foods by their English name, which a recipe in another language can have from its translation or nutrition
   const foods = new Map((original.nutrition_estimate?.items ?? []).map((item) => [item.text, item.food]));
+  const pictureOf = (line, i) => picture('ingredients', ingredientIcon(original.ingredients[i]?.text ?? line.text, line.text, original.told?.en?.ingredients[i]?.text, foods.get(original.ingredients[i]?.text)));
   const amount = (line, i) => showIngredient(line.text, { factor, units: measure, grams: grams.get(original.ingredients[i]?.text) });
   const facts = [['Prep', minutesText(recipe.prep_minutes)], ['Cook', minutesText(recipe.cook_minutes)], ['Total', minutesText(recipe.total_minutes)],
     ['Cooked', recipe.cooked ? count(recipe.cooked, 'time') : ''], ['Your stars', recipe.stars ? `${starsText(recipe.stars)} of 5` : '']].filter(([, value]) => value);
@@ -106,6 +108,10 @@ export function Recipe({ id }) {
     recipe.can_edit && { icon: 'trash-2', label: 'Delete recipe', danger: true, run: () => setOpen('delete') },
   ];
   const close = () => setOpen(null);
+  const steps = recipe.steps.map((line) => showStep(line.text, { factor, units: measure }));
+  const named = recipe.steps.map((line, i) => foodsIn(steps[i], recipe.ingredients.map((one) => one.text), { group: line.group, groups: recipe.ingredients.map((one) => one.group) }));
+  const pictures = recipe.ingredients.map(pictureOf);
+  const needs = needsOf(steps, named, recipe.ingredients.map(amount), pictures);
   return html`<article class="page recipe">
     <div class="recipe-bar"><button type="button" class="back" onClick=${() => back('/')}><${Icon} name="arrow-left" size=${18} />Back</button>
       <div><${IconButton} icon="heart" class=${recipe.favourite ? 'loved' : ''} label=${recipe.favourite ? 'Not a favourite any more' : 'Favourite'} aria-pressed=${recipe.favourite ? 'true' : 'false'} onClick=${() => mark({ favourite: !recipe.favourite })} />
@@ -126,7 +132,7 @@ export function Recipe({ id }) {
             .map(([name, icon, label, run, title]) => html`<button type="button" class=${`round ${name}`} title=${title} onClick=${run}><span><${Icon} name=${icon} size=${24} /></span>${label}</button>`)}</div></div>
         ${recipe.my_note && html`<button type="button" class="my-note" onClick=${() => setOpen('note')}><${Icon} name="sticky-note" size=${18} /><${Words}>${recipe.my_note}</${Words}></button>`}
       </div></header>
-    <div class="tabs"><${Segments} label="Part of the recipe" value=${tab} onChange=${setTab} options=${[['ingredients', 'Ingredients'], ['steps', 'Steps'], ['notes', 'Notes']]} /></div>
+    <div class="tabs"><${Segments} label="Part of the recipe" value=${tab} onChange=${setTab} options=${[['ingredients', 'shopping-basket', 'Ingredients'], ['steps', 'list-checks', 'Steps'], ['notes', 'sticky-note', 'Notes']].map(([part, icon, label]) => [part, html`<${Icon} name=${icon} size=${19} />${label}`])} /></div>
     <${LanguageSwitch} written=${original.language} reading=${reading} onMore=${() => setOpen('translate')} />
     <div class="recipe-body" data-tab=${tab}>
       <section class="ingredients" aria-label="Ingredients"><div class="ingredients-head"><h2>Ingredients</h2><${Servings} recipe=${recipe} factor=${factor} onChange=${setFactor} /></div>
@@ -136,12 +142,12 @@ export function Recipe({ id }) {
         ${grouped(recipe.ingredients).map(([group, lines]) => html`${group && html`<${Words} as="h3">${group}</${Words}>`}<ul>${lines.map(([line, i]) => {
           const [much, what] = splitAmount(amount(line, i));
           return html`<li key=${i}><label><input type="checkbox" checked=${picked.has(i)} onChange=${() => setPicked((now) => { const next = new Set(now); next.has(i) ? next.delete(i) : next.add(i); return next; })} />
-            <img src=${picture('ingredients', ingredientIcon(original.ingredients[i]?.text ?? line.text, line.text, original.told?.en?.ingredients[i]?.text, foods.get(original.ingredients[i]?.text)))} alt="" loading="lazy" /><${Words} class="what">${what}</${Words}><b dir="auto">${neat(much)}</b></label></li>`; })}</ul>`)}
+            <img src=${pictureOf(line, i)} alt="" loading="lazy" /><${Words} class="what">${what}</${Words}><b dir="auto">${neat(much)}</b></label></li>`; })}</ul>`)}
         ${recipe.ingredients.length > 0 && html`<${ToGroceries} recipe=${original} picked=${[...picked]} factor=${factor} language=${told?.language} done=${() => setPicked(new Set())} />`}
       </section>
       <section class="method" aria-label="Steps"><h2>Steps</h2>${moments.working ? html`<p class="finding"><span class="spin" />Finding each step in the video. You can keep reading.</p>` : moments.start && html`<button type="button" class="finding" onClick=${moments.start}><${Icon} name="play" size=${18} />Find each step in the video</button>`}${!recipe.steps.length && html`<p class="hint">No steps written down.${recipe.video ? ' The video shows how.' : ''}</p>`}
-        ${grouped(recipe.steps).map(([group, lines]) => html`${group && html`<${Words} as="h3">${group}</${Words}>`}<ol>${lines.map(([line, i]) => html`<li key=${i} value=${i + 1}><${Words} as="p">${showStep(line.text, { factor, units: measure })}</${Words}>
-          <${SeeIt} small moment=${original.step_moments?.[i]} onClick=${() => setSeeing(i)} />${timesIn(line.text).slice(0, 3).map((seconds) => html`<${Button} small icon="timer" onClick=${() => startTimer(seconds, `Step ${i + 1}, ${recipe.title}`)}>Start ${shortTime(seconds)}</${Button}>`)}</li>`)}</ol>`)}</section>
+        ${grouped(recipe.steps).map(([group, lines]) => html`${group && html`<${Words} as="h3">${group}</${Words}>`}<ol>${lines.map(([line, i]) => html`<li key=${i} value=${i + 1}><p dir=${direction(steps[i])}>${inColour(steps[i], named[i])}</p>
+          ${needs[i].map((need) => html`<span class="need"><img src=${pictures[need.line]} alt="" /><span>${neat(need.label)}</span></span>`)}<${SeeIt} small moment=${original.step_moments?.[i]} onClick=${() => setSeeing(i)} />${timesIn(line.text).slice(0, 3).map((seconds) => html`<${Button} small icon="timer" onClick=${() => startTimer(seconds, `Step ${i + 1}, ${recipe.title}`)}>Start ${shortTime(seconds)}</${Button}>`)}</li>`)}</ol>`)}</section>
       <section class="notes" aria-label="Notes">
         <${NutritionCard} estimate=${original.nutrition_estimate} written=${original.nutrition} factor=${factor} servings=${recipe.servings} working=${nutrition.working} onStart=${ai && nutrition.start} />
         ${recipe.notes && html`<div class="note-text"><h2>Notes</h2><${Words} as="p">${recipe.notes}</${Words}></div>`}
@@ -164,6 +170,9 @@ export function Recipe({ id }) {
     ${open === 'delete' && html`<${Confirm} title="Delete this recipe?" action="Delete recipe" onClose=${close} onConfirm=${async () => { await api.delete(path); changed(); go('/', { replace: true }); say('Recipe deleted.'); }}>“${recipe.title}” goes for good, with its photo and video.</${Confirm}>`}
   </article>`;
 }
+
+/** A step's words, with the foods in it in colour. */
+const inColour = (text, foods) => [...foods.flatMap((food, i) => [text.slice(foods[i - 1]?.end ?? 0, food.start), html`<b>${text.slice(food.start, food.end)}</b>`]), text.slice(foods.at(-1)?.end ?? 0)];
 
 /** What kind of dish it is, or a diet it fits: a picture and its name. A button when you may change it. */
 const Kind = ({ image, onClick, children }) => html`<${onClick ? 'button' : 'span'} type=${onClick ? 'button' : undefined} class=${image ? 'kind-tag' : 'kind-tag quiet'} onClick=${onClick || undefined}>${image && html`<img src=${image} alt="" />`}${children}</${onClick ? 'button' : 'span'}>`;

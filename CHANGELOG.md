@@ -3,6 +3,18 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.49.0] - 2027-01-03
+
+Update the server first; the app then offers the same version by itself.
+
+### Added
+- **What each step needs:** the foods in a step are in colour, with their pictures under it: the amount where you use one first, its
+  name after that. It follows your servings, units and language.
+
+### Changed
+- **Ingredients, Steps and Notes** each have a colour of their own, and As written, Metric and US are in the green of the ingredients.
+- **The steps run down a line**, with a large number for each.
+
 ## [1.48.0] - 2027-01-03
 
 Update the server first; the app then offers the same version by itself.

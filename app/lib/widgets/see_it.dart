@@ -14,7 +14,7 @@ bool canPlay(BuildContext context) {
 
 /// "See it 0:32" on a step: opens the video at the bit that shows it.
 class SeeIt extends StatelessWidget {
-  const SeeIt({super.key, required this.recipe, required this.step, required this.text, this.onOpen});
+  const SeeIt({super.key, required this.recipe, required this.step, required this.text, this.onOpen, this.bright = false});
 
   final Recipe recipe;
 
@@ -25,9 +25,12 @@ class SeeIt extends StatelessWidget {
   /// Before the video opens, such as being quiet first.
   final VoidCallback? onOpen;
 
+  /// In full saffron, where it has to stand out.
+  final bool bright;
+
   /// The button, or nothing for a step the video doesn't show.
-  static SeeIt? of(Recipe recipe, int step, String text, {VoidCallback? onOpen}) =>
-      recipe.momentOf(step) == null ? null : SeeIt(recipe: recipe, step: step, text: text, onOpen: onOpen);
+  static SeeIt? of(Recipe recipe, int step, String text, {VoidCallback? onOpen, bool bright = false}) =>
+      recipe.momentOf(step) == null ? null : SeeIt(recipe: recipe, step: step, text: text, onOpen: onOpen, bright: bright);
 
   static String _clock(Duration time) {
     final seconds = (time.inMilliseconds / 1000 + 0.4).floor();
@@ -37,12 +40,13 @@ class SeeIt extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final ground = bright ? scheme.primary : scheme.primaryContainer, ink = bright ? scheme.onPrimary : scheme.onPrimaryContainer;
     final moment = recipe.momentOf(step)!;
     return ActionChip(
       key: ValueKey('see-$step'),
-      backgroundColor: scheme.primaryContainer,
-      avatar: Icon(Icons.play_arrow_rounded, size: 20, color: scheme.onPrimaryContainer),
-      label: Text('See it ${_clock(moment.from)}', style: TextStyle(color: scheme.onPrimaryContainer)),
+      backgroundColor: ground,
+      avatar: Icon(Icons.play_arrow_rounded, size: 20, color: ink),
+      label: Text('See it ${_clock(moment.from)}', style: TextStyle(color: ink)),
       onPressed: () {
         if (!canPlay(context)) return;
         onOpen?.call();

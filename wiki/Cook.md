@@ -6,7 +6,7 @@
 <img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/04e_recipe_nutrition.png" width="32%" alt="Nutrition">
 </p>
 
-The photo or video, the source (tap to open the original), times, then three tabs: **Ingredients**, **Steps** and **Notes**. The coloured tiles show calories, protein, carbs and fat for one serving, and open the nutrition card. The round buttons under them are **Plan it**, **Folder**, **I cooked it** and, with an [AI](Smart-import), **Cheaper**. When an ingredient that is a big part of the recipe isn't in the food table, the nearest food is used; if nothing is like it, the card says that the numbers are too low and what is missing.
+The photo or video, the source (tap to open the original), times, then three tabs: **Ingredients**, **Steps** and **Notes**. The coloured tiles show calories, protein, carbs and fat for one serving, and open the nutrition card. The round buttons under them are **Plan it**, **Folder**, **I cooked it** and, with an [AI](Smart-import), **Cheaper**. Under each step you see what it needs: the amount where an ingredient is used first, its name after that. When an ingredient that is a big part of the recipe isn't in the food table, the nearest food is used; if nothing is like it, the card says that the numbers are too low and what is missing.
 
 - **Servings:** − and + scale every amount, in the ingredients and in the steps ("Brown 5 pounds of beef" becomes 10 pounds at twice the servings). Only weights and volumes in the steps change: "cut into 4 pieces" and "cook for 10 minutes" stay as written.
 - **Grocery list:** **Add all** sends every ingredient; tap ingredients to tick only some, then **Add N to groceries**.

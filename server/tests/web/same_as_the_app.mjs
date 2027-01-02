@@ -7,6 +7,7 @@ import * as amounts from '../../app/web/logic/amounts.js';
 import * as times from '../../app/web/logic/times.js';
 import * as text from '../../app/web/logic/text.js';
 import * as voice from '../../app/web/logic/voice.js';
+import * as stepFoods from '../../app/web/logic/step_foods.js';
 
 const dart = (name) => readFileSync(new URL(`../../../app/test/${name}_test.dart`, import.meta.url), 'utf8');
 let checked = 0;
@@ -61,6 +62,19 @@ run('voice_commands', { helpers: {
   Heard: (session, texts, finished) => ({ session, texts, ...finished }),
 }, change: (code) => code.replace(/const Heard\(/g, 'Heard(').replace(/, finished: (\w+)/g, ', {finished: $1}').replace(/, reading: ('[^']*'|\w+)/g, ', {reading: $1}')
   .replace(/\?\.\$1/g, '?.[0]').replace(/final ear/g, 'const ear') });
+
+run('step_foods', { helpers: {
+  _pizza: null, _bake: null,
+  _named: (step, lines) => stepFoods.foodsIn(step, lines).map((food) => `${step.slice(food.start, food.end)}: ${food.lines.join(',')}`),
+  foodsIn: (step, lines, ...rest) => { const foods = stepFoods.foodsIn(step, lines, options(rest)); return Object.assign(foods, { single: foods[0] }); }, needsOf: stepFoods.needsOf,
+  ...Object.fromEntries([...dart('step_foods').matchAll(/^const (_\w+) = (\[.*\]);$/gm)].map(([, name, list]) => [name, new Function(`return ${list}`)()])),
+}, change: (code) => code.replace(/const \[/g, '[').replace(/final (foods|needs|both)/g, 'const $1').replace(/, (group|groups): ('[^']*'|\w+)/g, ', {$1: $2}')
+  .replace(/\[for \(final (\w+) in ([\w[\]]+)\) ([^\]]+)\]/g, '$2.map(($1) => $3)') });
+const theirs = readFileSync(new URL('../../../app/lib/util/step_foods.dart', import.meta.url), 'utf8');
+for (const [name, mine] of [['plainWords', stepFoods.PLAIN], ['vagueWords', stepFoods.VAGUE], ['cutWords', stepFoods.CUTS]]) {
+  const said = theirs.match(new RegExp(`const ${name} = ((?:'[^']*'\\s*)+);`))[1];
+  assert.equal([...said.matchAll(/'([^']*)'/g)].map(([, part]) => part).join(''), mine, name);
+}
 
 assert.equal(text.direction('سینه مرغ نصف'), 'rtl');
 assert.equal(text.direction('2 cups flour'), 'ltr');

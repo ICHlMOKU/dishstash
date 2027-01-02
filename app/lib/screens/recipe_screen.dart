@@ -14,6 +14,7 @@ import '../util/format.dart';
 import '../util/ingredient_icons.dart';
 import '../util/ingredients.dart';
 import '../util/step_amounts.dart';
+import '../util/step_foods.dart';
 import '../util/units.dart';
 import '../widgets/common.dart';
 import '../widgets/cooked.dart';
@@ -410,7 +411,6 @@ class _RecipeScreenState extends State<RecipeScreen> {
     final estimate = recipe.nutritionEstimate;
     // the nutrition for what is being cooked: the servings picked, or the whole recipe times the multiplier
     final cooking = estimate?.forCooking(factor: _factor, servings: recipe.servings != null ? _servings : null);
-    const sections = ['Ingredients', 'Steps', 'Notes'];
     final section = _section;
     final hasPicture = recipe.image != null || recipe.video != null;
     final canCook = recipe.steps.isNotEmpty || recipe.ingredients.isNotEmpty;
@@ -526,7 +526,7 @@ class _RecipeScreenState extends State<RecipeScreen> {
                     ],
                   ),
                   const SizedBox(height: 16),
-                  _Sections(labels: sections, selected: section, onSelect: (index) => setState(() => _section = index)),
+                  _Sections(selected: section, onSelect: (index) => setState(() => _section = index)),
                   const SizedBox(height: 8),
                   if (state.aiEnabled || other != null)
                     LanguageSwitch(
@@ -599,22 +599,13 @@ class _RecipeScreenState extends State<RecipeScreen> {
       ),
       if (recipe.ingredients.isNotEmpty) ...[
         const SizedBox(height: 12),
-        SizedBox(
-          width: double.infinity,
-          child: SegmentedButton<Units>(
-            key: const ValueKey('units-switch'),
-            showSelectedIcon: false,
-            segments: const [
-              ButtonSegment(value: Units.asWritten, label: Text('As written')),
-              ButtonSegment(value: Units.metric, label: Text('Metric')),
-              ButtonSegment(value: Units.us, label: Text('US')),
-            ],
-            selected: {units},
-            onSelectionChanged: (picked) async {
-              await AppScope.read(context).setUnits(picked.first);
-              unawaited(_weighIfNeeded());
-            },
-          ),
+        _UnitsSwitch(
+          key: const ValueKey('units-switch'),
+          units: units,
+          onPick: (picked) async {
+            await AppScope.read(context).setUnits(picked);
+            unawaited(_weighIfNeeded());
+          },
         ),
         if (_weighing)
           Padding(
@@ -725,6 +716,20 @@ class _RecipeScreenState extends State<RecipeScreen> {
           ),
         ),
     ];
+    final weights = {for (final item in recipe.nutritionEstimate?.items ?? const <NutritionItem>[]) item.text: item.grams};
+    final called = {for (final item in recipe.nutritionEstimate?.items ?? const <NutritionItem>[]) item.text: item.food};
+    final english = Recipe.lines(_recipe?.told['en']?['ingredients']);
+    final lines = [for (final line in recipe.ingredients) line.text];
+    final pictures = [
+      for (final (i, line) in lines.indexed)
+        ingredientIcon(splitAmount(line).$2, [if (i < english.length) english[i].text, called[line] ?? '']),
+    ];
+    final texts = [for (final step in recipe.steps) showStep(step.text, factor: _factor, units: units)];
+    final foods = [
+      for (final (i, step) in recipe.steps.indexed)
+        foodsIn(texts[i], lines, group: step.group, groups: [for (final line in recipe.ingredients) line.group]),
+    ];
+    final needs = needsOf(texts, foods, [for (final line in lines) showIngredient(line, factor: _factor, units: units, grams: weights[line])], pictures);
     String? group;
     for (var i = 0; i < recipe.steps.length; i++) {
       final step = recipe.steps[i];
@@ -737,49 +742,18 @@ class _RecipeScreenState extends State<RecipeScreen> {
           ));
         }
       }
-      widgets.add(Padding(
-        padding: const EdgeInsets.only(bottom: 10),
-        child: _Card(
-          padding: const EdgeInsets.fromLTRB(14, 14, 16, 16),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 32,
-                height: 32,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(color: scheme.primaryContainer, shape: BoxShape.circle),
-                child: Text(
-                  '${i + 1}',
-                  style: TextStyle(fontFamily: titleFont, fontWeight: FontWeight.w800, fontSize: 15, color: scheme.onPrimaryContainer),
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SizedBox(
-                        width: double.infinity,
-                        child: Text(
-                          showStep(step.text, factor: _factor, units: units),
-                          textDirection: directionOf(step.text),
-                          style: theme.textTheme.bodyLarge,
-                        ),
-                      ),
-                      StepTimers(
-                        step: step.text,
-                        label: 'Step ${i + 1} · ${recipe.title}',
-                        first: SeeIt.of(recipe, i, showStep(step.text, factor: _factor, units: units)),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
+      widgets.add(_StepOnPath(
+        number: i + 1,
+        text: texts[i],
+        foods: foods[i],
+        last: i == recipe.steps.length - 1 || recipe.steps[i + 1].group != step.group,
+        below: StepTimers(
+          step: step.text,
+          label: 'Step ${i + 1} · ${recipe.title}',
+          before: [
+            for (final need in needs[i]) _Need(picture: pictures[need.line], label: need.label),
+            ?SeeIt.of(recipe, i, texts[i], bright: true),
+          ],
         ),
       ));
     }
