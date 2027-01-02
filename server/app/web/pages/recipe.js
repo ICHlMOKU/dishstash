@@ -80,8 +80,11 @@ export function Recipe({ id }) {
   const foods = new Map((original.nutrition_estimate?.items ?? []).map((item) => [item.text, item.food]));
   const amount = (line, i) => showIngredient(line.text, { factor, units: measure, grams: grams.get(original.ingredients[i]?.text) });
   const facts = [['Prep', minutesText(recipe.prep_minutes)], ['Cook', minutesText(recipe.cook_minutes)], ['Total', minutesText(recipe.total_minutes)],
-    ['Calories', original.nutrition_estimate && !leftOut(original.nutrition_estimate).length ? Math.round(original.nutrition_estimate.per_serving?.kcal ?? 0) : ''], ['Cooked', recipe.cooked ? count(recipe.cooked, 'time') : ''], ['Your stars', recipe.stars ? `${starsText(recipe.stars)} of 5` : '']].filter(([, value]) => value);
+    ['Cooked', recipe.cooked ? count(recipe.cooked, 'time') : ''], ['Your stars', recipe.stars ? `${starsText(recipe.stars)} of 5` : '']].filter(([, value]) => value);
   const ai = session.get()?.ai_enabled;
+  // without its biggest ingredients the numbers would be far too low
+  const eaten = original.nutrition_estimate && !leftOut(original.nutrition_estimate).length ? original.nutrition_estimate.per_serving : null;
+  const showNutrition = () => { setTab('notes'); setTimeout(() => document.querySelector('.recipe .notes')?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' })); };
   // as it is on the screen: these amounts, units and language
   const print = () => printIt(() => api.post(`${path}/print`, { title: recipe.title, description: recipe.description ?? '', notes: recipe.notes ?? '', ingredients: recipe.ingredients.map(amount),
     steps: recipe.steps.map((line) => showStep(line.text, { factor, units: measure })), servings: recipe.servings ? `Serves ${Math.round(recipe.servings * factor)}` : factor === 1 ? '' : `${factor}× the recipe` }));
@@ -113,11 +116,14 @@ export function Recipe({ id }) {
         <${Words} as="h1">${recipe.title}</${Words}>
         ${recipe.description && html`<${Words} as="p" class="lead">${recipe.description}</${Words}>`}
         ${facts.length > 0 && html`<dl class="facts">${facts.map(([name, value]) => html`<div><dt>${name}</dt><dd>${value}</dd></div>`)}</dl>`}
-        <div class="recipe-kinds"><${Pill} image=${picture('categories', CATEGORIES[recipe.category] ? recipe.category : 'other')} onClick=${() => recipe.can_edit && setOpen('category')}>${CATEGORIES[recipe.category] ?? 'Other'}</${Pill}>
-          ${recipe.diets.slice(0, 3).map((diet) => html`<${Pill} image=${picture('diets', diet)} onClick=${() => recipe.can_edit && setOpen('diets')}>${DIETS[diet]}</${Pill}>`)}
-          ${(recipe.diets.length > 3 || (!recipe.diets.length && recipe.can_edit)) && html`<${Pill} onClick=${() => setOpen('diets')}>${recipe.diets.length ? `${recipe.diets.length - 3} more` : 'Diets'}</${Pill}>`}</div>
+        ${eaten?.kcal > 0 && html`<button type="button" class="eaten" title="Nutrition" onClick=${showNutrition}>${[['kcal', 'kcal each', ''], ['protein', 'Protein', 'g'], ['carbs', 'Carbs', 'g'], ['fat', 'Fat', 'g']].map(([name, label, unit]) => html`<span class=${name}><b>${Math.round(eaten[name] ?? 0)}${unit}</b>${label}</span>`)}</button>`}
+        ${!(eaten?.kcal > 0) && (ai || original.nutrition_estimate) && html`<button type="button" class="eaten-ask" onClick=${showNutrition}><${Icon} name="chart-pie" size=${20} />Nutrition<${Icon} name="chevron-right" size=${20} /></button>`}
+        <div class="recipe-kinds"><${Kind} image=${picture('categories', CATEGORIES[recipe.category] ? recipe.category : 'other')} onClick=${recipe.can_edit && (() => setOpen('category'))}>${CATEGORIES[recipe.category] ?? 'Other'}</${Kind}>
+          ${recipe.diets.slice(0, 3).map((diet) => html`<${Kind} image=${picture('diets', diet)} onClick=${recipe.can_edit && (() => setOpen('diets'))}>${DIETS[diet]}</${Kind}>`)}
+          ${(recipe.diets.length > 3 || (!recipe.diets.length && recipe.can_edit)) && html`<${Kind} onClick=${recipe.can_edit && (() => setOpen('diets'))}>${recipe.diets.length ? `${recipe.diets.length - 3} more` : 'Diets'}</${Kind}>`}</div>
         <div class="recipe-actions"><${Button} kind="main" icon="flame" onClick=${() => go(`/recipes/${id}/cook${told ? `?in=${told.language}` : ''}`)}>Start cooking</${Button}>
-          <${Button} icon="cooking-pot" onClick=${cooked}>I cooked it</${Button}><${Button} icon="calendar-days" class="wide-only" onClick=${() => setOpen('plan')}>Plan it</${Button}><${Button} icon="folder-plus" class="wide-only" onClick=${() => setOpen('folders')}>Folder</${Button}></div>
+          <div class="rounds">${[['plan', 'calendar-days', 'Plan it', () => setOpen('plan')], ['folder', 'folder', 'Folder', () => setOpen('folders')], ['cooked', 'cooking-pot', 'I cooked it', cooked], ai && ['cheaper', 'piggy-bank', 'Cheaper', () => setOpen('cheaper'), 'Make it cheaper']].filter(Boolean)
+            .map(([name, icon, label, run, title]) => html`<button type="button" class=${`round ${name}`} title=${title} onClick=${run}><span><${Icon} name=${icon} size=${24} /></span>${label}</button>`)}</div></div>
         ${recipe.my_note && html`<button type="button" class="my-note" onClick=${() => setOpen('note')}><${Icon} name="sticky-note" size=${18} /><${Words}>${recipe.my_note}</${Words}></button>`}
       </div></header>
     <div class="tabs"><${Segments} label="Part of the recipe" value=${tab} onChange=${setTab} options=${[['ingredients', 'Ingredients'], ['steps', 'Steps'], ['notes', 'Notes']]} /></div>
@@ -158,6 +164,9 @@ export function Recipe({ id }) {
     ${open === 'delete' && html`<${Confirm} title="Delete this recipe?" action="Delete recipe" onClose=${close} onConfirm=${async () => { await api.delete(path); changed(); go('/', { replace: true }); say('Recipe deleted.'); }}>“${recipe.title}” goes for good, with its photo and video.</${Confirm}>`}
   </article>`;
 }
+
+/** What kind of dish it is, or a diet it fits: a picture and its name. A button when you may change it. */
+const Kind = ({ image, onClick, children }) => html`<${onClick ? 'button' : 'span'} type=${onClick ? 'button' : undefined} class=${image ? 'kind-tag' : 'kind-tag quiet'} onClick=${onClick || undefined}>${image && html`<img src=${image} alt="" />`}${children}</${onClick ? 'button' : 'span'}>`;
 
 function ToGroceries({ recipe, picked, factor, language, done }) {
   const lists = useData('/api/lists');

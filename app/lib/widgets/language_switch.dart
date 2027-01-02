@@ -30,41 +30,40 @@ class LanguageSwitch extends StatelessWidget {
   final ValueChanged<String?> onPick;
   final VoidCallback onMore;
 
-  static const _more = '+';
-
-  static Widget _label(String text) => Text(text, maxLines: 1, overflow: TextOverflow.ellipsis);
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final other = this.other, name = recipeLanguages[other] ?? '';
+    final now = working ? other : showing;
+    Widget choice(String label, VoidCallback onTap, {bool on = false, bool link = false}) => Semantics(
+          button: true,
+          selected: on,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: working || on ? null : onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 11),
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleSmall?.copyWith(color: on ? scheme.onSurface : link ? scheme.tertiary : scheme.onSurfaceVariant),
+              ),
+            ),
+          ),
+        );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SizedBox(
-          width: double.infinity,
-          child: SegmentedButton<String>(
-            key: const ValueKey('language-switch'),
-            showSelectedIcon: false,
-            segments: [
-              ButtonSegment(value: '', label: _label(recipeLanguages[written] ?? 'Original')),
-              if (other != null) ButtonSegment(value: other, label: _label(name)),
-              ButtonSegment(
-                value: _more,
-                icon: const Icon(Icons.translate_rounded, size: 18),
-                label: _label(other == null ? 'Any language' : 'More'),
-                tooltip: 'Read it in any language',
-              ),
-            ],
-            selected: {working ? other! : showing ?? ''},
-            onSelectionChanged: working
-                ? null
-                : (picked) => switch (picked.first) {
-                      _more => onMore(),
-                      '' => onPick(null),
-                      final language => onPick(language),
-                    },
-          ),
+        Row(
+          key: const ValueKey('language-switch'),
+          children: [
+            Icon(Icons.translate_rounded, size: 18, color: scheme.onSurfaceVariant),
+            Flexible(child: choice(recipeLanguages[written] ?? 'Original', () => onPick(null), on: now == null)),
+            if (other != null) Flexible(child: choice(name, () => onPick(other), on: now == other)),
+            choice(other == null ? 'Any language' : 'More', onMore, link: true),
+          ],
         ),
         if (working) ...[
           const SizedBox(height: 10),
@@ -76,7 +75,7 @@ class LanguageSwitch extends StatelessWidget {
             padding: const EdgeInsets.only(top: 6),
             child: Text('Translated by AI. The recipe itself stays as it was written.', style: theme.textTheme.bodySmall),
           ),
-        const SizedBox(height: 16),
+        SizedBox(height: working || showing != null ? 14 : 6),
       ],
     );
   }

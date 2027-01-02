@@ -475,54 +475,59 @@ class _RecipeScreenState extends State<RecipeScreen> {
                     const SizedBox(height: 10),
                     _FullWidthText(recipe.description, style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant)),
                   ],
-                  const SizedBox(height: 18),
                   _Facts(recipe: recipe),
-                  const SizedBox(height: 14),
+                  if (estimate != null || state.aiEnabled) ...[
+                    const SizedBox(height: 18),
+                    _Nutrition(
+                      // without its biggest ingredients the numbers would be far too low
+                      estimate: estimate == null || estimate.leftOut.isNotEmpty ? null : cooking,
+                      onTap: () => showNutrition(
+                        context,
+                        recipeId: recipe.id,
+                        existing: estimate,
+                        canWorkOut: state.aiEnabled,
+                        onMade: _load,
+                        factor: _factor,
+                        servings: recipe.servings != null ? _servings : null,
+                        units: state.units,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 10),
                   Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
+                    spacing: 16,
                     children: [
-                      if (recipe.canEdit && recipe.category.isNotEmpty)
-                        _ActionPill(
-                          picture: categoryPicture(recipe.category),
-                          label: categoryNames[recipe.category]!,
-                          onTap: actions.chooseCategory,
-                        ),
-                      if (recipe.canEdit && recipe.diets != null)
-                        _ActionPill(
-                          picture: dietPicture(recipe.diets!.isEmpty ? 'low_carb' : recipe.diets!.first),
-                          label: dietsLabel(recipe.diets!),
-                          onTap: actions.chooseDiets,
-                        ),
-                      _ActionPill(icon: Icons.calendar_month_outlined, label: 'Plan it', onTap: actions.addToPlan),
-                      _ActionPill(icon: Icons.folder_outlined, label: 'Folder', onTap: actions.chooseFolders),
-                      _ActionPill(
+                      if (categoryNames[recipe.category] case final name?)
+                        _Tag(picture: categoryPicture(recipe.category), label: name, onTap: recipe.canEdit ? actions.chooseCategory : null),
+                      if (recipe.diets case final diets?) ...[
+                        for (final diet in diets.take(3))
+                          _Tag(picture: dietPicture(diet), label: dietNames[diet]!, onTap: recipe.canEdit ? actions.chooseDiets : null),
+                        if (diets.length > 3)
+                          _Tag(label: '${diets.length - 3} more', quiet: true, onTap: recipe.canEdit ? actions.chooseDiets : null)
+                        else if (diets.isEmpty && recipe.canEdit)
+                          _Tag(label: 'Diets', quiet: true, onTap: actions.chooseDiets),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _RoundAction(icon: Icons.calendar_month_outlined, tint: _Tint.plan, label: 'Plan it', onTap: actions.addToPlan),
+                      _RoundAction(icon: Icons.folder_outlined, tint: _Tint.folder, label: 'Folder', onTap: actions.chooseFolders),
+                      _RoundAction(
                         icon: Icons.outdoor_grill_outlined,
+                        tint: _Tint.cooked,
                         label: recipe.cooked == 0 ? 'I cooked it' : '${cookedTimes(recipe.cooked)}${recipe.stars == null ? '' : ', ${starsText(recipe.stars)} ★'}',
                         onTap: _cooked,
                       ),
-                      if (state.aiEnabled) _ActionPill(icon: Icons.savings_outlined, label: 'Make it cheaper', onTap: actions.makeCheaper),
-                      if (estimate != null || state.aiEnabled)
-                        _ActionPill(
-                          icon: Icons.pie_chart_outline_rounded,
-                          // without its biggest ingredients the number would be far too low
-                          label: cooking == null || estimate!.leftOut.isNotEmpty ? 'Nutrition' : '${cooking.kcal.round()} kcal',
-                          onTap: () => showNutrition(
-                            context,
-                            recipeId: recipe.id,
-                            existing: estimate,
-                            canWorkOut: state.aiEnabled,
-                            onMade: _load,
-                            factor: _factor,
-                            servings: recipe.servings != null ? _servings : null,
-                            units: state.units,
-                          ),
-                        ),
+                      if (state.aiEnabled)
+                        _RoundAction(icon: Icons.savings_outlined, tint: _Tint.cheaper, label: 'Cheaper', hint: 'Make it cheaper', onTap: actions.makeCheaper),
                     ],
                   ),
-                  const SizedBox(height: 24),
-                  _Sections(labels: sections, selected: section, onSelect: (index) => setState(() => _section = index)),
                   const SizedBox(height: 16),
+                  _Sections(labels: sections, selected: section, onSelect: (index) => setState(() => _section = index)),
+                  const SizedBox(height: 8),
                   if (state.aiEnabled || other != null)
                     LanguageSwitch(
                       written: original.language,

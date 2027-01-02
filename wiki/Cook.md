@@ -6,7 +6,7 @@
 <img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/04e_recipe_nutrition.png" width="32%" alt="Nutrition">
 </p>
 
-The photo or video, the source (tap to open the original), times, then three tabs: **Ingredients**, **Steps** and **Notes**. The calories open the nutrition card. When an ingredient that is a big part of the recipe isn't in the food table, the nearest food is used; if nothing is like it, the card says that the numbers are too low and what is missing.
+The photo or video, the source (tap to open the original), times, then three tabs: **Ingredients**, **Steps** and **Notes**. The coloured tiles show calories, protein, carbs and fat for one serving, and open the nutrition card. The round buttons under them are **Plan it**, **Folder**, **I cooked it** and, with an [AI](Smart-import), **Cheaper**. When an ingredient that is a big part of the recipe isn't in the food table, the nearest food is used; if nothing is like it, the card says that the numbers are too low and what is missing.
 
 - **Servings:** − and + scale every amount, in the ingredients and in the steps ("Brown 5 pounds of beef" becomes 10 pounds at twice the servings). Only weights and volumes in the steps change: "cut into 4 pieces" and "cook for 10 minutes" stay as written.
 - **Grocery list:** **Add all** sends every ingredient; tap ingredients to tick only some, then **Add N to groceries**.
@@ -127,9 +127,9 @@ These are yours alone, also on recipes in a shared folder, and they are part of 
 <img src="https://raw.githubusercontent.com/ICHlMOKU/dishstash/apk/framed/04q_language.png" width="40%" alt="A German recipe, read in English">
 </p>
 
-Every recipe has a **language switch right above its ingredients, steps and notes**. Tap a language, and the title, ingredients, steps and notes change (it needs an [AI](Smart-import)):
+Every recipe has a **language line right above its ingredients, steps and notes**. Tap a language, and the title, ingredients, steps and notes change (it needs an [AI](Smart-import)):
 
-- A recipe in another language than yours offers yours at once: **Deutsch | English | More**.
+- A recipe in another language than yours offers yours at once: **Deutsch, English, More**.
 - A recipe in your own language has **Any language** beside it.
 - **More** and **Any language** open all 18.
 

@@ -69,8 +69,8 @@ For the talk, choose **Fastest**, **Balanced** or **Most accurate**: slower is m
 
 ## Nutrition
 
-On a recipe, tap the **Nutrition** pill. The AI names and weighs each ingredient, and the numbers (calories, protein, carbs, fat, fiber, sugar, sodium per serving) come from the USDA FoodData Central table built into the server. Editing the recipe's ingredients or servings clears the old numbers. The − and + on the recipe page don't: the card says how many servings you're cooking and the calories for all of them. Per serving stays the same, because the ingredients grow with the servings; a recipe without servings shows the whole recipe times the amount you picked. **Ingredient by ingredient** shows the amounts you're cooking, in your units.
+On a recipe, tap **Nutrition** (or its coloured tiles, once it's worked out). The AI names and weighs each ingredient, and the numbers (calories, protein, carbs, fat, fiber, sugar, sodium per serving) come from the USDA FoodData Central table built into the server. Editing the recipe's ingredients or servings clears the old numbers. The − and + on the recipe page don't: the card says how many servings you're cooking and the calories for all of them. Per serving stays the same, because the ingredients grow with the servings; a recipe without servings shows the whole recipe times the amount you picked. **Ingredient by ingredient** shows the amounts you're cooking, in your units.
 
 ## Make it cheaper
 
-On a recipe, **Make it cheaper** asks the AI for cheaper swaps. Switch each suggestion on or off, then apply.
+On a recipe, **Cheaper** asks the AI for cheaper swaps. Switch each suggestion on or off, then apply.

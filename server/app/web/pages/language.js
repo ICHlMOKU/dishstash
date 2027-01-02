@@ -1,6 +1,6 @@
 // A recipe in another language: the switch above its ingredients and steps, and which one it was last read in.
 import { html, useEffect, useState } from '../lib.js';
-import { Icon, Segments } from '../ui.js';
+import { Icon } from '../ui.js';
 import { api, attempt, remember, session, useData } from '../store.js';
 
 export const ownName = (code, otherwise = code) => { try { const name = new Intl.DisplayNames([code], { type: 'language' }).of(code); return name[0].toUpperCase() + name.slice(1); } catch { return otherwise; } };
@@ -52,8 +52,10 @@ export function LanguageSwitch({ written, reading, onMore }) {
   const { language, other, working, pick } = reading;
   const ai = session.get()?.ai_enabled;
   if (!other && !ai) return null;
-  const options = [['', written ? ownName(written) : 'Original'], other && [other, ownName(other)], ai && ['+', html`<${Icon} name="languages" size=${17} />${other ? 'More' : 'Any language'}`]].filter(Boolean);
-  const choose = (next) => { if (working) return; if (next === '+') onMore(); else pick(next || null); };
-  return html`<div class="language"><${Segments} label="Language" value=${working ?? language ?? ''} onChange=${choose} options=${options} />
+  const now = working ?? language ?? '';
+  const options = [['', written ? ownName(written) : 'Original'], other && [other, ownName(other)]].filter(Boolean);
+  return html`<div class="language"><div class="language-line" role="group" aria-label="Language"><${Icon} name="languages" size=${18} />
+      ${options.map(([value, label]) => html`<button type="button" aria-pressed=${value === now ? 'true' : 'false'} disabled=${Boolean(working)} onClick=${() => pick(value || null)}>${label}</button>`)}
+      ${ai && html`<button type="button" class="other" disabled=${Boolean(working)} onClick=${onMore}>${other ? 'More' : 'Any language'}</button>`}</div>
     ${working ? html`<p class="hint"><span class="spin" /> Translating into ${ownName(working)}. You can keep reading.</p>` : language && html`<p class="hint"><${Icon} name="languages" size=${15} /> Translated by AI. The recipe itself stays as it was written.</p>`}</div>`;
 }

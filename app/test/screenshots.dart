@@ -1075,8 +1075,8 @@ void main() {
     expect(find.byKey(const ValueKey('language-switch')), findsOneWidget);
     expect(find.text('Deutsch'), findsOneWidget);
     expect(find.text('More'), findsOneWidget, reason: 'all the other languages');
-    expect(find.text('61 kcal'), findsNothing, reason: 'the flour is missing from it');
-    expect(find.text('Calories'), findsNothing);
+    expect(find.text('61'), findsNothing, reason: 'the flour is missing from it');
+    expect(find.text('kcal each'), findsNothing);
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -520));
     await _settle(tester);
     expect(find.text('3 EL'), findsOneWidget);
@@ -1321,6 +1321,9 @@ void main() {
     final state = _state();
     await tester.pumpWidget(_app(state, const RecipeScreen(recipeId: 1)));
     await _shoot(tester, '03_recipe');
+    for (final text in ['459', 'kcal each', '42g', '5g', '29g']) {
+      expect(find.text(text), findsOneWidget, reason: 'each number on a tile of its own');
+    }
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -440));
     await _shoot(tester, '04_recipe_ingredients');
     await tester.tap(find.text('Steps'));
@@ -1491,13 +1494,13 @@ void main() {
     await _settle(tester);
     expect(find.text('Fish & seafood'), findsNothing);
     expect(find.text('Chicken'), findsOneWidget);
-    await tester.ensureVisible(find.text('Keto +2'));
+    await tester.ensureVisible(find.text('Keto'));
     await _settle(tester);
-    await tester.tap(find.text('Keto +2'));
+    await tester.tap(find.text('Keto'));
     await _settle(tester);
     await _shoot(tester, '04m_pick_diets');
-    await tester.tap(find.text('Low carb'));
-    await tester.tap(find.text('Gluten free'));
+    await tester.tap(find.text('Low carb').last);
+    await tester.tap(find.text('Gluten free').last);
     await tester.pump();
     await tester.tap(find.text('Save'));
     await _settle(tester);

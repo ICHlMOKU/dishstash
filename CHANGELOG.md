@@ -3,6 +3,19 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.48.0] - 2027-01-03
+
+Update the server first; the app then offers the same version by itself.
+
+### Changed
+- **The top of a recipe has colours:** calories, protein, carbs and fat each on a tile of their own (tap them for the nutrition card),
+  the kind of dish and its diets with their pictures, and round buttons for Plan it, Folder, I cooked it and Cheaper. The language is
+  one small line. In the app and on the web page, light and dark.
+
+### Fixed
+- **Seasoning mixes in grams:** ranch, taco and Italian seasoning, ketchup, Dijon mustard, garam masala and more spices stayed in
+  spoons with Metric on.
+
 ## [1.47.1] - 2027-01-02
 
 Update the server first; the app then offers the same version by itself.

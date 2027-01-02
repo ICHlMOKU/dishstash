@@ -60,10 +60,3 @@ List<(String, int)> dietsOf(List<RecipeSummary> recipes) => [
       for (final diet in dietNames.keys)
         if (recipes.where((recipe) => recipe.diets.contains(diet)).length case final count when count > 0) (diet, count),
     ];
-
-/// For a small button: "Diets", "Keto", "Keto +2".
-String dietsLabel(List<String> diets) {
-  if (diets.isEmpty) return 'Diets';
-  final first = dietNames[diets.first]!;
-  return diets.length == 1 ? first : '$first +${diets.length - 1}';
-}

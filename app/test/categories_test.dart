@@ -32,7 +32,6 @@ void main() {
     final keto = RecipeSummary.fromJson({'id': 1, 'title': 'x', 'diets': ['gluten_free', 'keto', 'moon']});
     expect(keto.diets, ['keto', 'gluten_free']);
     expect(dietsOf([keto, keto, _recipe('rice')]), [('keto', 2), ('gluten_free', 2)]);
-    expect([dietsLabel(const []), dietsLabel(const ['vegan']), dietsLabel(keto.diets)], ['Diets', 'Vegan', 'Keto +1']);
     final server = File('../server/app/diets.py').readAsStringSync();
     for (final MapEntry(key: diet, value: name) in dietNames.entries) {
       expect(File(dietPicture(diet)).existsSync(), isTrue, reason: diet);
