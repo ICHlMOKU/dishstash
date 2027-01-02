@@ -147,6 +147,7 @@ def test_several_ais_are_tried_in_order_and_the_next_answers_when_one_fails(clea
 
 def test_default_models_are_the_quick_cheap_ones():
     assert ai_providers.default_model("openai", ["gpt-5.5", "gpt-5-mini", "gpt-5-nano"]) == "gpt-5-mini"
+    assert ai_providers.default_model("openai", ["gpt-6.2-sol", "gpt-5.4-mini", "gpt-5.6-luna", "gpt-6-luna", "gpt-6.1-terra"]) == "gpt-6-luna"
     assert ai_providers.default_model("claude", ["claude-opus-5-5", "claude-haiku-5-5"]) == "claude-haiku-5-5"
     gemini = sorted(["gemini-3.5-flash", "gemini-3.8-flash", "gemini-3.8-flash-lite", "gemini-4-argon"], key=ai_providers._newest_first)
     assert ai_providers.default_model("gemini", gemini) == "gemini-3.8-flash"
@@ -211,3 +212,40 @@ def test_the_only_ai_is_asked_once_more_when_it_doesnt_answer(clean_ai, monkeypa
     both = [p.kind for p in ai_providers.active()]
     assert ask(240.0, silent, second if both[1] == "openai" else good)["title"] in ("Soup", "Kuku")
     assert [kind for kind, _ in waits] == both and {seconds for _, seconds in waits} == {240}
+
+
+@pytest.mark.parametrize("kind, old, listed, new, gone", [
+    ("openai", "gpt-5-mini", {"data": [{"id": "gpt-6-luna"}, {"id": "gpt-6.2-sol"}, {"id": "gpt-5-mini"}]}, "gpt-6-luna",
+     Answer(404, {"error": {"message": "The model `gpt-5-mini` has been deprecated", "code": "model_not_found"}})),
+    ("claude", "claude-haiku-4-5", {"data": [{"id": "claude-haiku-5-5"}]}, "claude-haiku-5-5",
+     Answer(404, {"type": "error", "error": {"type": "not_found_error", "message": "model: claude-haiku-4-5"}})),
+    ("gemini", "gemini-2.5-flash", {"models": [{"name": "models/gemini-3.8-flash", "supportedGenerationMethods": ["generateContent"]}]}, "gemini-3.8-flash",
+     Answer(404, {"error": {"code": 404, "message": "models/gemini-2.5-flash is not found for API version v1beta"}})),
+])
+def test_a_model_that_was_shut_down_makes_room_for_the_next(clean_ai, monkeypatch, kind, old, listed, new, gone):
+    turn_on(kind, old)
+    said = '{"title": "Kuku"}'
+    good = {"openai": {"choices": [{"finish_reason": "stop", "message": {"content": said}}]}, "claude": {"content": [{"type": "text", "text": said}]},
+            "gemini": {"candidates": [{"content": {"parts": [{"text": said}]}}]}}[kind]
+    asked = []
+
+    class Web(FakeWeb):
+        def request(self, method, url, json=None, headers=None):
+            if method == "GET":
+                return Answer(200, listed)
+            asked.append(new if new in url or (json or {}).get("model") == new else old)
+            return Answer(200, good) if asked[-1] == new else gone
+
+    monkeypatch.setattr(ai_providers.httpx, "Client", Web({}))
+    assert ai_providers.chat("read this", RECIPE_SHAPE) == {"title": "Kuku"}
+    assert asked == [old, new] and ai_providers.load(kind).model == new
+    ai_providers.chat("and this", RECIPE_SHAPE)
+    assert asked == [old, new, new], "it stays picked"
+
+
+def test_another_error_keeps_the_model(clean_ai, monkeypatch):
+    turn_on("openai", "gpt-6-luna")
+    monkeypatch.setattr(ai_providers.httpx, "Client", FakeWeb({"chat/completions": Answer(400, {"error": {"message": "Invalid value for the model's answer"}})}))
+    with pytest.raises(ai_providers.AIUnavailable):
+        ai_providers.chat("read this", RECIPE_SHAPE)
+    assert ai_providers.load("openai").model == "gpt-6-luna"

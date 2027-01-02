@@ -75,6 +75,24 @@ def test_which_ai_answered_and_its_tokens(two, monkeypatch):
     assert owner.get("/api/ai-usage").json()["ais"] == []
 
 
+def test_thinking_and_answers_that_were_cut_off_are_counted_too(two, monkeypatch):
+    _, other, _, person = two
+    gemini = ai_providers.Provider("gemini", True, key="k", model="gemini-flash")
+    luna = ai_providers.Provider("openai", True, key="k", model="gpt-6-luna")
+    monkeypatch.setattr(ai_providers, "active", lambda: [gemini, luna])
+
+    def send(provider, *args, **kwargs):
+        if provider is gemini:  # it thinks until there's no room left
+            return {"candidates": [{"finishReason": "MAX_TOKENS"}], "usageMetadata": {"promptTokenCount": 900, "thoughtsTokenCount": 16000}}
+        return {"choices": [{"message": {"content": "{}"}}], "usage": {"prompt_tokens": 800, "completion_tokens": 300}}
+
+    monkeypatch.setattr(ai_providers, "_send", send)
+    with ai_providers.acting_for(person):
+        ai_providers.chat("x", {"type": "object", "properties": {}})
+    found = {ai["model"]: (ai["answers"], ai["sent"], ai["received"]) for ai in other.get("/api/ai-usage").json()["ais"]}
+    assert found == {"gemini-flash": (0, 900, 16000), "gpt-6-luna": (1, 800, 300)}
+
+
 def test_every_kind_that_is_counted_has_a_name():
     import re
     from pathlib import Path

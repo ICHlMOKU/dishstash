@@ -222,7 +222,7 @@ final _settings = {
       'models': ['claude-haiku-5-5'], 'has_key': true, 'key_hint': '…9f2c',
       'note': 'Paid per use, a fraction of a cent per recipe with Haiku.'},
     {'kind': 'openai', 'name': 'ChatGPT', 'enabled': false, 'ready': false, 'url': '', 'model': '', 'models': <String>[],
-      'has_key': false, 'key_hint': '', 'note': 'Paid per use, a fraction of a cent per recipe with GPT-5 mini.'},
+      'has_key': false, 'key_hint': '', 'note': 'Paid per use, a fraction of a cent per recipe with GPT-6 Luna.'},
   ],
 };
 
@@ -242,7 +242,7 @@ final _serverLog = [
   {'id': 8, 'time': '2026-12-18T03:58:10.900+10:00', 'level': 'info', 'source': 'Post', 'task': 'save-a',
     'message': 'Video speech: 1,204 characters, language en\n58 s of video listened to in 14.4 s'},
   {'id': 9, 'time': '2026-12-18T03:58:14.900+10:00', 'level': 'warning', 'source': 'AI', 'task': 'save-a',
-    'message': "ChatGPT (gpt-5-mini) didn't answer: ChatGPT is out of quota or busy right now\nreading a recipe · after 4.0 s · asking Ollama next"},
+    'message': "ChatGPT (gpt-6-luna) didn't answer: ChatGPT is out of quota or busy right now\nreading a recipe · after 4.0 s · asking Ollama next"},
   {'id': 10, 'time': '2026-12-18T03:58:30.100+10:00', 'level': 'info', 'source': 'AI', 'task': 'save-a',
     'message': 'Answered by Ollama (gemma3:4b) in 15.2 s\nreading a recipe'},
   {'id': 11, 'time': '2026-12-18T03:58:31.200+10:00', 'level': 'info', 'source': 'Saving', 'task': 'save-a', 'result': 'saved',
@@ -726,7 +726,7 @@ http.Client _fakeServer() {
       final since = int.tryParse(request.url.queryParameters['since'] ?? '0') ?? 0;
       body = {
         'lines': since == 0 ? _serverLog : <Object>[], 'last': 11,
-        'about': {'Server': 'Dishstash 1.38.0, up 3 days', 'AIs': 'ChatGPT (gpt-5-mini), Ollama (gemma3:4b)', 'Kept': '42 recipes, 31 videos (1.8 GB)', 'Disk': '212 GB free'},
+        'about': {'Server': 'Dishstash 1.38.0, up 3 days', 'AIs': 'ChatGPT (gpt-6-luna), Ollama (gemma3:4b)', 'Kept': '42 recipes, 31 videos (1.8 GB)', 'Disk': '212 GB free'},
       };
     } else if (path == '/api/auth/status') {
       body = _memberSettings != null

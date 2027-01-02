@@ -92,18 +92,20 @@ def say(text: str, language: str, about: str = "") -> bytes:
             if sound:
                 return sound
             started = time.monotonic()
+            ai_providers.start_counting()
             try:
                 sound = _gemini(provider, text) if provider.kind == "gemini" else _openai(provider, text)
                 sound = _mp3(sound)
             except AIUnavailable as exc:
                 log.warning("%s couldn't read a step aloud: %s\nafter %.1f s%s", provider.name, exc, time.monotonic() - started,
                             f" · {about}" if about else "")
+                ai_providers.count_answer(provider, GEMINI_MODEL if provider.kind == "gemini" else OPENAI_MODEL, answered=False)
                 problems.append(f"{provider.name}: {exc}")
                 continue
             beside = path.with_suffix(".new")
             beside.write_bytes(sound)
             beside.replace(path)
-            ai_providers.count_answer(provider, GEMINI_MODEL if provider.kind == "gemini" else OPENAI_MODEL, (0, 0))
+            ai_providers.count_answer(provider, GEMINI_MODEL if provider.kind == "gemini" else OPENAI_MODEL)
             log.info("Step read aloud by %s in %.1f s (%s characters, %s KB)\n\"%s\"%s",
                      provider.name, time.monotonic() - started, len(text), len(sound) // 1024,
                      f"{text[:70]}…" if len(text) > 70 else text, f"\n{about}" if about else "")
@@ -160,6 +162,8 @@ def _gemini(provider: ai_providers.Provider, text: str) -> bytes:
             "generationConfig": {"responseModalities": ["AUDIO"], "speechConfig": {"voiceConfig": {"voice": "Kore"}}},
         },
     )
+    usage = data.get("usageMetadata") or {}
+    ai_providers._tokens(usage.get("promptTokenCount"), usage.get("candidatesTokenCount"), usage.get("thoughtsTokenCount"))
     try:
         part = data["candidates"][0]["content"]["parts"][0]["inlineData"]
         sound = base64.b64decode(part["data"])
@@ -224,6 +228,8 @@ def _realtime(provider: ai_providers.Provider, text: str) -> tuple[bytes, str]:
                 elif kind == "error":
                     raise AIUnavailable(str((event.get("error") or {}).get("message") or "an error")[:300])
                 elif kind == "response.done":
+                    usage = (event.get("response") or {}).get("usage") or {}
+                    ai_providers._tokens(usage.get("input_tokens"), usage.get("output_tokens"))
                     status = (event.get("response") or {}).get("status")
                     if status not in (None, "completed"):
                         details = (event["response"].get("status_details") or {}).get("error") or {}

@@ -40,6 +40,10 @@ class NoAnswer(AIUnavailable):
     """The AI was silent or down for a moment: the same question can be answered when it's asked again."""
 
 
+class ModelGone(AIUnavailable):
+    """The AI company has shut this model down, or this key may not use it any more."""
+
+
 KINDS = ("ollama", "gemini", "claude", "openai")
 NAMES = {"ollama": "Ollama", "gemini": "Google Gemini", "claude": "Claude", "openai": "ChatGPT"}
 CLOUD = ("gemini", "claude", "openai")
@@ -288,7 +292,7 @@ NOTES = {
     "ollama": "Runs on your own server. Free and private; slower on a small graphics card.",
     "gemini": "Has a free tier. On the free tier Google may use what you send to improve its products.",
     "claude": "Paid per use, a fraction of a cent per recipe with Haiku.",
-    "openai": "Paid per use, a fraction of a cent per recipe with GPT-5 mini.",
+    "openai": "Paid per use, a fraction of a cent per recipe with GPT-6 Luna.",
 }
 
 
@@ -324,22 +328,33 @@ def purpose(schema: dict, words: str) -> dict:
     return schema
 
 
-def _tokens(sent, received) -> None:
-    if isinstance(sent, int) and isinstance(received, int):
-        _used.text = f"{sent:,} tokens in, {received:,} out"
-        _used.tokens = (sent, received)
+def start_counting() -> None:
+    """Before a question: what the AI says it used is added up from here."""
+    _used.text, _used.tokens = "", (0, 0)
 
 
-def count_answer(provider: Provider, model: str = "", tokens: tuple[int, int] | None = None) -> None:
-    """For AI usage: this AI answered the person the work is for. Never in the way of the work itself."""
-    person, (sent, received) = _for.get(), tokens or getattr(_used, "tokens", (0, 0))
-    if person is None:
+def _tokens(sent, received, thinking=None) -> None:
+    """What one request took. An answer that was cut off is paid for too, and so is a second try, so they add up.
+    [thinking]: where it's told apart from the answer, as Gemini does; it costs the same."""
+    numbers = [n if isinstance(n, int) else 0 for n in (sent, received, thinking)]
+    if not any(numbers):
+        return
+    before = getattr(_used, "tokens", (0, 0))
+    _used.tokens = (before[0] + numbers[0], before[1] + numbers[1] + numbers[2])
+    _used.text = f"{_used.tokens[0]:,} tokens in, {_used.tokens[1]:,} out"
+
+
+def count_answer(provider: Provider, model: str = "", answered: bool = True) -> None:
+    """For AI usage: what this AI used for the person the work is for, also when nothing came of it ([answered] is false).
+    Never in the way of the work itself."""
+    person, (sent, received) = _for.get(), getattr(_used, "tokens", (0, 0))
+    if person is None or not (answered or sent or received):
         return
     try:
         db.execute(
-            "INSERT INTO ai_answers (user_id, day, provider, model, own, answers, sent, received) SELECT id, ?, ?, ?, ?, 1, ?, ? FROM users WHERE id = ? "
-            "ON CONFLICT(user_id, day, provider, model, own) DO UPDATE SET answers = answers + 1, sent = sent + excluded.sent, received = received + excluded.received",
-            (date.today().isoformat(), provider.kind, model or provider.model, 1 if own_keys() else 0, sent, received, person))
+            "INSERT INTO ai_answers (user_id, day, provider, model, own, answers, sent, received) SELECT id, ?, ?, ?, ?, ?, ?, ? FROM users WHERE id = ? "
+            "ON CONFLICT(user_id, day, provider, model, own) DO UPDATE SET answers = answers + excluded.answers, sent = sent + excluded.sent, received = received + excluded.received",
+            (date.today().isoformat(), provider.kind, model or provider.model, 1 if own_keys() else 0, 1 if answered else 0, sent, received, person))
     except Exception:  # noqa: BLE001  (a full disk, a backup being put back)
         log.warning("Couldn't count that answer for AI usage", exc_info=True)
 
@@ -375,7 +390,7 @@ def chat(prompt: str, schema: dict, timeout: float = 240.0, pictures: list[bytes
     for provider in providers:
         cancel.check()
         started = time.monotonic()
-        _used.text, _used.tokens = "", (0, 0)
+        start_counting()
         what = _purposes.get(id(schema), "")
         try:
             if len(providers) == 1:
@@ -387,8 +402,12 @@ def chat(prompt: str, schema: dict, timeout: float = 240.0, pictures: list[bytes
             log.warning("%s (%s%s) didn't answer: %s\n%s", provider.name, provider.model, whose, exc, " · ".join(part for part in (
                 what, f"after {time.monotonic() - started:.1f} s", f"{len(prompt):,} characters asked",
                 f"asking {following[0].name} next" if following else "no other AI to ask") if part))
+            count_answer(provider, answered=False)
             problems.append(f"{provider.name}: {exc}")
             continue
+        except BaseException:  # stopped halfway: what was used is used
+            count_answer(provider, answered=False)
+            raise
         log.info("Answered by %s (%s%s) in %.1f s\n%s", provider.name, provider.model, whose, time.monotonic() - started,
                  " · ".join(part for part in (
                      what, f"{len(prompt):,} characters asked", f"{len(pictures)} pictures shown" if pictures else "", _used.text) if part)
@@ -422,6 +441,33 @@ def in_short(answer, longest: int = 700) -> str:
 
 
 def ask(provider: Provider, prompt: str, schema: dict, timeout: float = 240.0, pictures: list[bytes] | None = None) -> dict:
+    try:
+        return _ask(provider, prompt, schema, timeout, pictures)
+    except ModelGone as exc:
+        if not _next_model(provider, exc):
+            raise
+    return _ask(provider, prompt, schema, timeout, pictures)
+
+
+def _next_model(provider: Provider, why: Exception) -> bool:
+    """The model that was picked is gone: the one the app would pick now takes its place, here and in the settings."""
+    gone = provider.model
+    try:
+        models = [name for name in list_models(provider.kind, key=provider.key) if name != gone]
+    except AIUnavailable:
+        return False
+    model = default_model(provider.kind, models)
+    if not model:
+        return False
+    log.warning("%s no longer has %s, so %s is used from now on\n%s", provider.name, gone, model, why)
+    provider.model, provider.models = model, models
+    if _get(f"ai_{provider.kind}_model").strip() == gone:  # somebody may have picked another meanwhile
+        _put(f"ai_{provider.kind}_model", model)
+        _put(f"ai_{provider.kind}_models", json.dumps(models))
+    return True
+
+
+def _ask(provider: Provider, prompt: str, schema: dict, timeout: float, pictures: list[bytes] | None) -> dict:
     shown = [base64.b64encode(picture).decode() for picture in pictures or []]
     if provider.kind == "ollama":
         return _ask_ollama(provider, prompt, schema, timeout, shown)
@@ -451,6 +497,9 @@ def strict_schema(schema: dict) -> dict:
     return result
 
 
+# ChatGPT: code "model_not_found", or "The model `…` has been deprecated". Claude: not_found_error with "model: …".
+# Gemini: "models/… is not found for API version" or "is no longer available".
+_GONE = re.compile(r"model_not_found|not_found_error\W.*\bmodel\b|models?\b.{0,120}\b(?:has been (?:deprecated|retired|shut down)|is not found|does not exist|is no longer available)", re.I | re.S)
 MAX_ANSWER_BYTES = 8 * 1024 * 1024
 
 
@@ -488,6 +537,8 @@ def _send(provider: Provider, method: str, url: str, timeout: float, **kwargs) -
         raise AIUnavailable(f"{provider.name} refused the key")
     if response.status_code == 429:
         raise AIUnavailable(f"{provider.name} is out of quota or busy right now")
+    if provider.kind in CLOUD and response.status_code in (400, 404, 410) and _GONE.search(response.text):
+        raise ModelGone(f"{provider.name} doesn't have {provider.model} any more: {response.text[:300]}")
     if response.status_code >= 400:
         raise AIUnavailable(f"{provider.name} answered with an error ({response.status_code}): {response.text[:300]}")
     try:
@@ -648,7 +699,7 @@ def _ask_gemini(provider: Provider, prompt: str, schema: dict, timeout: float, s
         earlier = {**config, "responseMimeType": "application/json", "responseJsonSchema": schema}
         data = _send(provider, "POST", url, timeout, json={"contents": contents, "generationConfig": earlier}, headers=headers)
     usage = data.get("usageMetadata") or {}
-    _tokens(usage.get("promptTokenCount"), usage.get("candidatesTokenCount"))
+    _tokens(usage.get("promptTokenCount"), usage.get("candidatesTokenCount"), usage.get("thoughtsTokenCount"))
     return _parse(provider, _gemini_text(provider, data))
 
 
@@ -700,9 +751,8 @@ def default_model(kind: str, models: list[str], current: str = "") -> str:
         return not any(word in name for word in ("preview", "exp", "lite", "nano", "latest"))
 
     if kind == "openai":
-        if "gpt-5-mini" in models:
-            return "gpt-5-mini"
-        picks = [m for m in models if "mini" in m and plain(m.replace("mini", ""))]
+        # "luna" is the small one of each family since GPT-6, "mini" before that
+        picks = sorted((m for m in models if re.fullmatch(r"gpt-[\d.]+-luna", m)), key=_newest_first) or [m for m in models if "mini" in m and plain(m.replace("mini", ""))]
     elif kind == "claude":
         if "claude-haiku-5-5" in models:
             return "claude-haiku-5-5"

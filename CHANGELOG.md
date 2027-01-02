@@ -3,6 +3,15 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.49.1] - 2027-01-03
+
+Update the server first; the app then offers the same version by itself.
+
+### Fixed
+- **An AI model that was shut down**, such as GPT-5 mini in December, no longer leaves you without AI: the newest quick, cheap one takes
+  its place by itself. For ChatGPT that is GPT-6 Luna now, also when you add it new.
+- **AI usage counts every token you pay for:** also Gemini's thinking, answers that were cut off, and reading steps aloud.
+
 ## [1.49.0] - 2027-01-03
 
 Update the server first; the app then offers the same version by itself.

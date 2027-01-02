@@ -5,7 +5,7 @@ Settings → **Smart import**. The admin sets up the server's AIs here; everyone
 ## Which one to pick
 
 - **Start with Google Gemini if you don't want to pay.** Its Flash models have a free tier: sign in at [Google AI Studio](https://aistudio.google.com/apikey), make a key and paste it in the app. There is a limit on how much you can ask per minute and per day; when it's reached, Smart import says Gemini is out of quota or busy, and the next AI you switched on takes over. On the free tier Google may use what you send to improve its products. It also reads the steps aloud.
-- **ChatGPT or Claude: take the small, cheap model.** GPT mini and Claude Haiku are really good at reading recipes, for a fraction of a cent each. The big, expensive models aren't worth it here, and Dishstash picks a small one for you when you paste a key. You pay the AI's own company for what you use, and you can set a spending limit in your account there. The one thing that costs more is ChatGPT's voice in hands-free: a few cents the first time a recipe is read aloud.
+- **ChatGPT or Claude: take the small, cheap model.** GPT Luna and Claude Haiku are really good at reading recipes, for a fraction of a cent each. The big, expensive models aren't worth it here, and Dishstash picks a small one for you when you paste a key. You pay the AI's own company for what you use, and you can set a spending limit in your account there. The one thing that costs more is ChatGPT's voice in hands-free: a few cents the first time a recipe is read aloud.
 - **Ollama** is free and private, but needs a machine with a good graphics card; on a weak one it's slow and misses ingredients.
 
 A good set-up is Gemini on top and a cheap ChatGPT or Claude key below it: free most of the time, and nothing stops when the free limit is reached.
@@ -49,7 +49,7 @@ Settings → **AI usage** shows how much AI you used in the last 7, 30 or 90 day
 - **The bowl** is today. With a daily limit it empties as you go and says how many uses are left; they come back at midnight, server time.
 - **The bars** are the days, or the weeks for 90 days. Tap one to read it.
 - **What it went on:** reading recipes, nutrition, translations, subtitles, reading steps aloud and so on.
-- **Which AI answered**, with the tokens it took. Voices don't tell their tokens.
+- **Which AI answered**, with the tokens it took: the AI's thinking, answers that were cut off and reading aloud count too, because they are paid for.
 
 One use can take an AI several answers. The admin can pick **Everyone** or one person at the top; anybody else sees only their own. What it went on is kept since version 1.43; days before that only show the number.
 
