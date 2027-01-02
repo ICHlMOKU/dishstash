@@ -6,7 +6,7 @@
 
 ### Every recipe you save from Instagram, TikTok and the web, in one place, on your own server.
 
-<a href="https://github.com/ICHlMOKU/dishstash/releases/latest"><img src="https://img.shields.io/badge/version-v1.45.2-E39B12?style=for-the-badge" alt="Latest version"></a>
+<a href="https://github.com/ICHlMOKU/dishstash/releases/latest"><img src="https://img.shields.io/badge/version-v1.46.0-E39B12?style=for-the-badge" alt="Latest version"></a>
 <a href="https://github.com/ICHlMOKU/dishstash/releases/latest"><img src="https://img.shields.io/badge/Android-Download_APK-3F6B1F?style=for-the-badge&logo=android&logoColor=white" alt="Download the Android app"></a>
 <a href="https://github.com/ICHlMOKU/dishstash/pkgs/container/dishstash"><img src="https://img.shields.io/badge/Docker-ghcr.io-2496ED?style=for-the-badge&logo=docker&logoColor=white" alt="Docker image"></a>
 <a href="unraid/dishstash.xml"><img src="https://img.shields.io/badge/Unraid-template-F15A2C?style=for-the-badge&logo=unraid&logoColor=white" alt="Unraid template"></a>
@@ -57,6 +57,7 @@
 | 💬 **Subtitles for every video** | Tap **Subtitles** and read what's said in the video in any of 18 languages, in time with the picture. |
 | 💻 **In the browser too** | The whole app on a computer, tablet or iPhone, settings included. Open your server's address, and add it to the home screen: it opens without internet and timers ring with it closed. |
 | 🔎 **"Link in bio"? Found** | When a video only says the recipe is on the creator's website, Dishstash goes there, finds the dish and takes the full recipe, with the video. |
+| 💬 **"Comment KEBAB for the recipe"** | The video is saved and waits. Paste the message they send you, and Dishstash sorts it into ingredients and steps under that same video. |
 | 🎬 **Videos kept** | The post's video is saved on your server and plays at the top of the recipe. What's said in it is written down and read together with the caption. |
 | ✨ **Smart import** | Ollama, Gemini, Claude or ChatGPT turn messy captions, videos (what's said and the words on the screen) and scanned pages into clean recipes, in the post's own language. Use one or several: the top one is asked first and the next takes over if it fails. |
 | 🈯 **Saves from any language** | With an AI, any language. Without one, English, Spanish, French, German, Italian, Portuguese, Turkish and a few more. |
@@ -237,4 +238,4 @@ The parts made by others (the credits above, and the open-source libraries and p
 <sub>Made with ❤️ and saffron by <a href="https://github.com/ICHlMOKU">Armin (ICHlMOKU)</a></sub>
 </div>
 
-<!-- gone through for 1.45.2 -->
+<!-- gone through for 1.46.0 -->

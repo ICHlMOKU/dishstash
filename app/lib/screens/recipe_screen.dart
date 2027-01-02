@@ -563,6 +563,14 @@ class _RecipeScreenState extends State<RecipeScreen> {
     );
   }
 
+  Future<void> _fill(Recipe recipe) async {
+    try {
+      await RecipeActions(context: context, recipe: recipe, onChanged: _replace, onReload: _load).fill();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
   List<Widget> _ingredientsSection(Recipe recipe, ThemeData theme) {
     final scheme = theme.colorScheme;
     final units = AppScope.of(context).units;
@@ -620,6 +628,23 @@ class _RecipeScreenState extends State<RecipeScreen> {
         padding: const EdgeInsets.only(top: 20),
         child: Text('No ingredients in this recipe yet.', style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant)),
       ));
+      if (recipe.canEdit) {
+        widgets.add(Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: Text(
+            'Did they send it to you in a message? Copy it, then paste it here. The video and photo stay.',
+            style: theme.textTheme.bodyMedium,
+          ),
+        ));
+        widgets.add(Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: Wrap(spacing: 12, runSpacing: 8, children: [
+            FilledButton.icon(onPressed: () => _fill(recipe), icon: const Icon(Icons.content_paste), label: const Text('Paste the recipe')),
+            if (recipe.sourceUrl.isNotEmpty)
+              OutlinedButton.icon(onPressed: () => Native.openUrl(recipe.sourceUrl), icon: const Icon(Icons.open_in_new), label: const Text('Open the post')),
+          ]),
+        ));
+      }
       return widgets;
     }
     final groups = <(String?, List<int>)>[];

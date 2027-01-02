@@ -234,6 +234,41 @@ def _read_page(url: str, html: str) -> dict | None:
     return {**recipe, "image_url": meta["image_url"]}
 
 
+# "Comment KEBAB and I'll send you the recipe", "DM me for it": it isn't in the post, and comes in a message
+_COMES_IN_A_MESSAGE = re.compile(
+    r"\b(?:comment(?!s)|comentad?|kommentier\w*|commente[zr]?)\b[^\n]{0,90}?\b(?:recipe|send|dm|message|inbox|link|receta|receita|rezept|recette|envio|schick\w*|envoie)\b"
+    r"|\b(?:recipe|send|link)\b[^\n.!?]{0,60}\bcomment (?!s?\b(?:section|below what))[\"“'‘«]?[A-Z]"
+    r"|\b(?:dm|message) me\b[^\n]{0,60}\brecipe\b|\brecipe\b[^\n.!?]{0,40}\b(?:dm|message) me\b"
+    r"|(?:کامنت|دایرکت)[^\n]{0,90}?(?:بفرست|می.?فرست|ارسال|رسپی|دستور)|(?:رسپی|دستور)[^\n]{0,60}?(?:کامنت|دایرکت)", re.IGNORECASE)
+_THE_WORD = re.compile(r"(?:comment\w*|comenta\w*|kommentier\w*|type|write|کلمه|کامنت)\W{0,3}?(?:(?:the )?word |me |us )?(?:[\"“”'‘«»]\s*([^\"“”'‘’«»\n]{1,30}?)\s*[\"“”'’«»]|([A-Z][A-Z0-9]{2,20})\b)", re.IGNORECASE)
+
+
+def word_to_comment(text: str) -> str | None:
+    """What to comment to be sent the recipe; "" when it's sent, but for no word in particular; None when nobody sends anything."""
+    found = _COMES_IN_A_MESSAGE.search(text or "")
+    if not found:
+        return None
+    around = text[max(0, found.start() - 60):found.end() + 60]
+    words = [one.group(1) or one.group(2) for one in _THE_WORD.finditer(around) if one.group(1) or (one.group(2) or "").isupper()]
+    return words[0].strip() if words else ""
+
+
+MADE_UP = re.compile(r"^(?:Recipe from .+|Recipe to come|Untitled recipe)$")
+WAITING = re.compile(r"^The full recipe is sent to whoever .*$\n?", re.M)
+
+
+def _comes_later(recipe: dict | None, post: social.Post, caption: str, word: str) -> dict:
+    """The post with its video, kept for the recipe that is still to come."""
+    do = f"comments “{word}” under the post" if word else "comments or writes to them"
+    quota.note(f"The recipe isn't in this post: it's sent to whoever {do}. When you have it, open this recipe and tap “Paste the recipe”.")
+    title = creator_site.dish_in(caption) or (parse_text(caption)["title"] if caption.strip() else "")
+    if not title or title == "Untitled recipe":
+        title = f"Recipe from {post.author}" if post.author else "Recipe to come"
+    recipe = recipe if recipe and not _empty(recipe) else {"title": title, "ingredients": [], "steps": [], "notes": "", "description": ""}
+    recipe["notes"] = "\n".join(part for part in (f"The full recipe is sent to whoever {do}.", recipe.get("notes")) if part)
+    return recipe
+
+
 def _host(url: str) -> str:
     return (urlparse(url).hostname or url).removeprefix("www.")
 
@@ -319,7 +354,10 @@ def _read_social(post: social.Post, platform: str, video: str | None) -> dict:
     if locked:
         quota.note(f"The full recipe is on {_host(locked)}, only for paying subscribers. This is what the post and its video say.")
         recipe["notes"] = "\n".join(part for part in (recipe.get("notes"), f"The full recipe, for subscribers: {locked}") if part)
-    if _empty(recipe):
+    word = word_to_comment(f"{caption}\n{spoken}") if not whole and not locked and not _measured((recipe or {}).get("ingredients") or []) else None
+    if word is not None and (video or not _empty(recipe)):
+        recipe = _comes_later(recipe, post, caption, word)
+    elif _empty(recipe):
         raise ImportFailed(
             f"That {platform_name} post doesn't include the recipe in its caption"
             + (" or video." if spoken or seen else ".")
@@ -345,6 +383,19 @@ def import_text(text: str) -> dict:
         raise ImportFailed("Couldn't find a recipe in that text.")
     recipe.update(source_url="", source_kind="text")
     return recipe
+
+
+def import_sent(text: str) -> dict:
+    """The recipe somebody sent in a message: written out in it, or as a link with some words around it."""
+    links = [url for url in find_urls(text) if not social.platform_of(url)]
+    try:
+        recipe = import_text(text)
+        if recipe.get("ingredients") or not links:
+            return recipe
+    except ImportFailed:
+        if not links:
+            raise
+    return import_url(links[0])
 
 
 def import_photos(photos: list[bytes]) -> dict:

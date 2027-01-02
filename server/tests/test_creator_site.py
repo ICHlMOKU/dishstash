@@ -211,3 +211,30 @@ def test_a_page_that_only_asks_to_subscribe_isnt_locked():
 def test_a_link_to_a_locked_recipe_says_so():
     with pytest.raises(pipeline.ImportFailed, match="locked: provecho.co only shows it"):
         pipeline._import_page("https://www.provecho.co/platform/recipe/abcdef0", "<title>Sticks</title><body><h1>Sticks</h1><p>This recipe is locked. Please subscribe to unlock.</p></body>")
+
+
+# "Comment KEBAB and I'll send you the recipe"
+
+@pytest.mark.parametrize("words,word", [
+    ("The best kebab ever. Comment KEBAB and I'll send you the recipe!", "KEBAB"),
+    ('Want it? Comment "Garlic dip" for the recipe', "Garlic dip"),
+    ("Comment the word “toum” below and I'll DM you the link", "toum"),
+    ("comment recipe and I'll send it to you", ""),
+    ("DM me for the full recipe", ""), ("برای دستورش کلمه «کباب» رو کامنت کن تا برات بفرستم", "کباب"), ("دستور پخت داخل کپشن", None),
+    ("So good. Let me know in the comments what you think of this recipe", None),
+    ("The full recipe is below. Leave a comment!", None),
+    ("Recipe: 1 onion, 2 eggs", None)])
+def test_what_to_comment_for_the_recipe(words, word):
+    assert pipeline.word_to_comment(words) == word
+
+
+def test_a_video_whose_recipe_is_sent_later_is_kept(app_module, internet, monkeypatch):
+    monkeypatch.setattr(creator_site, "find", lambda *a, **k: None)
+    monkeypatch.setattr(pipeline, "_ai_on", lambda: False)
+    watched(monkeypatch, None)
+    asks = post("Smoky kebab bowls\nComment KEBAB and I'll send you the recipe", author="grill")
+    recipe = pipeline._read_social(asks, "instagram", "video.mp4")
+    assert recipe["title"] == "Smoky kebab bowls" and recipe["ingredients"] == [] and recipe["notes"] == "The full recipe is sent to whoever comments “KEBAB” under the post."
+    assert "“Paste the recipe”" in pipeline.quota.notes() and recipe["source_url"] == asks.url
+    with pytest.raises(pipeline.ImportFailed):
+        pipeline._read_social(post("Smoky kebab bowls, so good", author="grill"), "instagram", "video.mp4")

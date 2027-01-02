@@ -28,6 +28,7 @@ final List<(String, RegExp, String)> _actions = [
     ('POST', r'/api/recipes', 'Wrote a new recipe'),
     ('PUT', r'/api/recipes/(\d+)', 'Edited recipe {0}'),
     ('DELETE', r'/api/recipes/(\d+)', 'Deleted recipe {0}'),
+    ('POST', r'/api/recipes/(\d+)/fill', 'Pasted a recipe into recipe {0}'),
     ('POST', r'/api/recipes/(\d+)/image', 'Changed the photo of recipe {0}'),
     ('DELETE', r'/api/recipes/(\d+)/image', 'Removed the photo of recipe {0}'),
     ('DELETE', r'/api/recipes/(\d+)/video', 'Removed the video of recipe {0}'),

@@ -10,9 +10,17 @@ The **Recipes** tab opens with your latest recipe across the top and the few you
 
 Many videos only say where the recipe is. Dishstash looks there for you: it opens the website named in the caption, said out loud or shown in the video, or else the one on the creator's Instagram or TikTok profile (also through a page of links such as Linktree). There it finds the dish by its name and by what is in it, and takes the full recipe. A page that is only written text is read by your [AI](Smart-import). It also looks when a video gives the ingredients without their amounts. It keeps the video, and the recipe's notes say which page it came from.
 
-**Provecho**, where many creators keep their recipes, is looked at too. A free recipe is taken from there. One that's locked for paying subscribers can't be: you get what the video says and shows, and the link to the full one in the notes. If you pay for it, open that link, copy the recipe and save it with **Paste recipe text**.
+**Provecho**, where many creators keep their recipes, is looked at too. A free recipe is taken from there. One that's locked for paying subscribers can't be: you get what the video says and shows, and the link to the full one in the notes. If you pay for it, open that link, copy the recipe and put it into the saved one with ⋮ → **Paste the recipe**.
 
 It doesn't always work: some creators' sites can't be searched, or keep recipes behind a payment or an app. Instagram may also want [your sign-in](#instagram-tiktok-and-facebook-sign-in) to show a profile. Then the recipe is read from the video as usual. If you find the page yourself, open it and tap **Share → Dishstash**.
+
+### "Comment KEBAB and I'll send it to you"
+
+1. Save the video to Dishstash. When the recipe isn't in the post, the video is kept and the note says what to comment.
+2. Comment under the post. They send you the recipe, or a link to it, in a message.
+3. Copy that message. In Dishstash, open the saved video and tap **Paste the recipe**.
+
+Dishstash sorts it into ingredients and steps. The video, photo, link, folders and stars stay. It works for any recipe of yours (⋮ → Paste the recipe): what you paste takes the place of the old ingredients and steps, and **Undo** brings those back.
 
 ## Inside Dishstash
 

@@ -95,6 +95,7 @@ export function Recipe({ id }) {
     ai && { icon: 'piggy-bank', label: 'Make it cheaper', run: () => setOpen('cheaper') },
     ai && (recipe.can_edit || !original.nutrition_estimate) && { icon: 'chart-pie', label: original.nutrition_estimate ? 'Work out nutrition again' : 'Nutrition', run: () => { nutrition.start(); setTab('notes'); } },
     ai && null,
+    recipe.can_edit && { icon: 'sticky-note', label: 'Paste the recipe', run: () => setOpen('fill') },
     recipe.can_edit ? { icon: 'pencil', label: 'Edit', run: () => go(`/recipes/${id}/edit`) }
       : { icon: 'copy', label: 'Save a copy to your recipes', run: () => attempt(async () => { const copy = await api.post(`${path}/copy`); changed(); go(`/recipes/${copy.id}`); say('Copied to your recipes.'); }) },
     moments.start && !moments.working && { icon: 'play', label: 'Find the steps in the video', run: () => { moments.start(); setTab('steps'); } },
@@ -124,7 +125,8 @@ export function Recipe({ id }) {
     <div class="recipe-body" data-tab=${tab}>
       <section class="ingredients" aria-label="Ingredients"><div class="ingredients-head"><h2>Ingredients</h2><${Servings} recipe=${recipe} factor=${factor} onChange=${setFactor} /></div>
         <${Segments} label="Measures" value=${measure} onChange=${saveUnits} options=${[['asWritten', 'As written'], ['metric', 'Metric'], ['us', 'US']]} />
-        ${!recipe.ingredients.length && html`<p class="hint">No ingredients written down.</p>`}
+        ${!recipe.ingredients.length && html`<p class="hint">No ingredients written down.${recipe.can_edit ? ' Did they send the recipe to you in a message? Copy it, then paste it here.' : ''}</p>
+          ${recipe.can_edit && html`<p class="paste-it"><${Button} kind="main" icon="sticky-note" onClick=${() => setOpen('fill')}>Paste the recipe</${Button}></p>`}`}
         ${grouped(recipe.ingredients).map(([group, lines]) => html`${group && html`<${Words} as="h3">${group}</${Words}>`}<ul>${lines.map(([line, i]) => {
           const [much, what] = splitAmount(amount(line, i));
           return html`<li key=${i}><label><input type="checkbox" checked=${picked.has(i)} onChange=${() => setPicked((now) => { const next = new Set(now); next.has(i) ? next.delete(i) : next.add(i); return next; })} />
@@ -149,6 +151,7 @@ export function Recipe({ id }) {
     ${open === 'share' && html`<${Share} recipe=${original} onClose=${close} onChange=${load} />`}
     ${open === 'translate' && html`<${Translate} recipe=${original} now=${told?.language} onPick=${(next) => { reading.show(next?.language ?? null, next); close(); }} onClose=${close} />`}
     ${open === 'cheaper' && html`<${Cheaper} recipe=${original} onClose=${close} onDone=${(next) => { change(next); changed(); close(); say('Swapped. The old lines are in Notes.'); }} />`}
+    ${open === 'fill' && html`<${Fill} recipe=${original} onClose=${close} onDone=${(next) => { change(next); changed(); close(); }} />`}
     ${open === 'category' && html`<${PickCategory} recipe=${original} onClose=${close} onDone=${(next) => { change((now) => ({ ...now, ...next })); changed(); close(); load(); }} />`}
     ${open === 'diets' && html`<${PickDiets} recipe=${original} onClose=${close} onDone=${(next) => { change((now) => ({ ...now, ...next })); changed(); close(); }} />`}
     ${open === 'video' && html`<${Confirm} title="Delete the video?" action="Delete video" onClose=${close} onConfirm=${async () => { await api.delete(`${path}/video`); await load(); changed(); }}>The recipe stays. The saved video is removed and can't be brought back.</${Confirm}>`}
@@ -279,6 +282,25 @@ function Cheaper({ recipe, onClose, onDone }) {
     ${!swaps ? html`<${Spinner} /><p class="hint center">Looking for cheaper ingredients.</p>` : !swaps.length ? html`<${Empty} icon="piggy-bank" title="Already a cheap one">Nothing here has a cheaper swap worth making.</${Empty}>`
       : html`<div class="swaps">${swaps.map((swap) => html`<label key=${swap.index}><input type="checkbox" checked=${!off.has(swap.index)} onChange=${() => setOff((now) => { const next = new Set(now); next.has(swap.index) ? next.delete(swap.index) : next.add(swap.index); return next; })} />
         <span><s>${swap.original}</s><strong>${swap.replacement}</strong><small>${swap.reason}</small></span></label>`)}</div>`}</${Dialog}>`;
+}
+
+/** Puts a pasted recipe into this one, such as the one a creator sends to who comments. */
+function Fill({ recipe, onClose, onDone }) {
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const path = `/api/recipes/${recipe.id}`;
+  const putBack = () => attempt(async () => onDone(await api.put(path, Object.fromEntries(['title', 'description', 'servings', 'prep_minutes', 'cook_minutes', 'total_minutes', 'ingredients', 'steps', 'notes'].map((name) => [name, recipe[name]])))));
+  const use = async () => {
+    setBusy(true);
+    const next = await attempt(() => api.post(`${path}/fill`, { text }));
+    setBusy(false);
+    if (!next) return;
+    onDone(next);
+    say(`Put in ${count(next.ingredients.length, 'ingredient')} and ${count(next.steps.length, 'step')}.`, (recipe.ingredients.length || recipe.steps.length) ? { label: 'Undo', run: putBack } : undefined);
+  };
+  return html`<${Dialog} title="Paste the recipe" onClose=${onClose} actions=${html`<${Button} kind="main" disabled=${busy || !text.trim()} onClick=${use}>${busy ? 'Reading it…' : 'Put it in'}</${Button}>`}>
+    <p class="hint">The recipe they sent you, or the link to it. The video and photo stay.</p>
+    <${Field} label="The recipe" area rows="10" value=${text} onInput=${setText} autofocus /></${Dialog}>`;
 }
 
 function PickCategory({ recipe, onClose, onDone }) {

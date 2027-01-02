@@ -275,6 +275,7 @@ input[type=checkbox]:checked { opacity: 1; border-color: var(--saffron); backgro
 .ingredients { grid-row: 1 / 3; position: sticky; top: 24px; background: var(--card); border-radius: 30px; box-shadow: var(--shadow); padding: 28px 26px; }
 .ingredients-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
 .recipe-body h2 { font-size: 1.625rem; }
+.paste-it { margin-top: 14px; }
 .recipe-body h3 { font-size: 1.0625rem; margin: 26px 0 8px; color: var(--link); }
 .stepper { display: flex; align-items: center; background: var(--sage); border-radius: 99px; }
 .stepper output { font-weight: 700; font-size: .9063rem; min-width: 84px; text-align: center; font-variant-numeric: tabular-nums; }

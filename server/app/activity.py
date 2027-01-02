@@ -33,6 +33,7 @@ _ACTIONS: list[tuple[str, str, str | None]] = [
     ("POST", r"/api/recipes", None),
     ("PUT", r"/api/recipes/(\d+)", "edited recipe {0}"),
     ("DELETE", r"/api/recipes/(\d+)", "deleted recipe {0}"),
+    ("POST", r"/api/recipes/(\d+)/fill", None),
     ("POST", r"/api/recipes/(\d+)/image", "changed the photo of recipe {0}"),
     ("DELETE", r"/api/recipes/(\d+)/image", "removed the photo of recipe {0}"),
     ("DELETE", r"/api/recipes/(\d+)/video", "removed the video of recipe {0}"),
@@ -223,7 +224,7 @@ def said(method: str, path: str, known: dict[str, str], told: list[tuple[str, bo
 
 SLOW = 4.0  # seconds after which a request that worked is worth a line
 # how a video ran is told when it's closed; measuring that video wakes a sleeping disk, and nobody waits for it
-_TAKES_ITS_TIME = re.compile(r"/api/(recipes/\d+/(translate|speech|cheaper|ask|video/played)|settings/|storage|me/storage|backups|imports/photos)")
+_TAKES_ITS_TIME = re.compile(r"/api/(recipes/\d+/(fill|translate|speech|cheaper|ask|video/played)|settings/|storage|me/storage|backups|imports/photos)")
 
 
 def record(method: str, path: str, status: int, who: str | None, *, known: dict[str, str] | None = None,

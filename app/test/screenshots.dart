@@ -545,6 +545,15 @@ http.Client _fakeServer() {
     } else if (path == '/api/recipes/1/speech') {
       _aloud.add('${(jsonDecode(request.body) as Map)['text']}');
       return http.Response.bytes([0xFF, 0xFB, 0x90, 0x00], 200, headers: {'content-type': 'audio/mpeg'});
+    } else if (path == '/api/recipes/77' || path == '/api/recipes/77/fill') {
+      // a video whose recipe the creator sends in a message
+      if (path.endsWith('/fill')) _sent = (jsonDecode(request.body) as Map)['text'] as String;
+      if (request.method == 'PUT') _sent = '';
+      final there = request.method == 'PUT' ? (jsonDecode(request.body) as Map)['ingredients'] as List : [for (final line in _sent.split('\n')) if (line.isNotEmpty) {'text': line, 'group': null}];
+      body = {
+        ..._recipes[1], 'id': 77, 'title': 'Smoky kebab bowls', 'can_edit': true, 'source_url': 'https://www.instagram.com/p/abc/', 'source_kind': 'instagram',
+        'ingredients': there, 'steps': <Object>[], 'notes': '', 'folders': <Object>[],
+      };
     } else if (path == '/api/recipes/1/translate') {
       _marks['translations'] = ['fa']; // kept beside the recipe, as the server does
       body = _translated;
@@ -837,6 +846,9 @@ Future<void> _finish(WidgetTester tester, AppState state) async {
 
 Finder _tab(String label) => find.byKey(ValueKey('tab-$label'));
 
+/// What was pasted into recipe 77.
+String _sent = '';
+
 void main() {
   testWidgets('home, folders, plan and groceries', (tester) async {
     await _prepare(tester);
@@ -998,6 +1010,39 @@ void main() {
     await _settle(tester);
     expect(find.text('See it 0:03'), findsOneWidget);
     expect(find.text('Find each step in the video'), findsNothing);
+    await _finish(tester, state);
+  });
+
+  testWidgets('a recipe that was sent in a message: pasted into the saved video, and taken back', (tester) async {
+    await _prepare(tester);
+    final state = _state();
+    await tester.pumpWidget(_app(state, const RecipeScreen(recipeId: 77)));
+    await _settle(tester);
+    Future<void> paste(String text) async {
+      await tester.enterText(find.byType(TextField).last, text);
+      await tester.tap(find.text('Put it in'));
+      await _settle(tester);
+    }
+
+    await tester.ensureVisible(find.text('Paste the recipe'));
+    await _settle(tester);
+    await _shoot(tester, '23_waiting_for_the_recipe');
+    await tester.tap(find.text('Paste the recipe'));
+    await _settle(tester);
+    await paste('500 g beef\n1 onion');
+    expect(find.text('Put in 2 ingredients and 0 steps.'), findsOneWidget);
+    expect(find.text('Reading the recipe…'), findsNothing);
+    expect(find.text('Undo'), findsNothing); // there was nothing before it
+    await tester.tap(find.byIcon(Icons.more_vert).first);
+    await _settle(tester);
+    await tester.tap(find.text('Paste the recipe'));
+    await _settle(tester);
+    await paste('1 kg lamb');
+    expect(find.text('Put in 1 ingredient and 0 steps.'), findsOneWidget);
+    await tester.tap(find.text('Undo'));
+    await _settle(tester);
+    expect(find.textContaining('onion'), findsWidgets);
+    expect(find.textContaining('lamb'), findsNothing);
     await _finish(tester, state);
   });
 

@@ -3,6 +3,16 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.46.0] - 2027-01-02
+
+Update the server first; the app then offers the same version by itself.
+
+### Added
+- **"Comment KEBAB and I'll send you the recipe":** such a video is now saved without its recipe, with a note of what to comment.
+- **Paste the recipe** into a recipe you already saved (the ⋮ menu, or the button when it has no ingredients yet). Copy what they sent
+  you, or the link in it, and it's put in order: ingredients, steps, servings and times. The video, photo, link, folders and stars stay.
+  If a recipe was there already, Undo brings it back.
+
 ## [1.45.2] - 2027-01-02
 
 Update the server first; the app then offers the same version by itself.

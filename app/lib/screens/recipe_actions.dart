@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -53,6 +55,7 @@ class RecipeActions {
       onSelected: _onMenu,
       itemBuilder: (_) => [
         if (recipe.canEdit) const PopupMenuItem(value: 'edit', child: Text('Edit recipe')),
+        if (recipe.canEdit) const PopupMenuItem(value: 'fill', child: Text('Paste the recipe')),
         if (recipe.canEdit) const PopupMenuItem(value: 'photo', child: Text('Change photo')),
         if (!recipe.canEdit) const PopupMenuItem(value: 'copy', child: Text('Save a copy to my recipes')),
         if (onPrint != null) const PopupMenuItem(value: 'print', child: Text('Print or save as PDF')),
@@ -77,6 +80,8 @@ class RecipeActions {
             await onReload();
             state.recipesChanged();
           }
+        case 'fill':
+          await fill();
         case 'photo':
           final file = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 2000, imageQuality: 88);
           if (file == null) return;
@@ -124,6 +129,69 @@ class RecipeActions {
           state.recipesChanged();
           if (context.mounted) Navigator.of(context).pop();
       }
+    } catch (e) {
+      if (context.mounted) showError(context, e);
+    }
+  }
+
+  /// Puts a pasted recipe into this one, such as the one a creator sends to who comments. The video, photo and link stay.
+  Future<void> fill() async {
+    final state = _state;
+    final text = await askText(
+      context,
+      title: 'Paste the recipe',
+      action: 'Put it in',
+      hint: 'The recipe they sent you, or the link to it. The video and photo stay.',
+      maxLines: 12,
+    );
+    if (text == null || !context.mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context, rootNavigator: true);
+    unawaited(showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const PopScope(
+        canPop: false,
+        child: AlertDialog(
+          content: Row(children: [CircularProgressIndicator(), SizedBox(width: 20), Expanded(child: Text('Reading the recipe…'))]),
+        ),
+      ),
+    ));
+    final Recipe filled;
+    try {
+      filled = Recipe.fromJson(
+        (await state.api.post('/api/recipes/${recipe.id}/fill', {'text': text}, const Duration(minutes: 4)) as Map).cast<String, dynamic>(),
+      );
+    } finally {
+      navigator.pop();
+    }
+    onChanged(filled);
+    state.recipesChanged();
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(SnackBar(
+      behavior: SnackBarBehavior.floating,
+      content: Text('Put in ${_count(filled.ingredients.length, 'ingredient')} and ${_count(filled.steps.length, 'step')}.'),
+      action: recipe.ingredients.isEmpty && recipe.steps.isEmpty ? null : SnackBarAction(label: 'Undo', onPressed: () => _putBack(state)),
+    ));
+  }
+
+  static String _count(int n, String what) => n == 1 ? '1 $what' : '$n ${what}s';
+
+  Future<void> _putBack(AppState state) async {
+    try {
+      final before = await state.api.put('/api/recipes/${recipe.id}', {
+        'title': recipe.title,
+        'description': recipe.description,
+        'servings': recipe.servings,
+        'prep_minutes': recipe.prepMinutes,
+        'cook_minutes': recipe.cookMinutes,
+        'total_minutes': recipe.totalMinutes,
+        'ingredients': [for (final line in recipe.ingredients) line.toJson()],
+        'steps': [for (final line in recipe.steps) line.toJson()],
+        'notes': recipe.notes,
+      }) as Map;
+      onChanged(Recipe.fromJson(before.cast<String, dynamic>()));
+      state.recipesChanged();
     } catch (e) {
       if (context.mounted) showError(context, e);
     }

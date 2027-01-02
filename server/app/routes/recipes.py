@@ -14,7 +14,8 @@ from contextlib import contextmanager
 from fastapi import APIRouter, Body, Depends, File, HTTPException, Request, Response, UploadFile
 from pydantic import BaseModel, Field
 
-from .. import activity, at_home, ai, ai_providers, auth, categories, cloud, db, diets, fridge, helper, images, moments, nutrition, pantry, quota, speech, store, subtitles, translate, videos
+from .. import activity, at_home, ai, ai_providers, auth, categories, cloud, db, diets, fridge, helper, images, logbook, logins, moments, nutrition, pantry, quota, speech, store, subtitles, translate, videos
+from ..importers import ImportFailed, pipeline
 from .share import public_base
 
 router = APIRouter(prefix="/api")
@@ -193,6 +194,60 @@ def edit_recipe(recipe_id: int, data: dict = Body(...), user=Depends(auth.curren
     _tell_edit(row, db.one("SELECT * FROM recipes WHERE id = ?", (recipe_id,)) or row)
     categories.start(user["id"])
     return store.recipe_full(db.one("SELECT * FROM recipes WHERE id = ?", (recipe_id,)), user["id"])
+
+
+class Sent(BaseModel):
+    text: str
+
+
+@router.post("/recipes/{recipe_id}/fill")
+def fill_recipe(recipe_id: int, body: Sent, user=Depends(auth.current_user)):
+    """Puts a pasted recipe (or the link to one) into this recipe, such as the one a creator sends to who comments. Its video, photo,
+    link, folders, stars and notes stay."""
+    store.get_own_recipe(recipe_id, user["id"])
+    text = body.text.strip()[:30000]
+    if not text:
+        raise HTTPException(400, "Paste the recipe, or the link to it, first.")
+    with logbook.task(f"save-{secrets.token_hex(8)}"), ai_providers.acting_for(user["id"]), logins.acting_for(user["id"]):
+        return _fill(recipe_id, text, user)
+
+
+def _fill(recipe_id: int, text: str, user) -> dict:
+    title, used = db.one("SELECT title FROM recipes WHERE id = ?", (recipe_id,))["title"], False
+    log.info("Reading the recipe %s pasted into \"%s\" (recipe %s)\n%s", user["display_name"], title, recipe_id, logbook.quoted(text))
+    quota.begin_import(user["id"])
+    try:
+        found = store.storable(pipeline.import_sent(text))
+        videos.delete(found.get("video"))  # the recipe has its own
+        row = store.get_own_recipe(recipe_id, user["id"])  # it can have been changed or deleted meanwhile
+        merged = {key: row[key] for key in row.keys()}
+        merged["nutrition"] = json.loads(row["nutrition"] or "{}")
+        for name in ("ingredients", "steps"):
+            merged[name] = found.get(name) or json.loads(row[name] or "[]")
+        for name in ("servings", "yields_text", "prep_minutes", "cook_minutes", "total_minutes"):
+            merged[name] = found.get(name) or row[name]
+        merged["description"] = row["description"] or found.get("description") or ""
+        # a name that was only made up waits for the real one; "Hey, here it is!" above a list read without an AI isn't one
+        if pipeline.MADE_UP.match(row["title"]) and found.get("title", "Untitled recipe") != "Untitled recipe" and (quota.ai_was_used() or found.get("source_kind") == "web"):
+            merged["title"] = found["title"]
+        kept = pipeline.WAITING.sub("", row["notes"] or "").strip()
+        merged["notes"] = "\n".join(part for part in (kept, found.get("notes") if (found.get("notes") or "") not in kept else "") if part)
+        store.update_recipe(recipe_id, merged)
+        now = db.one("SELECT * FROM recipes WHERE id = ?", (recipe_id,))
+        _tell_edit(row, now)
+        used = quota.ai_was_used()
+        if now["video"] and merged["steps"] and ai.configured() and quota.ai_ok():
+            moments.start(recipe_id, user["id"], *(() if used else (quota.refund(),)))
+            used = True
+        log.info("Put the recipe %s pasted into \"%s\" (recipe %s)\nR%s\n%s ingredients · %s steps", user["display_name"], now["title"], recipe_id,
+                 quota.how_read()[1:], len(merged["ingredients"]), len(merged["steps"]), extra={"result": "saved"})
+    except ImportFailed as exc:
+        log.warning("Couldn't read the recipe %s pasted into \"%s\" (recipe %s)\n%s", user["display_name"], title, recipe_id, exc, extra={"result": "failed"})
+        raise HTTPException(422, str(exc)) from exc
+    finally:
+        quota.end_import(used)
+    categories.start(user["id"])
+    return store.recipe_full(now, user["id"])
 
 
 @router.delete("/recipes/{recipe_id}")

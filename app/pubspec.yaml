@@ -1,7 +1,7 @@
 name: dishstash
 description: "Dishstash — save, cook and share recipes from Instagram, TikTok and the web."
 publish_to: 'none'
-version: 1.45.2+83
+version: 1.46.0+84
 
 environment:
   sdk: ^3.14.0
