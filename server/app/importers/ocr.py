@@ -71,7 +71,8 @@ def read_with_ai(photos: list[bytes]) -> str:
     return str(answer.get("text") or "").strip()
 
 
-_POINT = re.compile(r"^[*•·▪‣◦-]\s+")
+_POINT = re.compile(r"^[*•·▪‣◦-]\s+|^[*•]\s*(?=\w)")
+_EMOJI = re.compile(r"^[^\w\s*•-]{1,2},?\s+(?=[A-Z][A-Z &]{2,}$)")  # what is left of "🧄 RANCH SAUCE": "@ RANCH SAUCE"
 _NUMBER = re.compile(r"^\d{1,2}[.)]\s+")
 _MISREAD = re.compile(r"^[x×¢«»°©®@+e]\s+(?=[\d½⅓¼¾A-Z])")  # what a "*" or "•" is now and then taken for
 
@@ -81,7 +82,7 @@ def put_together(pages: list[str]) -> str:
     and below the other go with it. They can be in any order."""
     read = [[line.strip() for line in page.splitlines() if line.strip()] for page in pages]
     if sum(1 for lines in read for line in lines if _POINT.match(line)) >= 2:
-        read = [[_MISREAD.sub("* ", line) for line in lines] for lines in read]
+        read = [[_POINT.sub("* ", _MISREAD.sub("* ", _EMOJI.sub("", line))) for line in lines] for lines in read]
     else:  # a page without a list: its empty lines say what belongs together
         return "\n\n".join(page.strip() for page in pages)
     whole: list[str] = []

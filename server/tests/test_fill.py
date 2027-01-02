@@ -108,3 +108,33 @@ def test_lines_a_narrow_screen_broke():
     from app.parts import split_parts, unwrap
     assert unwrap("* 300g low-moisture\nmozzarella\n* Salt\n\nsalt\npepper\n1. Bake it\nuntil done.\nenjoy") == "* 300g low-moisture mozzarella\n* Salt\n\nsalt\npepper\n1. Bake it until done.\nenjoy"
     assert [part.name for part in split_parts("🍞 DOUGH\n\n* 300 g flour\n* 7 g yeast\n\n🧄 RANCH\n\n* 200 g yoghurt\n* 4 cloves garlic")] == ["DOUGH", "RANCH"]
+
+
+POCKETS = """🥟 DOUGH
+
+* 600g nonfat yogurt
+* 2 cups protein
+flour
+
+🧀 FILLING
+
+* 200g fat-free mozzarella
+* 300g low-moisture
+mozzarella
+"""
+
+
+def test_the_end_of_a_broken_line_is_no_ingredient(monkeypatch):
+    from app import ai, parts
+
+    def reader(prompt, schema, **_):
+        if "FILLING" in prompt.partition("TEXT:")[0]:
+            return {"ingredients": ["200 g fat-free mozzarella", "300 g low-moisture mozzarella"], "steps": []}
+        if "DOUGH" in prompt.partition("TEXT:")[0]:
+            return {"ingredients": ["600 g nonfat yogurt", "2 cups protein flour"], "steps": []}
+        return {"title": "Pockets", "is_recipe": True}
+
+    monkeypatch.setattr(ai, "_chat", reader)
+    for text in (POCKETS, parts.unwrap(POCKETS)):  # as it came, and as what is pasted is read
+        assert [line["text"] for line in ai.structure_recipe(text)["ingredients"]] == [
+            "600 g nonfat yogurt", "2 cups protein flour", "200 g fat-free mozzarella", "300 g low-moisture mozzarella"]

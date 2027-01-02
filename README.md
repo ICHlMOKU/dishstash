@@ -6,7 +6,7 @@
 
 ### Every recipe you save from Instagram, TikTok and the web, in one place, on your own server.
 
-<a href="https://github.com/ICHlMOKU/dishstash/releases/latest"><img src="https://img.shields.io/badge/version-v1.47.0-E39B12?style=for-the-badge" alt="Latest version"></a>
+<a href="https://github.com/ICHlMOKU/dishstash/releases/latest"><img src="https://img.shields.io/badge/version-v1.47.1-E39B12?style=for-the-badge" alt="Latest version"></a>
 <a href="https://github.com/ICHlMOKU/dishstash/releases/latest"><img src="https://img.shields.io/badge/Android-Download_APK-3F6B1F?style=for-the-badge&logo=android&logoColor=white" alt="Download the Android app"></a>
 <a href="https://github.com/ICHlMOKU/dishstash/pkgs/container/dishstash"><img src="https://img.shields.io/badge/Docker-ghcr.io-2496ED?style=for-the-badge&logo=docker&logoColor=white" alt="Docker image"></a>
 <a href="unraid/dishstash.xml"><img src="https://img.shields.io/badge/Unraid-template-F15A2C?style=for-the-badge&logo=unraid&logoColor=white" alt="Unraid template"></a>
@@ -238,4 +238,4 @@ The parts made by others (the credits above, and the open-source libraries and p
 <sub>Made with ❤️ and saffron by <a href="https://github.com/ICHlMOKU">Armin (ICHlMOKU)</a></sub>
 </div>
 
-<!-- gone through for 1.47.0 -->
+<!-- gone through for 1.47.1 -->

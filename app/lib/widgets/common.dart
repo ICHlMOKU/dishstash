@@ -271,6 +271,20 @@ void showMessage(BuildContext context, String message) {
   messenger.showSnackBar(SnackBar(content: Text(message), behavior: SnackBarBehavior.floating));
 }
 
+/// A message with something to tap, such as Undo. It goes by itself after a while, and with its cross: one with a button would
+/// otherwise stay until the button is tapped.
+void showOffer(ScaffoldMessengerState messenger, String message, {required String label, required VoidCallback onPressed}) {
+  messenger.hideCurrentSnackBar();
+  messenger.showSnackBar(SnackBar(
+    content: Text(message),
+    behavior: SnackBarBehavior.floating,
+    persist: false,
+    duration: const Duration(seconds: 7),
+    showCloseIcon: true,
+    action: SnackBarAction(label: label, onPressed: onPressed),
+  ));
+}
+
 void showError(BuildContext context, Object error) {
   showMessage(context, error is ApiException ? error.message : 'Something went wrong: $error');
 }

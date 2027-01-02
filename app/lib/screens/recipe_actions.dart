@@ -213,12 +213,13 @@ class RecipeActions {
     }
     onChanged(filled);
     state.recipesChanged();
-    messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(SnackBar(
-      behavior: SnackBarBehavior.floating,
-      content: Text('Put in ${_count(filled.ingredients.length, 'ingredient')} and ${_count(filled.steps.length, 'step')}.'),
-      action: recipe.ingredients.isEmpty && recipe.steps.isEmpty ? null : SnackBarAction(label: 'Undo', onPressed: () => _putBack(state)),
-    ));
+    final put = 'Put in ${_count(filled.ingredients.length, 'ingredient')} and ${_count(filled.steps.length, 'step')}.';
+    if (recipe.ingredients.isNotEmpty || recipe.steps.isNotEmpty) {
+      showOffer(messenger, put, label: 'Undo', onPressed: () => _putBack(state));
+    } else {
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(SnackBar(content: Text(put), behavior: SnackBarBehavior.floating));
+    }
   }
 
   static String _count(int n, String what) => n == 1 ? '1 $what' : '$n ${what}s';

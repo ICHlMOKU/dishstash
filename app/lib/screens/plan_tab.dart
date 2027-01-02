@@ -205,13 +205,7 @@ class _PlanTabState extends State<PlanTab> {
     if (planned == null || !mounted) return;
     await _load();
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(
-        content: Text('$planned meal${planned == 1 ? '' : 's'} planned.'),
-        behavior: SnackBarBehavior.floating,
-        action: SnackBarAction(label: 'Put on groceries', onPressed: _weekToGroceries),
-      ));
+    showOffer(ScaffoldMessenger.of(context), '$planned meal${planned == 1 ? '' : 's'} planned.', label: 'Put on groceries', onPressed: _weekToGroceries);
   }
 
   static IconData _slotIcon(String slot) {

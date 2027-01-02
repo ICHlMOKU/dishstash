@@ -405,7 +405,7 @@ def _read_photos(photos: list[bytes]) -> str:
     if _ai_on():
         try:
             with logbook.timed("the AI reading the photos"):
-                text = ocr.read_with_ai(photos)
+                text = parts.unwrap(ocr.read_with_ai(photos))
             quota.used_ai()
         except ai.AIUnavailable as exc:
             log.warning("No AI could read the photos, so the server reads them itself: %s", exc)

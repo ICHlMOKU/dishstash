@@ -3,6 +3,15 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.47.1] - 2027-01-02
+
+Update the server first; the app then offers the same version by itself.
+
+### Fixed
+- **The message with Undo** stayed on the screen until it was tapped. It goes by itself after a few seconds, or with its cross. So do
+  "Did you cook it?" and "meals planned".
+- **The second half of a broken line**, such as "mozzarella" under "300 g low-moisture", no longer becomes an ingredient of its own.
+
 ## [1.47.0] - 2027-01-02
 
 Update the server first; the app then offers the same version by itself.

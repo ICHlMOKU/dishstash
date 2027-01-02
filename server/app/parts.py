@@ -218,7 +218,13 @@ def unwrap(text: str) -> str:
 
 def written_list(text: str) -> list[str]:
     """The lines of a part that are written out as a list with marks, and a short one right under it that lost its mark."""
-    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    lines: list[str] = []
+    for line in filter(None, map(str.strip, text.splitlines())):
+        # "* 300 g low-moisture" and, on the next line of a narrow screen, "mozzarella"
+        if lines and _MARK.match(lines[-1]) and line[0].islower() and len(line.split()) <= 2:
+            lines[-1] = f"{lines[-1]} {line}"
+        else:
+            lines.append(line)
     listed = _in_a_list(lines)
     return [re.sub(r"^\W+(?=\w)", "", line) if at in listed else line for at, line in enumerate(lines)
             if at in listed or (at - 1 in listed and len(line.split()) <= 12 and not line.endswith((".", ":", "!")) and not _NUMBERED.match(line))]

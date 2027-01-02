@@ -369,16 +369,11 @@ class _RecipeScreenState extends State<RecipeScreen> {
       builder: (_) => CookScreen(recipe: shown, factor: _factor, language: _language ?? languageOf(_recipe ?? shown)),
     ));
     if (finished != true || !mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(
-        content: const Text('Did you cook it?'),
-        behavior: SnackBarBehavior.floating,
-        action: SnackBarAction(label: 'I cooked it', onPressed: _cookedIt),
-      ));
+    showOffer(ScaffoldMessenger.of(context), 'Did you cook it?', label: 'I cooked it', onPressed: _cookedIt);
   }
 
   void _replace(Recipe recipe) {
+    if (!mounted) return; // taken back from another page
     setState(() {
       _recipe = recipe;
       _told = null; // its words changed, so the translation no longer fits

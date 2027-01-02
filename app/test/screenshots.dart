@@ -1046,6 +1046,19 @@ void main() {
     await _settle(tester);
     expect(find.textContaining('onion'), findsWidgets);
     expect(find.textContaining('lamb'), findsNothing);
+    // the message goes by itself, and with its cross
+    for (final cross in [false, true]) {
+      await tester.tap(find.byIcon(Icons.more_vert).first);
+      await _settle(tester);
+      await tester.tap(find.text('Paste the recipe'));
+      await _settle(tester);
+      await paste('2 kg lamb');
+      expect(find.text('Undo'), findsOneWidget);
+      if (cross) await tester.tap(find.byIcon(Icons.close).last);
+      await tester.pump(Duration(seconds: cross ? 1 : 8));
+      await _settle(tester);
+      expect(find.text('Undo'), findsNothing);
+    }
     await _finish(tester, state);
   });
 
