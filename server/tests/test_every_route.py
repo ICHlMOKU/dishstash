@@ -162,7 +162,8 @@ def test_no_value_breaks_the_server(app_module, house, offline, monkeypatch):
 def test_nobody_changes_or_sees_what_isnt_theirs(app_module, house, offline):
     owner, member, stranger, ids, private = house
     routes = Routes(app_module, ids)
-    tables = [r[0] for r in db.conn().execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite%'")]
+    tables = [r[0] for r in db.conn().execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite%'")
+              if r[0] not in ("ai_usage", "ai_uses")]  # the owner's own new recipes are still being sorted meanwhile, which counts there
     together = {"grocery_items", "grocery_lists"}  # everyone on a list writes on it
 
     def what_the_owner_has(but=()):
