@@ -7,7 +7,7 @@ import unicodedata
 
 from .ingredients import parse_ingredient
 from .parts import LEADING_WORDS, METHOD_WORDS, TIP_WORDS, is_plain_ingredients_heading
-from .parts import heading as part_heading
+from .parts import heading as part_heading, split_parts, titles as part_titles
 
 INGREDIENT_HEADINGS = re.compile(
     r"^(?:the\s+)?(?:ingredients?|ingredient\s+list|what\s+you(?:'|’)?ll\s+need|you(?:'|’)?ll\s+need|"
@@ -224,6 +224,10 @@ def parse_text(text: str, title_hint: str | None = None) -> dict:
         else:
             expanded.append(raw)
 
+    # calories and protein go to the notes, wherever they are
+    facts = [line for part in split_parts("\n".join(expanded)) if part.kind == "facts" for line in part.text.splitlines()]
+    expanded = [raw for raw in expanded if raw.strip() not in facts]
+
     lines: list[str] = []
     raw_for: dict[str, str] = {}
     for raw in expanded:
@@ -263,7 +267,13 @@ def parse_text(text: str, title_hint: str | None = None) -> dict:
     group: str | None = None
     saw_heading = False
 
+    strict = [raw.strip() for raw in expanded]
+    named = {strict[at]: name for at, name in part_titles(strict).items()}
+
     for line in lines:
+        if line and raw_for.get(line, line).strip() in named:
+            section, group, saw_heading = "ingredients", named[raw_for.get(line, line).strip()], True
+            continue
         # "Zutaten für 4 Personen:" holds the servings but is still the ingredients heading
         if not line or (_is_meta_line(line) and not INGREDIENT_HEADINGS.match(line)):
             continue
@@ -393,7 +403,7 @@ def parse_text(text: str, title_hint: str | None = None) -> dict:
         "total_minutes": times["total"],
         "ingredients": ingredients,
         "steps": steps,
-        "notes": "\n".join(notes),
+        "notes": "\n".join([*notes, *facts]),
     }
 
 

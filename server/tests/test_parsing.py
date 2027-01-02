@@ -563,3 +563,90 @@ def test_what_an_ai_leaves_out_of_the_captions_list_is_put_back():
     other = {"ingredients": [{"text": "1 œuf", "group": None}, {"text": "sel", "group": None}]}
     pipeline._none_lost(other, quick)
     assert len(other["ingredients"]) == 2
+
+
+# one post with several dishes, each numbered and with a list of its own
+
+WRAPS = """Three wraps from one chicken! 👇
+
+For the chicken:
+* Chicken breast: 600 g
+* Salt: 1 tsp
+
+I poach it, shred it and split it in 3 (each 200 g).
+
+1. Classic wrap (makes 2)
+* Chicken: 200 g
+* Yoghurt: 2 tbsp
+* Garlic powder and pepper
+* Celery: 30 g
+
+2. Greek wrap (makes 2)
+* Chicken: 200 g
+* Olive oil: 1 tbsp
+* Olives: 30 g
+spices sumac and half a tsp mint
+
+3. Italian wrap (makes 2)
+* Chicken: 200 g
+* Parmesan: 2 tbsp
+
+Nutrition per wrap (without bread):
+Classic:
+283 kcal | protein 26 g
+Greek:
+301 kcal | protein 25 g
+
+#wraps"""
+WRAPS_SEEN = "\n\nWhat is done in the video:\nThe chicken is put on the bread: pickles\n2 spoons of something white and thick"
+
+
+def test_every_numbered_dish_keeps_its_own_list():
+    from app.parts import split_parts
+    found = split_parts(WRAPS + WRAPS_SEEN)
+    assert [(part.name, part.kind, len(part.text.splitlines())) for part in found] == [
+        ("chicken", "part", 3), ("Classic wrap (makes 2)", "part", 4), ("Greek wrap (makes 2)", "part", 4), ("Italian wrap (makes 2)", "part", 2),
+        ("Nutrition per wrap without bread", "facts", 5), ("the video", "method", 2)]
+    quick = parse_text(WRAPS)
+    assert {item["group"] for item in quick["ingredients"]} == {"For the chicken", "Classic wrap (makes 2)", "Greek wrap (makes 2)", "Italian wrap (makes 2)"}
+    assert "283 kcal" in quick["notes"] and not any("kcal" in item["text"] for item in quick["ingredients"])
+
+
+def test_a_lazy_ai_cant_lose_a_dish(monkeypatch):
+    from app import ai
+
+    def lazy(prompt, schema, **_):
+        if "ingredients" in schema["properties"] and "title" not in schema["properties"]:
+            body = prompt.rpartition("TEXT:")[2].strip().splitlines()
+            return {"ingredients": [body[0].lstrip("* ")], "steps": []}
+        return {"title": "Wraps", "is_recipe": True, "steps": ["Shred it."], "notes": ""}
+
+    monkeypatch.setattr(ai, "_chat", lazy)
+    recipe = ai.structure_recipe(WRAPS + WRAPS_SEEN)
+    lists = {}
+    for item in recipe["ingredients"]:
+        lists.setdefault(item["group"], []).append(item["text"])
+    assert lists["Classic wrap (makes 2)"] == ["Chicken: 200 g", "2 tbsp Yoghurt", "Garlic powder and pepper", "30 g Celery"]
+    assert lists["Greek wrap (makes 2)"] == ["Chicken: 200 g", "1 tbsp Olive oil", "30 g Olives", "spices sumac and half a tsp mint"]
+    assert lists["Italian wrap (makes 2)"] == ["Chicken: 200 g", "2 tbsp Parmesan"] and len(lists) == 4
+    assert "301 kcal" in recipe["notes"] and not any("white" in item["text"] for item in recipe["ingredients"])
+
+
+def test_put_back_only_what_is_missing():
+    from app.parts import put_back
+    assert put_back(["Olive oil: 2 tbsp", "Olives: 30 g", "Mayo: 1 tbsp"], ["2 tbsp olive oil", "1 tbsp mayonnaise"]) == (["2 tbsp olive oil", "30 g Olives", "1 tbsp mayonnaise"], [(1, "30 g Olives")])
+    assert put_back(["Olives: 30 g"], ["30 g aceitunas"]) == (["30 g aceitunas"], [])  # it was translated
+    assert put_back(["Olives: 30 g"], [])[0] == ["30 g Olives"]
+
+
+def test_which_lines_are_names_of_dishes():
+    from app.parts import split_parts
+
+    def names(text):
+        return [part.name for part in split_parts(text)]
+
+    assert names("1️⃣ Pancakes\n2 bananas\n3 eggs\n\n2️⃣ Oats\n50 g oats\n120 ml milk") == ["Pancakes", "Oats"]
+    assert names("Tzatziki\n• 1 cucumber\n• 200 g yoghurt\n\nHummus\n• 1 tin chickpeas\n• 2 tbsp tahini\n\nMethod\n1. Grate it.") == ["Tzatziki", "Hummus", "Method"]
+    assert names("Ingredients:\n- 500 g flour\n- 7 g yeast\n\nMethod:\n1. Make the dough\n- mix 300 ml water in\n- rest 60 minutes\n2. Bake\n- 20 minutes at 220\n- 10 minutes to cool") == ["", "Method"]
+    assert names("200 g pasta\n2 cloves garlic\n\n1. Boil the pasta 10 minutes\n2. Fry 2 cloves garlic\n3. Toss") == [""]
+    assert names("Chilli\n\nServes 4\n- 500 g beef\n- 1 onion") == [""]

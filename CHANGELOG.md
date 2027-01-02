@@ -3,6 +3,17 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.45.2] - 2027-01-02
+
+Update the server first; the app then offers the same version by itself.
+
+### Fixed
+- **Several dishes in one post**, such as "1. Classic sandwich (2 pieces)", "2. Greek", "3. Italian": each now keeps its own list with
+  every ingredient. They were read as one long list, of which most was lost. Save such a recipe again to get all of it.
+- **Every ingredient that is written in a list under a post is kept**, dish by dish, also when the AI skips it.
+- What is seen in a video is no longer taken for a heading or an ingredient when the post has the list.
+- Calories and protein written under a post go to the notes.
+
 ## [1.45.1] - 2027-01-02
 
 Update the server first; the app then offers the same version by itself.

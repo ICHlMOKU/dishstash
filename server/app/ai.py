@@ -276,10 +276,16 @@ def _structure_parts(text: str, found: list[parts.Part], hint_line: str, languag
     notes: list[str] = []
     for part in found:
         group = part.name or None
-        if part.kind == "part":
+        if part.kind == "facts":
+            notes.append(part.text)
+        elif part.kind == "part":
             name = part.name or "the main ingredients"
             data = _chat(PART_PROMPT.format(name=name, text=part.text, language=language), PART_SCHEMA, timeout=120.0)
-            ingredients += [{"text": line, "group": group} for line in _lines(data.get("ingredients"))]
+            lines, lost = parts.put_back(parts.written_list(part.text), _lines(data.get("ingredients")))
+            if lost:
+                log.warning("The AI left out %s of %s, and they were put back\n%s", "an ingredient" if len(lost) == 1 else f"{len(lost)} ingredients", name,
+                            "\n".join(line for _, line in lost))
+            ingredients += [{"text": line, "group": group} for line in lines]
             steps += [{"text": line, "group": group} for line in _lines(data.get("steps"))]
         else:
             data = _chat(TIPS_PROMPT.format(name=part.name, text=part.text, language=language), TIPS_SCHEMA, timeout=120.0)

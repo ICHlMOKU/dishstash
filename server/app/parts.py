@@ -90,11 +90,118 @@ def heading(line: str) -> str | None:
     """The heading's words if this line is a short part heading, else None."""
     plain = _plain(line)
     words = plain.split()
+    if re.match(r"^(?:توضیحات|کپشن)\b", plain):  # "the description is here 👇"
+        return None
     if not words or len(words) > 6 or (HAS_NUMBER.search(plain) and not MAIN_INGREDIENTS.match(plain)):
         return None
     if POINTERS.search(line) or HEADING_START.match(plain):
         return plain
     return None
+
+
+# what a serving has in it: for the notes, and no part with ingredients of its own
+FACTS = re.compile(
+    r"^(?:ارزش\s+(?:غذایی|تغذیه)|کالری|nutrition(?:al)?\b|macros?\b|calories\b|n[äa]hrwerte?\b|valeurs?\s+nutri|valor(?:es)?\s+nutri|valori\s+nutri|besin\s+de[ğg]er)", re.IGNORECASE)
+_COUNTED = re.compile(r"کالری|پروتئین|چربی|کربوهیدرات|فیبر|\bfat\b|\bfib(?:re|er)\b|\bk?cal(?:ories)?\b|\bprotein|\bcarbs?\b|\bprot[ée]ines?\b|\bprote[ií]nas?\b|\beiwei[sß]", re.IGNORECASE)
+# "1. Classic chicken sandwich (2 pieces)", "۲. …", "3️⃣ …"
+_NUMBERED = re.compile(r"^\W*[\d۰-۹٠-٩]{1,2}\s*(?:[.)\-–:]|\ufe0f?\u20e3)\s*(?=[^\d۰-۹٠-٩\s])")
+_STARTS_WITH_AMOUNT = re.compile(
+    r"^[^\w(]*(?:[\d۰-۹½⅓⅔¼¾][\d۰-۹½⅓⅔¼¾.,٫/ \-–]*(?![\d۰-۹½⅓⅔¼¾.,٫/ \-–]|\s*(?:min|sec|hour|hr|h\b|°|degree|c\b|f\b|times|دقیقه|ساعت|درجه|بار))|[^:：.]{2,40}[:：]\s*[\d۰-۹½⅓⅔¼¾])", re.IGNORECASE)
+_FOR_HOW_MANY = re.compile(r"نفر|دقیقه|ساعت|درجه")
+
+
+def _title(line: str) -> str:
+    """The words of a line that could be the name of a dish above its list, or ""."""
+    words = re.sub(r"\s+", " ", re.sub(r"[^\w\s'’&/()\-\u0600-\u06FF\u200c]", " ", _NUMBERED.sub("", line), flags=re.UNICODE)).strip(" -–")
+    bare = re.sub(r"\([^)]*\)?", " ", words)
+    if (not bare.strip() or len(bare.split()) > 8 or HAS_NUMBER.search(bare) or line.rstrip().endswith((".", "!", "?", "؟"))
+            or _NO_AMOUNT.search(bare) or _FOR_HOW_MANY.search(words) or METHOD_WORDS.match(words) or TIP_WORDS.search(words) or FACTS.match(words)):
+        return ""
+    return words
+
+
+def titles(lines: list[str]) -> dict[int, str]:
+    """Several dishes in one post, each with its name above its own list: which lines are those names.
+
+    A name has a number in front of it, or there are two or more such lists (seen 2027-01-02: three chicken sandwiches, "1. Classic
+    (2 pieces)", were read as one long list of which the AI gave back the first four lines)."""
+    found: dict[int, tuple[str, bool, bool]] = {}
+    in_method = False
+    for at, line in enumerate(lines):
+        above = heading(line) if line else None
+        if above and not _MARK.match(line):
+            in_method = bool(METHOD_WORDS.match(above) or TIP_WORDS.search(above))
+        if not line or line in VIDEO_HEADINGS or line[0] in "#@":
+            continue
+        numbered = bool(_NUMBERED.match(line))
+        name = _title(line)
+        if not name or (not numbered and (_MARK.match(line) and heading(line) is None or (at and lines[at - 1]))):
+            continue
+        below = []
+        for other in lines[at + 1:]:
+            if not other or _NUMBERED.match(other):
+                break
+            below.append(other)
+        marked = sum(1 for other in below if _MARK.match(other)) * 2 > len(below)
+        # among the steps, "2. Bake" with "- 20 minutes at 220°" under it is no dish; a next dish with its amounts is
+        if sum(1 for other in below if is_amount(other) and (not in_method or _STARTS_WITH_AMOUNT.match(other))) >= 2:
+            found[at] = (name, numbered, marked)
+    return {at: name for at, (name, numbered, marked) in found.items() if len(found) > 1 or (numbered and marked)}
+
+
+_TIMES = "cup cups tbsp tsp tablespoon tablespoons teaspoon teaspoons gram grams ml kg lb lbs oz small medium large taste fresh the and for with plus"
+_NOT_A_FOOD = set((_TIMES + " قاشق غذاخوری چای خوری سوپخوری گرم عدد پیمانه لیوان مقدار لازم خرد شده رنده سهم خام برای").split())
+
+
+def _letters(line: str) -> set[str]:
+    return {word[:4] for word in re.findall(r"[^\W\d_]{3,}", line.lower()) if word not in _NOT_A_FOOD}  # "mayo" is "mayonnaise"
+
+
+def put_back(written: list[str], read: list[str]) -> tuple[list[str], list[tuple[int, str]]]:
+    """The ingredients an AI read, with those it left out of the written list put back in their places; and where and which those
+    are. Every line it read answers for one written line, so olive oil doesn't answer for the olives too."""
+    there = [_letters(line) for line in read]
+    words = [_letters(line) for line in written]
+    pairs = sorted(((len(one & other) * 2 / (len(one) + len(other)), -at, -n) for at, one in enumerate(words) for n, other in enumerate(there)
+                    if len(one & other) * 2 > min(len(one), len(other))), reverse=True)
+    place: dict[int, int] = {}
+    for _, at, n in pairs:
+        if -at not in place and -n not in place.values():
+            place[-at] = -n
+    if read and not place:  # it's in other words altogether, such as another language
+        return list(read), []
+    missing: dict[int, list[str]] = {}  # behind which line that was read (-1: in front of them all)
+    after = -1
+    for at, line in enumerate(written):
+        if at in place:
+            after = place[at]
+        elif words[at]:
+            missing.setdefault(after, []).append(_amount_first(line))
+    result, lost = [], []
+    for n in range(-1, len(read)):
+        result += read[n:n + 1] if n >= 0 else []
+        for line in missing.get(n, []):
+            lost.append((len(result), line))
+            result.append(line)
+    return result, lost
+
+
+def _amount_first(line: str) -> str:
+    """"Salt: 1 tsp" as "1 tsp Salt", the way the AI writes them and the app counts with them."""
+    found = re.match(r"^([^:：\d۰-۹٠-٩]{2,}?)\s*[:：]\s*(\D{0,2}[\d۰-۹٠-٩½⅓⅔¼¾].{0,40})$", line)
+    return f"{found.group(2).strip()} {found.group(1).strip()}" if found else line
+
+
+def same_line(written: str, line: str) -> bool:
+    return line in (written, _amount_first(written))
+
+
+def written_list(text: str) -> list[str]:
+    """The lines of a part that are written out as a list with marks, and a short one right under it that lost its mark."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    listed = _in_a_list(lines)
+    return [re.sub(r"^\W+(?=\w)", "", line) if at in listed else line for at, line in enumerate(lines)
+            if at in listed or (at - 1 in listed and len(line.split()) <= 12 and not line.endswith((".", ":", "!")) and not _NUMBERED.match(line))]
 
 
 _MARK = re.compile(r"^[^\w\s#@\"'(]")
@@ -123,11 +230,15 @@ def split_parts(text: str) -> list[Part]:
     name: str | None = None
     body: list[str] = []
     in_tips = False
+    before_facts: str | None = None
+    in_facts = False
 
     def close():
         if name is not None and any(body):
             if name in VIDEO_HEADINGS:
                 kind = "method"
+            elif in_facts:
+                kind = "facts"
             elif TIP_WORDS.search(name) or (in_tips and not MAIN_INGREDIENTS.match(name)):
                 kind = "tips"
             else:
@@ -141,9 +252,31 @@ def split_parts(text: str) -> list[Part]:
             parts.append(Part(cleaned, "\n".join(line for line in body if line), kind))
 
     listed = _in_a_list(lines)
+    named = titles(lines)
     for at, line in enumerate(lines):
         if not line:
             continue
+        if name in VIDEO_HEADINGS:  # what was seen and said has no headings: "the chicken is put on the bread:" isn't a part
+            body.append(line)
+            continue
+        if at in named:
+            close()
+            name, body, in_tips, in_facts = named[at], [], False, False
+            continue
+        if FACTS.match(_plain(line)) and not in_facts:
+            close()
+            before_facts, in_facts = name, True
+            name, body = _plain(line), [line]
+            continue
+        if in_facts:
+            under = next((other for other in lines[at + 1:] if other), "")
+            if (HAS_NUMBER.search(line) and _COUNTED.search(line)) or (len(line.split()) <= 4 and not HAS_NUMBER.search(line) and _COUNTED.search(under)):
+                body.append(line)
+                continue
+            if line[0] in "#@":
+                continue
+            close()
+            in_facts, name, body = False, before_facts, []
         # a point of a list can still be a heading, when it ends like one: "• For the sauce:"
         point = at in listed and not re.search(r"[:：👇⬇↓]\W*$", line)
         found = line if line in VIDEO_HEADINGS else None if point else heading(line)
