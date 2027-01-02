@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import time
 
-from . import ai_providers, cloud, db, settings
+from . import ai_providers, cloud, db, listening, settings
 
 _started = time.monotonic()
 _tools = ""
@@ -65,7 +65,7 @@ def facts(version: str) -> dict[str, str]:
     lines = {
         "Server": f"Dishstash {version}, {_up()}",
         "Kept": f"{count['recipes']} recipes, {count['videos']} with a video, {count['people']} {'person' if count['people'] == 1 else 'people'}",
-        "AIs": f"{ais or 'none switched on'}; listening to videos {'on' if settings.transcribe_enabled() else 'off'}",
+        "AIs": f"{ais or 'none switched on'}; listening to videos {('by Gemini' if listening.with_ai() else 'by the server') if settings.transcribe_enabled() else 'off'}",
         "Storage": _storage(),
         "Helpers": _helpers(),
     }

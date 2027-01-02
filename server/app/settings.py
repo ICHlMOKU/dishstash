@@ -10,6 +10,7 @@ DEFAULTS = {
     "ollama_url": os.environ.get("OLLAMA_URL", ""),
     "ollama_model": os.environ.get("OLLAMA_MODEL", ""),
     "transcribe": os.environ.get("TRANSCRIBE_VIDEOS", "true"),
+    "listener": "ai" if os.environ.get("LISTEN_WITH", "").strip().lower() == "ai" else "server",  # who listens to videos
     "whisper_model": os.environ.get("WHISPER_MODEL", "small"),
 }
 

@@ -25,6 +25,10 @@ class _SmartImportScreenState extends State<SmartImportScreen> {
   String _source = 'server';
   bool _serverReady = false;
   bool _transcribe = true;
+
+  /// Who listens to videos, "server" or "ai"; null when the server is from before this could be picked.
+  String? _listener;
+  bool _listenerReady = false;
   String _whisper = 'small';
   final Map<String, bool> _signedIn = {'instagram': false, 'tiktok': false, 'facebook': false};
   bool _loginsShared = false;
@@ -59,6 +63,8 @@ class _SmartImportScreenState extends State<SmartImportScreen> {
     _serverReady = data['server_ai_ready'] == true;
     _transcribe = data['transcribe'] == true;
     _whisper = (data['whisper_model'] ?? 'small').toString();
+    _listener = data['listener']?.toString();
+    _listenerReady = data['listener_ready'] == true;
     _readSignIns(data);
   }
 
@@ -154,6 +160,19 @@ class _SmartImportScreenState extends State<SmartImportScreen> {
       }..removeWhere((key, value) => value == null));
     } catch (e) {
       if (mounted) showError(context, e);
+    }
+  }
+
+  Future<void> _saveListener(String who) async {
+    final was = _listener;
+    setState(() => _listener = who);
+    try {
+      final data = await AppScope.read(context).api.put('/api/settings', {'listener': who});
+      if (mounted && data is Map) setState(() => _read(data));
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _listener = was);
+      showError(context, e);
     }
   }
 
@@ -325,7 +344,34 @@ class _SmartImportScreenState extends State<SmartImportScreen> {
                         title: const Text('Read videos'),
                         subtitle: const Text("Listen to what's said, and look at the words on the screen when the description doesn't have the whole recipe."),
                       ),
-                      if (_transcribe) ...[
+                      if (_transcribe && _listener != null) ...[
+                        const SizedBox(height: 4),
+                        Text('Who listens', style: theme.textTheme.titleMedium),
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          width: double.infinity,
+                          child: SegmentedButton<String>(
+                            key: const ValueKey('listener'),
+                            showSelectedIcon: false,
+                            segments: const [
+                              ButtonSegment(value: 'server', label: Text('My server')),
+                              ButtonSegment(value: 'ai', label: Text('AI')),
+                            ],
+                            selected: {_listener!},
+                            onSelectionChanged: (value) => _saveListener(value.first),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          _listener == 'ai'
+                              ? "Google Gemini writes down what's said, for about a third of a US cent a minute (it has a free tier). Your server hardly "
+                                  "has to work. If Gemini doesn't answer, the server listens."
+                              : 'Free and private, and hard work for a small server.${_listenerReady ? '' : ' For AI, set up Google Gemini above first.'}',
+                          style: theme.textTheme.bodySmall,
+                        ),
+                        const SizedBox(height: 12),
+                      ],
+                      if (_transcribe && _listener != 'ai') ...[
                         const SizedBox(height: 4),
                         Text('Listening accuracy', style: theme.textTheme.titleMedium),
                         const SizedBox(height: 8),

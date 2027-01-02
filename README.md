@@ -6,7 +6,7 @@
 
 ### Every recipe you save from Instagram, TikTok and the web, in one place, on your own server.
 
-<a href="https://github.com/ICHlMOKU/dishstash/releases/latest"><img src="https://img.shields.io/badge/version-v1.49.1-E39B12?style=for-the-badge" alt="Latest version"></a>
+<a href="https://github.com/ICHlMOKU/dishstash/releases/latest"><img src="https://img.shields.io/badge/version-v1.50.0-E39B12?style=for-the-badge" alt="Latest version"></a>
 <a href="https://github.com/ICHlMOKU/dishstash/releases/latest"><img src="https://img.shields.io/badge/Android-Download_APK-3F6B1F?style=for-the-badge&logo=android&logoColor=white" alt="Download the Android app"></a>
 <a href="https://github.com/ICHlMOKU/dishstash/pkgs/container/dishstash"><img src="https://img.shields.io/badge/Docker-ghcr.io-2496ED?style=for-the-badge&logo=docker&logoColor=white" alt="Docker image"></a>
 <a href="unraid/dishstash.xml"><img src="https://img.shields.io/badge/Unraid-template-F15A2C?style=for-the-badge&logo=unraid&logoColor=white" alt="Unraid template"></a>
@@ -192,7 +192,8 @@ docker run -d --name dishstash --restart unless-stopped \
 | `DISHSTASH_SETUP_CODE` | Optional: your own setup code for the first account. Empty: the server makes one. |
 | `TRUSTED_PROXIES` | Optional: which proxies may say who is really connecting, for sign-in limits. Default: this machine and the local network, which covers Cloudflare's tunnel and Nginx Proxy Manager. |
 | `TRANSCRIBE_VIDEOS` | `false` stops the server from writing down what's said in videos. Default `true`. |
-| `WHISPER_MODEL` | How well it listens: `tiny`, `base`, `small` or `medium`. Bigger is better and slower. Default `small`. |
+| `LISTEN_WITH` | `ai` lets Google Gemini listen to videos instead of the server, until it's picked in Smart import. Default `server`. |
+| `WHISPER_MODEL` | How well the server listens: `tiny`, `base`, `small` or `medium`. Bigger is better and slower. Default `small`. |
 | `DISHSTASH_AUTO_BACKUP` | `false` turns the nightly backup off. Default on. |
 | `DISHSTASH_UPDATE_CHECK` | `false` stops the server from asking GitHub whether there is a newer Dishstash (at most every six hours, or when the admin taps Check for updates). Default on. |
 
@@ -238,4 +239,4 @@ The parts made by others (the credits above, and the open-source libraries and p
 <sub>Made with ❤️ and saffron by <a href="https://github.com/ICHlMOKU">Armin (ICHlMOKU)</a></sub>
 </div>
 
-<!-- gone through for 1.49.1 -->
+<!-- gone through for 1.50.0 -->

@@ -3,6 +3,15 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.50.0] - 2027-01-03
+
+Update the server first; the app then offers the same version by itself.
+
+### Added
+- **Let an AI listen to your videos:** Smart import → **Who listens** → **AI**. Google Gemini writes down what's said, with the time of
+  every word, so subtitles and **See it** work as before. It's for a small or rented server: the server hardly has to work. It costs
+  about a third of a US cent a minute, and there is a free tier. **My server** stays the default, free and private.
+
 ## [1.49.1] - 2027-01-03
 
 Update the server first; the app then offers the same version by itself.

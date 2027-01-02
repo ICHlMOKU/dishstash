@@ -1,6 +1,6 @@
 """Subtitles for a saved video: what is said in it, with its times, as spoken or in another language.
 
-The server listens to a video once (faster-whisper, on this machine) and keeps the lines with their seconds. A
+The server listens to a video once (faster-whisper, on this machine, or an AI: see listening.py) and keeps the lines with their seconds. A
 translation is made by the AI line by line, so the times stay right, and kept too: both open at once the next time, also
 from a copy of the recipe, which has the same video. What someone's own AI wrote is shown to them only.
 """
@@ -14,7 +14,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from . import ai, ai_providers, db, logbook, moments
+from . import ai, ai_providers, db, listening, logbook, moments
 from .translate import LANGUAGES
 
 log = logging.getLogger("dishstash.subtitles")
@@ -229,8 +229,11 @@ def _write(recipe: dict, language: str, user_id: int, key: tuple, asked: tuple, 
         into = LANGUAGES.get(language, "the language that's spoken")
         log.info("Making subtitles for %s in %s", where, into)
         listened = said_in(video) is None
+        listening.begin()
         if listened:
-            _listen(video)
+            with ai_providers.acting_for(user_id):  # an AI can be the one that listens
+                _listen(video)
+        by_ai = listening.ai_listened()
         row = _row(video, SPOKEN, 0)
         if row is None:
             raise ai.AIUnavailable("The server couldn't listen to this video. Settings → Logs says why.")
@@ -241,7 +244,8 @@ def _write(recipe: dict, language: str, user_id: int, key: tuple, asked: tuple, 
             _set(key, "failed", SILENT)
             return
         if language in (SPOKEN, row["spoken_in"]):
-            refund()
+            if not by_ai:
+                refund()
             log.info("Subtitles for %s as spoken: %s lines, language %s\n%s", where, len(lines), row["spoken_in"],
                      logbook.how_long(time.monotonic() - began), extra=logbook.ended("done"))
         else:

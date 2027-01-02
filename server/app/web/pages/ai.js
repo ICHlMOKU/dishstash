@@ -17,6 +17,7 @@ export function SmartImport() {
     return attempt(async () => took(await api.put('/api/settings/ai-order', { order }))).then((r) => r ?? load());
   };
   const listening = (body) => { change((now) => ({ ...now, ...body })); return attempt(() => api.put('/api/settings', body)); };
+  const listener = (who) => { const was = data.listener; change((now) => ({ ...now, listener: who })); return attempt(async () => { change(await api.put('/api/settings', { listener: who })); return true; }).then((done) => { if (!done) change((now) => ({ ...now, listener: was })); }); };
   const firstOn = providers.findIndex((p) => p.enabled && p.ready);
   const serverLine = !data.ai_allowed ? 'The admin has turned off their AI for you. Choose My own keys to use your own.' : !data.server_ai_ready ? 'The server has no AI set up yet. Choose My own keys to use your own.'
     : "Your recipes are read by the AI the admin set up. There's nothing to set here.";
@@ -26,7 +27,9 @@ export function SmartImport() {
           <p class="hint">${data.ai_source === 'own' ? 'You pay your AI yourself, and no daily limit from the admin applies. Your keys stay on this server and only you can change them.' : serverLine}</p>`}
       ${(admin || data.ai_source === 'own') && html`<div class="ais">${providers.map((p, i) => html`<${Provider} key=${p.kind} p=${p} i=${i} last=${i === providers.length - 1} first=${i === firstOn} took=${took} move=${(to) => reorder(i, to)} />`)}</div>`}</section>
     ${admin && html`<section><h3>Videos</h3><${Switch} on=${data.transcribe} onChange=${(transcribe) => listening({ transcribe })} label="Read videos" hint="Listen to what's said, and look at the words on the screen when the description doesn't have the whole recipe." />
-      ${data.transcribe && html`<h4>Listening</h4><${Segments} label="Listening" value=${data.whisper_model === 'medium' ? 'small' : data.whisper_model} options=${[['tiny', 'Fastest'], ['base', 'Balanced'], ['small', 'Most accurate']]} onChange=${(whisper_model) => listening({ whisper_model })} />`}</section>`}
+      ${data.transcribe && html`<h4>Who listens</h4><${Segments} label="Who listens" value=${data.listener} options=${[['server', 'My server'], ['ai', 'AI']]} onChange=${listener} />
+        <p class="hint">${data.listener === 'ai' ? "Google Gemini writes down what's said, for about a third of a US cent a minute (it has a free tier). Your server hardly has to work. If Gemini doesn't answer, the server listens." : `Free and private, and hard work for a small server.${data.listener_ready ? '' : ' For AI, set up Google Gemini above first.'}`}</p>`}
+      ${data.transcribe && data.listener !== 'ai' && html`<h4>Accuracy</h4><${Segments} label="Accuracy" value=${data.whisper_model === 'medium' ? 'small' : data.whisper_model} options=${[['tiny', 'Fastest'], ['base', 'Balanced'], ['small', 'Most accurate']]} onChange=${(whisper_model) => listening({ whisper_model })} />`}</section>`}
     <${SignIns} data=${data} admin=${admin} change=${change} />`;
 }
 

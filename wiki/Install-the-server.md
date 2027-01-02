@@ -41,7 +41,8 @@ Use the template in [`unraid/dishstash.xml`](https://github.com/ICHlMOKU/dishsta
 | `DISHSTASH_SETUP_CODE` | Optional. The code the app asks for when it makes the first account. Empty: the server makes one (below). |
 | `TRUSTED_PROXIES` | Optional. Which proxies may say who is really connecting, for sign-in limits. Default: this machine and the local network (`127.0.0.1`, `::1`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`), which covers Cloudflare's tunnel and Nginx Proxy Manager. |
 | `TRANSCRIBE_VIDEOS` | `false` stops the server from writing down what's said in videos. Default `true`. |
-| `WHISPER_MODEL` | How well it listens: `tiny`, `base`, `small` or `medium`. Bigger is better and slower. Default `small`. |
+| `LISTEN_WITH` | `ai` lets Google Gemini listen to videos instead of the server, until it's picked in Smart import. Default `server`. |
+| `WHISPER_MODEL` | How well the server listens: `tiny`, `base`, `small` or `medium`. Bigger is better and slower. Default `small`. |
 
 Check it's running: open `http://<your-server>:8484/api/health` in a browser. It answers with `"app":"dishstash"` and its version.
 

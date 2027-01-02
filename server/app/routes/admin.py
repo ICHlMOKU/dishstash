@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
-from .. import about, ai, ai_providers, auth, cloud, db, images, logbook, logins, quota, settings, store, updates, usage, videos
+from .. import about, ai, ai_providers, auth, cloud, db, images, listening, logbook, logins, quota, settings, store, updates, usage, videos
 
 router = APIRouter(prefix="/api")
 log = logging.getLogger("dishstash.settings")
@@ -31,6 +31,7 @@ class SettingsBody(BaseModel):
     ollama_model: str | None = None
     transcribe: bool | None = None
     whisper_model: str | None = None
+    listener: str | None = None  # who listens to videos: "server" or "ai"
 
 
 class TestBody(BaseModel):
@@ -206,6 +207,11 @@ def _ai_settings(user: dict) -> dict:
     }
 
 
+def _gemini_ready() -> bool:
+    with ai_providers.acting_for(None):
+        return listening.ready()
+
+
 @router.get("/settings")
 def get_settings(user=Depends(auth.current_user)):
     if not user["is_admin"]:
@@ -215,6 +221,8 @@ def get_settings(user=Depends(auth.current_user)):
         "ollama_model": settings.get("ollama_model"),
         "transcribe": settings.transcribe_enabled(),
         "whisper_model": settings.get("whisper_model") or "small",
+        "listener": "ai" if listening.with_ai() else "server",
+        "listener_ready": _gemini_ready(),
         "instagram_cookies": logins.has(user["id"], "instagram"),
     }
 
@@ -250,6 +258,14 @@ def change_ai_source(body: AiSource, user=Depends(auth.current_user)):
 
 @router.put("/settings")
 def save_settings(body: SettingsBody, user=Depends(auth.admin_user)):
+    if body.listener not in (None, "server", "ai"):  # refused before anything is saved
+        raise HTTPException(400, "Pick the server or an AI.")
+    if body.listener == "ai" and not listening.with_ai():
+        try:
+            with ai_providers.acting_for(None):
+                listening.check()
+        except ai_providers.AIUnavailable as exc:
+            raise HTTPException(400, str(exc)) from exc
     if body.ollama_url is not None:
         url = body.ollama_url.strip().rstrip("/")
         if url and not url.startswith(("http://", "https://")):
@@ -261,6 +277,9 @@ def save_settings(body: SettingsBody, user=Depends(auth.admin_user)):
         settings.put("transcribe", "true" if body.transcribe else "false")
     if body.whisper_model is not None and body.whisper_model in ("tiny", "base", "small", "medium"):
         settings.put("whisper_model", body.whisper_model)
+    if body.listener is not None:
+        settings.put("listener", body.listener)
+        log.info("Videos are now listened to by %s", "Google Gemini" if body.listener == "ai" else "the server itself")
     return get_settings(user)
 
 

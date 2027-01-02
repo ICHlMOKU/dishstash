@@ -634,15 +634,29 @@ def heard(name: str) -> list[tuple[float, float, str]] | None:
         return _heard.pop(name, None)
 
 
+def _listen(media: Path) -> tuple[list[tuple[float, float, str]], str, str]:
+    """What is said, as (from, to, words), the language, and who listened, for the log."""
+    from .. import ai_providers, listening
+
+    listening.begin()
+    if listening.with_ai():
+        try:
+            return *listening.hear(media), "Google Gemini listened"
+        except ai_providers.AIUnavailable as exc:
+            log.warning("No AI listened to %s, so the server does: %s", media.name, exc)
+    model = _get_whisper()
+    segments, info = model.transcribe(str(media), vad_filter=True, beam_size=1)
+    said = [(float(segment.start), float(segment.end), segment.text.strip()) for segment in segments if not cancel.check()]
+    return said, str(getattr(info, "language", "") or ""), f"{getattr(info, 'duration', 0) or 0:.0f} s of video listened to"
+
+
 def transcribe(media: Path) -> str:
     """Write down what is said in a saved video. Returns '' on any problem."""
     from .. import subtitles
 
     started = time.monotonic()
     try:
-        model = _get_whisper()
-        segments, info = model.transcribe(str(media), vad_filter=True, beam_size=1)
-        said = [(float(segment.start), float(segment.end), segment.text.strip()) for segment in segments if not cancel.check()]
+        said, language, who = _listen(media)
         text = " ".join(words for _, _, words in said)
         with _heard_lock:
             while len(_heard) >= 4:
@@ -652,9 +666,9 @@ def transcribe(media: Path) -> str:
         log.warning("Couldn't transcribe %s: %s", media.name, exc)
         return ""
     try:
-        subtitles.heard(media.name, said, str(getattr(info, "language", "") or ""))
+        subtitles.heard(media.name, said, language)
     except Exception as exc:  # the recipe is read all the same
         log.warning("Couldn't keep what was said in %s for its subtitles: %s", media.name, exc)
-    log.info("Video speech: %s characters, language %s\n%.0f s of video listened to in %.1f s\n%s", len(text),
-             getattr(info, "language", "?"), getattr(info, "duration", 0) or 0, time.monotonic() - started, logbook.quoted(text) or "nobody says anything")
+    log.info("Video speech: %s characters, language %s\n%s in %.1f s\n%s", len(text), language or "?", who, time.monotonic() - started,
+             logbook.quoted(text) or "nobody says anything")
     return text.strip()

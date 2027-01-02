@@ -65,7 +65,12 @@ An amount that isn't written or said anywhere is left out, not guessed. When par
 
 Looking at the screen needs an AI that can see. Gemini, ChatGPT and Claude can; in Ollama, pick a model that ollama.com marks with **vision**. The stills go to that AI, and such an import costs a little more than one with a full description. It still counts as one AI use. Words that are on the screen for less than a second can be missed, and in videos longer than a minute the stills are further apart.
 
-For the talk, choose **Fastest**, **Balanced** or **Most accurate**: slower is more accurate and uses more of the server's processor.
+### Who listens
+
+- **My server** (the default): free, and the sound never leaves your server. Choose **Fastest**, **Balanced** or **Most accurate**: slower is more accurate and uses more of the server's processor.
+- **AI**: Google Gemini's `gemini-transcribe-1` listens, for a small or rented server, or when many people save videos at once. Only the sound is sent, not the picture. It costs about a third of a US cent a minute on Google's paid tier (December 2026), and there is a free tier. It needs Google Gemini set up and switched on; picking it tries your key first. When Gemini doesn't answer, the server listens itself.
+
+Gemini is the one because it tells when each word was said, which [subtitles](Cook) and **See it** need. People who use their own keys have their own Gemini listen; without one, the server does.
 
 ## Nutrition
 

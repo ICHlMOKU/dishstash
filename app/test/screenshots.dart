@@ -208,6 +208,8 @@ bool _toldIt = false;
 final _settings = {
   'transcribe': true,
   'whisper_model': 'small',
+  'listener': 'server',
+  'listener_ready': true,
   'instagram_login': true,
   'tiktok_login': false,
   'facebook_login': false,
@@ -721,7 +723,8 @@ http.Client _fakeServer() {
     } else if (path == '/api/plan') {
       body = {'slots': ['Breakfast', 'Lunch', 'Dinner', 'Snack'], 'start': '', 'days': 7, 'entries': _plan(), 'target': _target};
     } else if (path == '/api/settings') {
-      body = _memberSettings ?? _settings;
+      final asked = request.method == 'PUT' ? jsonDecode(request.body) as Map : const <String, dynamic>{};
+      body = {...(_memberSettings ?? _settings), if (asked['listener'] != null) 'listener': asked['listener']};
     } else if (path == '/api/logs') {
       final since = int.tryParse(request.url.queryParameters['since'] ?? '0') ?? 0;
       body = {
@@ -1830,6 +1833,23 @@ void main() {
     await CookTimers.instance.cancel(CookTimers.instance.timers.single);
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
     await _finish(tester, cookState);
+  });
+
+  testWidgets('smart import: who listens to videos', (tester) async {
+    await _prepare(tester);
+    final state = _state();
+    await tester.pumpWidget(_app(state, const SmartImportScreen()));
+    await _settle(tester);
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('listener')), 300, scrollable: find.byType(Scrollable).first);
+    await _settle(tester);
+    expect(find.text('Most accurate', skipOffstage: false), findsOneWidget);
+    await tester.ensureVisible(find.text('My server'));
+    await tester.tap(find.text('AI'));
+    await _settle(tester);
+    expect(find.textContaining("Google Gemini writes down what's said"), findsOneWidget);
+    expect(find.text('Most accurate', skipOffstage: false), findsNothing, reason: "that's about the server's own listening");
+    await _shoot(tester, '11e_smart_import_listening');
+    await _finish(tester, state);
   });
 
   testWidgets('smart import: one card per AI, dragged into a new order', (tester) async {
