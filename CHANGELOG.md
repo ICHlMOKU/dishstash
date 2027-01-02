@@ -3,6 +3,20 @@
 All notable changes to Dishstash. The app (APK) and the server image are released together;
 the version is the app's version.
 
+## [1.47.0] - 2027-01-02
+
+Update the server first; the app then offers the same version by itself.
+
+### Added
+- **Screenshots of a message:** some messages can't be copied. ⋮ → **Paste the recipe** → **Use screenshots** takes up to 6 of them, in
+  any order. What is on two of them is used once, and the recipe goes into the saved video.
+- **Photos and screenshots are read by your AI** when it can look at pictures, so they can be in any language. Otherwise the server
+  reads them itself, as before.
+
+### Fixed
+- Lines that a narrow screen broke in two, such as "300 g low-moisture" and "mozzarella", are one ingredient again.
+- Headings with an emoji in front and an empty line under them keep their own list.
+
 ## [1.46.0] - 2027-01-02
 
 Update the server first; the app then offers the same version by itself.

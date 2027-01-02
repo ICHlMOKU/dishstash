@@ -1,8 +1,11 @@
 """The recipe a creator sends in a message goes into the saved video."""
 
-import pytest
+import io
 
-from app import activity, db
+import pytest
+from PIL import Image, ImageDraw, ImageFont
+
+from app import activity, ai_providers, db
 from app.importers import ImportFailed, pipeline
 
 SENT = "Hey! Here it is 😍\n\nIngredients:\n- 500 g beef\n- 1 onion\n- 2 tsp cumin\n\nMethod:\n1. Mix it all.\n2. Grill 10 minutes."
@@ -48,3 +51,60 @@ def test_what_isnt_a_recipe_changes_nothing(owner, waiting, monkeypatch):
     assert owner.post(f"/api/recipes/{waiting}/fill", json={"text": "  "}).status_code == 400
     assert owner.get(f"/api/recipes/{waiting}").json()["title"] == "Recipe from grill"
     assert activity.describe("POST", f"/api/recipes/{waiting}/fill") is None
+
+
+# a message that can't be copied: screenshots of it, which overlap
+
+TOP = ["22:32", "Sam Grill", "High protein calzones", "", "DOUGH", "", "* 300g bread flour", "* 300g fat-free Greek", "yoghurt", "", "RANCH SAUCE", "", "* 200g fat-free cottage", "cheese", "* 4 garlic cloves"]
+BOTTOM = ["22:33", "Sam Grill", "", "RANCH SAUCE", "", "* 200g fat-free cottage", "cheese", "* 4 garlic cloves", "* 3 tbsp ranch seasoning", "", "DIRECTIONS", "", "1. Mix dough ingredients.",
+          "2. Blend sauce ingredients", "until smooth."]
+
+
+def screenshot(lines: list[str]) -> bytes:
+    picture = Image.new("RGB", (1080, 130 + 80 * len(lines)), "#202127")  # a phone in dark mode
+    draw = ImageDraw.Draw(picture)
+    for n, line in enumerate(lines):
+        draw.text((60, 60 + n * 80), line, fill="white", font=ImageFont.load_default(size=44))
+    out = io.BytesIO()
+    picture.save(out, "PNG")
+    return out.getvalue()
+
+
+@pytest.mark.parametrize("order", [(TOP, BOTTOM), (BOTTOM, TOP)])
+def test_screenshots_of_a_message_become_one_recipe(owner, waiting, order):
+    answer = owner.post(f"/api/recipes/{waiting}/fill/photos", files=[("files", (f"{n}.png", screenshot(lines), "image/png")) for n, lines in enumerate(order)])
+    recipe = answer.json()
+    assert answer.status_code == 200, recipe
+    assert [(line["group"], line["text"]) for line in recipe["ingredients"]] == [
+        ("DOUGH", "300g bread flour"), ("DOUGH", "300g fat-free Greek yoghurt"), ("RANCH SAUCE", "200g fat-free cottage cheese"), ("RANCH SAUCE", "4 garlic cloves"),
+        ("RANCH SAUCE", "3 tbsp ranch seasoning")]
+    assert [line["text"] for line in recipe["steps"]] == ["Mix dough ingredients.", "Blend sauce ingredients until smooth."] and recipe["video"]
+
+
+def test_an_ai_that_can_see_reads_the_screenshots(owner, waiting, monkeypatch):
+    asked = []
+
+    def chat(prompt, schema, timeout=240.0, pictures=None):
+        if pictures:  # and not the sorting into categories, which goes on in the background
+            asked.append(pictures)
+            return {"text": "Ingredients:\n- 300 g flour\n- ⅓ cup oil\n\nMethod:\n1. Mix.\n2. Bake."}
+        raise ai_providers.AIUnavailable("not now")
+
+    monkeypatch.setattr(pipeline, "_ai_on", lambda: True)
+    monkeypatch.setattr(ai_providers, "chat", chat)
+    recipe = owner.post(f"/api/recipes/{waiting}/fill/photos", files=[("files", ("a.png", screenshot(TOP), "image/png"))] * 2).json()
+    assert [line["text"] for line in recipe["ingredients"]] == ["300 g flour", "⅓ cup oil"]
+    assert len(asked) == 1 and len(asked[0]) == 2 and all(picture[:2] == b"\xff\xd8" for picture in asked[0])
+
+
+def test_screenshots_that_cant_be_read(owner, waiting):
+    path = f"/api/recipes/{waiting}/fill/photos"
+    assert owner.post(path, files=[("files", ("a.png", b"", "image/png"))]).status_code == 400
+    assert owner.post(path, files=[("files", ("a.png", b"no picture", "image/png"))]).status_code == 422
+    assert owner.get(f"/api/recipes/{waiting}").json()["ingredients"] == []
+
+
+def test_lines_a_narrow_screen_broke():
+    from app.parts import split_parts, unwrap
+    assert unwrap("* 300g low-moisture\nmozzarella\n* Salt\n\nsalt\npepper\n1. Bake it\nuntil done.\nenjoy") == "* 300g low-moisture mozzarella\n* Salt\n\nsalt\npepper\n1. Bake it until done.\nenjoy"
+    assert [part.name for part in split_parts("🍞 DOUGH\n\n* 300 g flour\n* 7 g yeast\n\n🧄 RANCH\n\n* 200 g yoghurt\n* 4 cloves garlic")] == ["DOUGH", "RANCH"]

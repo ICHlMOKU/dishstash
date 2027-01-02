@@ -20,7 +20,7 @@ SPARE = GB
 
 ROUTES = [
     (re.compile(r"^/(import|restore)/[\w-]+$"), 8 * GB, True),
-    (re.compile(r"^/api/imports/photos$"), 160 * MB, False),
+    (re.compile(r"^/api/(imports|recipes/\d+/fill)/photos$"), 160 * MB, False),
     (re.compile(r"^/api/recipes/\d+/(cooked/\d+/)?image$"), 30 * MB, False),
 ]
 DEFAULT = 4 * MB

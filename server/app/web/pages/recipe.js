@@ -125,7 +125,7 @@ export function Recipe({ id }) {
     <div class="recipe-body" data-tab=${tab}>
       <section class="ingredients" aria-label="Ingredients"><div class="ingredients-head"><h2>Ingredients</h2><${Servings} recipe=${recipe} factor=${factor} onChange=${setFactor} /></div>
         <${Segments} label="Measures" value=${measure} onChange=${saveUnits} options=${[['asWritten', 'As written'], ['metric', 'Metric'], ['us', 'US']]} />
-        ${!recipe.ingredients.length && html`<p class="hint">No ingredients written down.${recipe.can_edit ? ' Did they send the recipe to you in a message? Copy it, then paste it here.' : ''}</p>
+        ${!recipe.ingredients.length && html`<p class="hint">No ingredients written down.${recipe.can_edit ? ' Did they send the recipe to you in a message? Copy it or take screenshots, and put it in here.' : ''}</p>
           ${recipe.can_edit && html`<p class="paste-it"><${Button} kind="main" icon="sticky-note" onClick=${() => setOpen('fill')}>Paste the recipe</${Button}></p>`}`}
         ${grouped(recipe.ingredients).map(([group, lines]) => html`${group && html`<${Words} as="h3">${group}</${Words}>`}<ul>${lines.map(([line, i]) => {
           const [much, what] = splitAmount(amount(line, i));
@@ -290,16 +290,24 @@ function Fill({ recipe, onClose, onDone }) {
   const [busy, setBusy] = useState(false);
   const path = `/api/recipes/${recipe.id}`;
   const putBack = () => attempt(async () => onDone(await api.put(path, Object.fromEntries(['title', 'description', 'servings', 'prep_minutes', 'cook_minutes', 'total_minutes', 'ingredients', 'steps', 'notes'].map((name) => [name, recipe[name]])))));
-  const use = async () => {
+  const picker = useRef(null);
+  const use = async (photos) => {
     setBusy(true);
-    const next = await attempt(() => api.post(`${path}/fill`, { text }));
+    const next = await attempt(() => {
+      if (!photos) return api.post(`${path}/fill`, { text });
+      const form = new FormData();
+      for (const photo of photos) form.append('files', photo);
+      return api.post(`${path}/fill/photos`, form);
+    });
     setBusy(false);
     if (!next) return;
     onDone(next);
     say(`Put in ${count(next.ingredients.length, 'ingredient')} and ${count(next.steps.length, 'step')}.`, (recipe.ingredients.length || recipe.steps.length) ? { label: 'Undo', run: putBack } : undefined);
   };
-  return html`<${Dialog} title="Paste the recipe" onClose=${onClose} actions=${html`<${Button} kind="main" disabled=${busy || !text.trim()} onClick=${use}>${busy ? 'Reading it…' : 'Put it in'}</${Button}>`}>
-    <p class="hint">The recipe they sent you, or the link to it. The video and photo stay.</p>
+  return html`<${Dialog} title="Paste the recipe" onClose=${onClose} actions=${html`<${Button} kind="line" icon="image" disabled=${busy} onClick=${() => picker.current.click()}>Use screenshots</${Button}>
+      <${Button} kind="main" disabled=${busy || !text.trim()} onClick=${() => use()}>${busy ? 'Reading it…' : 'Put it in'}</${Button}>`}>
+    <input ref=${picker} type="file" accept="image/*" multiple hidden onChange=${(event) => { const photos = [...event.target.files].slice(0, 6); event.target.value = ''; if (photos.length) use(photos); }} />
+    <p class="hint">The recipe they sent you, or the link to it. If the message can't be copied, pick up to 6 screenshots of it. The video and photo stay.</p>
     <${Field} label="The recipe" area rows="10" value=${text} onInput=${setText} autofocus /></${Dialog}>`;
 }
 

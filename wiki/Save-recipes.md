@@ -20,6 +20,8 @@ It doesn't always work: some creators' sites can't be searched, or keep recipes 
 2. Comment under the post. They send you the recipe, or a link to it, in a message.
 3. Copy that message. In Dishstash, open the saved video and tap **Paste the recipe**.
 
+If Instagram doesn't let you copy the message, take screenshots of all of it instead: **Paste the recipe** → **Use screenshots**, up to 6, in any order. It's fine when they overlap.
+
 Dishstash sorts it into ingredients and steps. The video, photo, link, folders and stars stay. It works for any recipe of yours (⋮ → Paste the recipe): what you paste takes the place of the old ingredients and steps, and **Undo** brings those back.
 
 ## Inside Dishstash

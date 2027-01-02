@@ -137,14 +137,58 @@ class RecipeActions {
   /// Puts a pasted recipe into this one, such as the one a creator sends to who comments. The video, photo and link stay.
   Future<void> fill() async {
     final state = _state;
-    final text = await askText(
+    final how = await openSheet<String>(
       context,
-      title: 'Paste the recipe',
-      action: 'Put it in',
-      hint: 'The recipe they sent you, or the link to it. The video and photo stay.',
-      maxLines: 12,
+      (sheet) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+              child: Text('Put in the recipe', style: Theme.of(sheet).textTheme.headlineSmall),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Text('The video, photo and link stay.', style: Theme.of(sheet).textTheme.bodyMedium),
+            ),
+            SheetOption(
+              icon: Icons.content_paste,
+              label: 'Paste what you copied',
+              detail: 'The message, or the link in it',
+              onTap: () => Navigator.pop(sheet, 'text'),
+            ),
+            SheetOption(
+              icon: Icons.photo_library_outlined,
+              label: 'Use screenshots',
+              detail: "When the message can't be copied. Up to 6, in any order",
+              onTap: () => Navigator.pop(sheet, 'photos'),
+            ),
+            const SizedBox(height: 12),
+          ],
+        ),
+      ),
     );
-    if (text == null || !context.mounted) return;
+    if (how == null || !context.mounted) return;
+    String? text;
+    final photos = <UploadFile>[];
+    if (how == 'text') {
+      text = await askText(
+        context,
+        title: 'Paste the recipe',
+        action: 'Put it in',
+        hint: 'The recipe they sent you, or the link to it',
+        maxLines: 12,
+      );
+      if (text == null) return;
+    } else {
+      // as sharp as they are: small letters have to stay readable
+      for (final file in (await ImagePicker().pickMultiImage()).take(6)) {
+        photos.add(UploadFile(await file.readAsBytes(), file.name.isEmpty ? 'screenshot.png' : file.name));
+      }
+      if (photos.isEmpty) return;
+    }
+    if (!context.mounted) return;
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context, rootNavigator: true);
     unawaited(showDialog<void>(
@@ -159,9 +203,11 @@ class RecipeActions {
     ));
     final Recipe filled;
     try {
-      filled = Recipe.fromJson(
-        (await state.api.post('/api/recipes/${recipe.id}/fill', {'text': text}, const Duration(minutes: 4)) as Map).cast<String, dynamic>(),
-      );
+      const patience = Duration(minutes: 4);
+      final answer = text != null
+          ? await state.api.post('/api/recipes/${recipe.id}/fill', {'text': text}, patience)
+          : await state.api.upload('/api/recipes/${recipe.id}/fill/photos', 'files', photos, timeout: patience);
+      filled = Recipe.fromJson((answer as Map).cast<String, dynamic>());
     } finally {
       navigator.pop();
     }

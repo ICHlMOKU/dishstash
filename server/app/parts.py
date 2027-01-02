@@ -126,7 +126,7 @@ def titles(lines: list[str]) -> dict[int, str]:
     A name has a number in front of it, or there are two or more such lists (seen 2027-01-02: three chicken sandwiches, "1. Classic
     (2 pieces)", were read as one long list of which the AI gave back the first four lines)."""
     found: dict[int, tuple[str, bool, bool]] = {}
-    in_method = False
+    in_method, listed = False, _in_a_list(lines)
     for at, line in enumerate(lines):
         above = heading(line) if line else None
         if above and not _MARK.match(line):
@@ -135,10 +135,15 @@ def titles(lines: list[str]) -> dict[int, str]:
             continue
         numbered = bool(_NUMBERED.match(line))
         name = _title(line)
-        if not name or (not numbered and (_MARK.match(line) and heading(line) is None or (at and lines[at - 1]))):
+        if not name or (not numbered and (at in listed or (at and lines[at - 1]))):
             continue
         below = []
-        for other in lines[at + 1:]:
+        start = at + 1
+        while start < len(lines) - 1 and not lines[start] and _MARK.match(lines[start + 1] or lines[start]):
+            start += 1  # an empty line between the name and its list
+        for here, other in enumerate(lines[start:], start):
+            if not other and below and here + 1 < len(lines) and lines[here + 1][:1] == below[-1][0] and _MARK.match(below[-1]):
+                continue  # one between two points of the same list
             if not other or _NUMBERED.match(other):
                 break
             below.append(other)
@@ -194,6 +199,21 @@ def _amount_first(line: str) -> str:
 
 def same_line(written: str, line: str) -> bool:
     return line in (written, _amount_first(written))
+
+
+def unwrap(text: str) -> str:
+    """Copied from a narrow screen, "* 300 g low-moisture" and "mozzarella" are two lines. Only behind a mark or a number, and only
+    when it goes on with a small letter: "salt" can be a line of its own in a list without marks."""
+    out: list[str] = []
+    going = False
+    for line in text.splitlines():
+        bare = line.strip()
+        if going and bare and (bare[0].islower() or bare[0] in "&+(") and not out[-1].endswith((".", ":", "!", "?")):
+            out[-1] = f"{out[-1]} {bare}"
+            continue
+        going = bool(bare) and bool(_MARK.match(bare) or _NUMBERED.match(bare))
+        out.append(line)
+    return "\n".join(out)
 
 
 def written_list(text: str) -> list[str]:

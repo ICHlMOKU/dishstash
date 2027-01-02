@@ -632,7 +632,7 @@ class _RecipeScreenState extends State<RecipeScreen> {
         widgets.add(Padding(
           padding: const EdgeInsets.only(top: 12),
           child: Text(
-            'Did they send it to you in a message? Copy it, then paste it here. The video and photo stay.',
+            'Did they send it to you in a message? Copy it or take screenshots, and put it in here. The video and photo stay.',
             style: theme.textTheme.bodyMedium,
           ),
         ));

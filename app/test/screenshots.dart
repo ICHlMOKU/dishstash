@@ -1019,6 +1019,9 @@ void main() {
     await tester.pumpWidget(_app(state, const RecipeScreen(recipeId: 77)));
     await _settle(tester);
     Future<void> paste(String text) async {
+      expect(find.text('Use screenshots'), findsOneWidget);
+      await tester.tap(find.text('Paste what you copied'));
+      await _settle(tester);
       await tester.enterText(find.byType(TextField).last, text);
       await tester.tap(find.text('Put it in'));
       await _settle(tester);

@@ -168,7 +168,7 @@ class Api {
     return _send('DELETE $path', () => _client.delete(_uri(path), headers: _headers));
   }
 
-  Future<dynamic> upload(String path, String field, List<UploadFile> files, {Map<String, String>? fields}) {
+  Future<dynamic> upload(String path, String field, List<UploadFile> files, {Map<String, String>? fields, Duration timeout = const Duration(seconds: 120)}) {
     return _send('POST $path', () async {
       final request = http.MultipartRequest('POST', _uri(path));
       request.headers.addAll(_headers);
@@ -178,7 +178,7 @@ class Api {
       }
       final streamed = await _client.send(request);
       return http.Response.fromStream(streamed);
-    }, timeout: const Duration(seconds: 120));
+    }, timeout: timeout);
   }
 
   /// The server's name couldn't be looked up: find out why, in the background, and log it.

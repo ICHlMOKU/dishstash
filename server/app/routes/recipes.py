@@ -209,15 +209,36 @@ def fill_recipe(recipe_id: int, body: Sent, user=Depends(auth.current_user)):
     if not text:
         raise HTTPException(400, "Paste the recipe, or the link to it, first.")
     with logbook.task(f"save-{secrets.token_hex(8)}"), ai_providers.acting_for(user["id"]), logins.acting_for(user["id"]):
-        return _fill(recipe_id, text, user)
+        return _fill(recipe_id, lambda: pipeline.import_sent(text), user, f"the recipe {user['display_name']} pasted into", logbook.quoted(text))
 
 
-def _fill(recipe_id: int, text: str, user) -> dict:
+@router.post("/recipes/{recipe_id}/fill/photos")
+def fill_from_photos(recipe_id: int, files: list[UploadFile] = File(...), user=Depends(auth.current_user)):
+    """The same from screenshots, for a message that can't be copied."""
+    store.get_own_recipe(recipe_id, user["id"])
+    photos = []
+    for upload in files[:6]:
+        data = upload.file.read(PHOTO_LIMIT + 1)
+        if len(data) > PHOTO_LIMIT:
+            raise HTTPException(413, "One of the photos is too big (25 MB at most).")
+        if data:
+            photos.append(data)
+    if not photos:
+        raise HTTPException(400, "Pick a screenshot of the recipe first.")
+    with logbook.task(f"save-{secrets.token_hex(8)}"), ai_providers.acting_for(user["id"]), logins.acting_for(user["id"]):
+        return _fill(recipe_id, lambda: pipeline.import_photos(photos), user,
+                     f"the {len(photos)} screenshot{'s' if len(photos) > 1 else ''} {user['display_name']} put into", "")
+
+
+PHOTO_LIMIT = 25 * 1024 * 1024
+
+
+def _fill(recipe_id: int, read, user, what: str, shown: str) -> dict:
     title, used = db.one("SELECT title FROM recipes WHERE id = ?", (recipe_id,))["title"], False
-    log.info("Reading the recipe %s pasted into \"%s\" (recipe %s)\n%s", user["display_name"], title, recipe_id, logbook.quoted(text))
+    log.info("Reading %s \"%s\" (recipe %s)\n%s", what, title, recipe_id, shown)
     quota.begin_import(user["id"])
     try:
-        found = store.storable(pipeline.import_sent(text))
+        found = store.storable(read())
         videos.delete(found.get("video"))  # the recipe has its own
         row = store.get_own_recipe(recipe_id, user["id"])  # it can have been changed or deleted meanwhile
         merged = {key: row[key] for key in row.keys()}
@@ -239,10 +260,10 @@ def _fill(recipe_id: int, text: str, user) -> dict:
         if now["video"] and merged["steps"] and ai.configured() and quota.ai_ok():
             moments.start(recipe_id, user["id"], *(() if used else (quota.refund(),)))
             used = True
-        log.info("Put the recipe %s pasted into \"%s\" (recipe %s)\nR%s\n%s ingredients · %s steps", user["display_name"], now["title"], recipe_id,
+        log.info("Used %s \"%s\" (recipe %s)\nR%s\n%s ingredients · %s steps", what, now["title"], recipe_id,
                  quota.how_read()[1:], len(merged["ingredients"]), len(merged["steps"]), extra={"result": "saved"})
     except ImportFailed as exc:
-        log.warning("Couldn't read the recipe %s pasted into \"%s\" (recipe %s)\n%s", user["display_name"], title, recipe_id, exc, extra={"result": "failed"})
+        log.warning("Couldn't read %s \"%s\" (recipe %s)\n%s", what, title, recipe_id, exc, extra={"result": "failed"})
         raise HTTPException(422, str(exc)) from exc
     finally:
         quota.end_import(used)

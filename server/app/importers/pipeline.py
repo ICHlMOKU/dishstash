@@ -389,7 +389,7 @@ def import_sent(text: str) -> dict:
     """The recipe somebody sent in a message: written out in it, or as a link with some words around it."""
     links = [url for url in find_urls(text) if not social.platform_of(url)]
     try:
-        recipe = import_text(text)
+        recipe = import_text(parts.unwrap(text))
         if recipe.get("ingredients") or not links:
             return recipe
     except ImportFailed:
@@ -398,17 +398,30 @@ def import_sent(text: str) -> dict:
     return import_url(links[0])
 
 
+def _read_photos(photos: list[bytes]) -> str:
+    """What is written on them, in one text: read by an AI when one can look at pictures, and by the server itself otherwise."""
+    cancel.check()
+    text, by = "", "an AI"
+    if _ai_on():
+        try:
+            with logbook.timed("the AI reading the photos"):
+                text = ocr.read_with_ai(photos)
+            quota.used_ai()
+        except ai.AIUnavailable as exc:
+            log.warning("No AI could read the photos, so the server reads them itself: %s", exc)
+    if not text:
+        by = "the server itself"
+        text = ocr.put_together([page for page in map(ocr.image_to_text, photos) if page])
+    if not text:
+        raise ImportFailed("Couldn't read any text in that photo. Try a sharper, brighter photo.")
+    log.info("Read from %s by %s\n%s", "a photo" if len(photos) == 1 else f"{len(photos)} photos", by, logbook.quoted(text, 3000))
+    return text
+
+
 def import_photos(photos: list[bytes]) -> dict:
     if not photos:
         raise ImportFailed("Add a photo of the recipe first.")
-    pages = []
-    for data in photos[:6]:
-        text = ocr.image_to_text(data)
-        if text:
-            pages.append(text)
-    if not pages:
-        raise ImportFailed("Couldn't read any text in that photo. Try a sharper, brighter photo.")
-    recipe = _structure("\n\n".join(pages), hint="This text was read from a photo, so fix obvious reading mistakes.")
+    recipe = _structure(_read_photos(photos[:6]), hint="This text was read from a photo, so fix obvious reading mistakes.")
     if _empty(recipe):
         raise ImportFailed("Couldn't find a recipe in that photo.")
     recipe.update(source_url="", source_kind="photo")
