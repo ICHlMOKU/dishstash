@@ -29,6 +29,8 @@ void main() {
     expect(metric('1 stick butter'), '115 g butter');
     expect(metric('1-2 cups sugar'), '200–400 g sugar');
     expect(metric('2 fl oz milk'), '60 ml milk');
+    expect(metric('2–3 tbsp ranch seasoning'), '18–27 g ranch seasoning');
+    expect(metric('1 tsp Italian seasoning'), '1 g Italian seasoning', reason: 'dried herbs, not salt and spices');
     expect(metric('1 cup milk', factor: 2), '470 ml milk', reason: 'scaled first, then converted');
   });
 
